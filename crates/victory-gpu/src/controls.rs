@@ -371,10 +371,30 @@ impl Controls {
              # Multiple keys for one button are separated by commas. Mouse1 = left, Mouse2 = right.\n",
         );
         s.push_str(&format!("Sensitivity = {sensitivity}\n"));
+        s.push_str(&self.darner_lines(Foot));
+        s
+    }
+
+    /// The driving and always-on keys, for `bindings-driving.ini` beside
+    /// bindings.ini: X2Win's Darner (patches/darner) uses them in a car,
+    /// switched by the get in / get out key or F4; others leave the file be.
+    pub fn darner_driving_text(&self) -> String {
+        let mut s = String::from(
+            "# Written by the X2Win launcher (Controls): Darner's keys while driving.\n\
+             # Get in / get out (the Y line) or F4 switches between these and bindings.ini.\n",
+        );
+        s.push_str(&self.darner_lines(Car));
+        s
+    }
+
+    /// One `Button = keys` line per Darner control, from the actions of `set`
+    /// (Foot or Car) and the always-on ones.
+    fn darner_lines(&self, set: Mode) -> String {
+        let mut s = String::new();
         for (name, out) in DARNER {
             let mut keys: Vec<String> = Vec::new();
             for (a, k) in ACTIONS.iter().zip(&self.keys) {
-                if a.mode != Car && a.out == *out {
+                if (a.mode == set || a.mode == Both) && a.out == *out {
                     for name in k.iter().map(|&vk| darner_key(vk)) {
                         if !keys.contains(&name) {
                             keys.push(name);
@@ -406,6 +426,7 @@ impl Controls {
             std::fs::create_dir_all(dir)?;
         }
         std::fs::write(&p, self.darner_text(&sensitivity))?;
+        std::fs::write(p.with_file_name("bindings-driving.ini"), self.darner_driving_text())?;
         Ok(p)
     }
 }
@@ -749,6 +770,17 @@ mod tests {
         let t = c.darner_text("0.2");
         assert!(!t.lines().any(|l| l.starts_with("X ")), "{t}");
         assert!(t.lines().all(|l| l.starts_with('#') || !l.trim_end().ends_with('=')), "{t}");
+    }
+
+    #[test]
+    fn darner_gets_the_driving_keys_in_their_own_file() {
+        let t = Controls::default().darner_driving_text();
+        assert!(t.contains("RT = W\n"), "accelerate: {t}");
+        assert!(t.contains("LT = S\n"), "brake: {t}");
+        assert!(t.contains("MoveLeft = A\n"), "{t}");
+        assert!(t.contains("Y = F\n"), "get out, which also switches back: {t}");
+        assert!(!t.contains("MoveUp = W"), "W does not walk in a car: {t}");
+        assert!(!t.contains("Sensitivity"), "the mouse stays in bindings.ini: {t}");
     }
 
     #[test]

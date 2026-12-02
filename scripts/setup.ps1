@@ -139,6 +139,14 @@ if ($pc.Gpu.Vendor -eq 'nvidia') {
             git -C $engine checkout --quiet $nvidiaEngineCommit
             if ($LASTEXITCODE -ne 0) { Warn "Could not switch it to the tested version; building what is there." }
         }
+        # X2Win's own changes to it (patches\darner): each applied once, left alone when already in.
+        foreach ($patch in Get-ChildItem (Join-Path $root 'patches\darner') -Filter *.patch -ErrorAction SilentlyContinue | Sort-Object Name) {
+            git -C $engine apply --reverse --check $patch.FullName 2>$null
+            if ($LASTEXITCODE -eq 0) { continue }
+            git -C $engine apply $patch.FullName
+            if ($LASTEXITCODE -eq 0) { Ok "Darner: $($patch.BaseName)" }
+            else { Warn "Darner: $($patch.BaseName) did not apply; it builds without it." }
+        }
         Push-Location $engine
         try { cargo build --locked --release -p darner } finally { Pop-Location }
         if ($LASTEXITCODE -eq 0) { Ok "Built engines\darner: the launcher plays with it here (Settings > Engine changes that)" }

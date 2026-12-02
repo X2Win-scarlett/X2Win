@@ -110,6 +110,13 @@ pub fn start(settings: &mut Settings) -> Result<(Child, Engine), String> {
             .spawn(),
         Engine::Nvidia => {
             let victory = engine::nvidia_exe(&build).ok_or("Darner is not built: run Setup & Update.")?;
+            // Its driving keys, from the Controls page, if they were never written
+            // (bindings.ini itself is left alone: Darner's F1 may have changed it).
+            if let Some(p) = crate::controls::darner_path().map(|p| p.with_file_name("bindings-driving.ini")) {
+                if !p.exists() && p.parent().is_some_and(|d| d.exists()) {
+                    let _ = std::fs::write(&p, crate::controls::Controls::load().darner_driving_text());
+                }
+            }
             // The build that is there (release is used when diag is missing, and the other way round).
             let build = victory.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or(build);
             let command = engine::nvidia_command(&nvidia_start(settings, &exe, &build, &log));

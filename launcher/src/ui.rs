@@ -1124,9 +1124,9 @@ impl App {
             egui::RichText::new(
                 "Keyboard and mouse like GTA V on PC, for both engines. Click a key, then press the new key or mouse button \
                  (Esc keeps the old one). X2Win's engine: F1 in the game opens the same list; entering or leaving a vehicle (F) \
-                 switches between the walking and driving keys, and F4 switches them back if they get out of step. Darner: it gets \
-                 the walking keys (it has no driving set), read when the game starts; its F1 MOUSE AND KEYBOARD page changes them \
-                 and the mouse sensitivity too.",
+                 switches between the walking and driving keys, and F4 switches them back if they get out of step. Darner: the same, \
+                 both sets read when the game starts; its F1 MOUSE AND KEYBOARD page changes the walking keys and the mouse \
+                 sensitivity.",
             )
             .font(body(13.0))
             .color(DIM),
