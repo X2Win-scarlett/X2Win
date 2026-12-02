@@ -79,6 +79,10 @@ def mix():
     subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[out]",
                     "-c:a", "pcm_s16le", str(out)], check=True)
     print("mixed", out, out.stat().st_size, "bytes")
+    # Closing plays it backwards.
+    back = HERE / "intro-reverse.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(out), "-af", "areverse", "-c:a", "pcm_s16le", str(back)], check=True)
+    print("reversed", back)
 
 
 def main():

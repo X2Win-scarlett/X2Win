@@ -1,6 +1,7 @@
-//! The launch animation: the X2Win logo builds itself over the launcher when
-//! PLAY starts the game, with its sounds (`logo/INTRO.md` has the timeline,
-//! taken from Opera GX's startup). 3.8 seconds; launcher.ini `Intro=0` leaves it out.
+//! The opening animation: the X2Win logo builds itself over the launcher when it
+//! opens, with its sounds (`logo/INTRO.md` has the timeline, taken from Opera
+//! GX's startup), and takes itself apart, played backwards, when it closes.
+//! 3.8 seconds; launcher.ini `Intro=0` leaves both out.
 //!
 //! The logo comes as layers (`logo/`): two palm leaves, each drawn in behind a
 //! spark that sweeps along it, the sunset, and the name. A leaf's "drawn so far"
@@ -13,6 +14,8 @@ pub const LENGTH: f32 = 3.8;
 
 /// The sounds, one track timed to the pictures (made with ElevenLabs, see INTRO.md).
 static SOUND: &[u8] = include_bytes!("../logo/intro.wav");
+/// The same track backwards, for closing.
+static SOUND_BACK: &[u8] = include_bytes!("../logo/intro-reverse.wav");
 
 pub struct Layers {
     cyan: TextureHandle,
@@ -47,12 +50,19 @@ impl Layers {
 
 pub struct Intro {
     began: Instant,
+    /// Played backwards (closing).
+    pub backwards: bool,
 }
 
 impl Intro {
-    pub fn start() -> Intro {
-        play_sound();
-        Intro { began: Instant::now() }
+    pub fn start(backwards: bool) -> Intro {
+        play_sound(if backwards { SOUND_BACK } else { SOUND });
+        Intro { began: Instant::now(), backwards }
+    }
+
+    /// Seconds since it began.
+    pub fn elapsed(&self) -> f32 {
+        self.began.elapsed().as_secs_f32()
     }
 
     pub fn done(&self) -> bool {
@@ -61,7 +71,8 @@ impl Intro {
 
     /// Paints the frame for now over `rect`.
     pub fn paint(&self, painter: &egui::Painter, rect: Rect, layers: &Layers) {
-        paint_at(painter, rect, layers, self.began.elapsed().as_secs_f32());
+        let t = self.began.elapsed().as_secs_f32().min(LENGTH);
+        paint_at(painter, rect, layers, if self.backwards { LENGTH - t } else { t });
     }
 }
 
@@ -79,9 +90,9 @@ const SND_ASYNC: u32 = 0x1;
 const SND_NODEFAULT: u32 = 0x2;
 const SND_MEMORY: u32 = 0x4;
 
-fn play_sound() {
+fn play_sound(sound: &'static [u8]) {
     // SAFETY: a whole WAV file that lives as long as the program.
-    unsafe { PlaySoundW(SOUND.as_ptr(), std::ptr::null_mut(), SND_ASYNC | SND_MEMORY | SND_NODEFAULT) };
+    unsafe { PlaySoundW(sound.as_ptr(), std::ptr::null_mut(), SND_ASYNC | SND_MEMORY | SND_NODEFAULT) };
 }
 
 fn stop_sound() {
@@ -306,8 +317,10 @@ mod tests {
 
     #[test]
     fn the_sound_is_a_wav_file() {
-        assert_eq!(&SOUND[..4], b"RIFF");
-        assert_eq!(&SOUND[8..12], b"WAVE");
+        for sound in [SOUND, SOUND_BACK] {
+            assert_eq!(&sound[..4], b"RIFF");
+            assert_eq!(&sound[8..12], b"WAVE");
+        }
     }
 
     #[test]

@@ -16,8 +16,59 @@ mod game;
 mod intro;
 mod pin;
 mod settings;
+mod splash;
 mod steam;
 mod ui;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The small loading window (splash.rs) until the game's window is up or it
+/// ends. True when the game's window came up.
+fn run_splash(ended: Arc<AtomicBool>, shot: Option<std::path::PathBuf>) -> bool {
+    let icon = std::fs::read(settings::art("icon_256.png"))
+        .ok()
+        .and_then(|b| eframe::icon_data::from_png_bytes(&b).ok());
+    let mut viewport = eframe::egui::ViewportBuilder::default()
+        .with_title("Play GTA VI")
+        .with_inner_size(splash::SIZE)
+        .with_resizable(false)
+        .with_decorations(false)
+        .with_transparent(true)
+        .with_always_on_top();
+    if let Some(icon) = icon {
+        viewport = viewport.with_icon(Arc::new(icon));
+    }
+    let shown = Arc::new(AtomicBool::new(false));
+    let seen = shown.clone();
+    let options = eframe::NativeOptions { viewport, centered: true, ..Default::default() };
+    let _ = eframe::run_native(
+        "Play GTA VI",
+        options,
+        Box::new(move |cc| Ok(Box::new(splash::Alone::new(cc, ended, shot, seen)))),
+    );
+    shown.load(Ordering::SeqCst)
+}
+
+/// Waits until the process `pid` ends (at once if it cannot be opened).
+fn wait_for_process(pid: u32) {
+    type Handle = *mut core::ffi::c_void;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+        fn WaitForSingleObject(h: Handle, ms: u32) -> u32;
+        fn CloseHandle(h: Handle) -> i32;
+    }
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    // SAFETY: a handle we open, wait on and close.
+    unsafe {
+        let h = OpenProcess(SYNCHRONIZE, 0, pid);
+        if !h.is_null() {
+            WaitForSingleObject(h, u32::MAX);
+            CloseHandle(h);
+        }
+    }
+}
 
 fn direct_mode() -> bool {
     let name = std::env::current_exe()
@@ -65,16 +116,54 @@ fn main() {
         }
         return;
     }
+    let args: Vec<String> = std::env::args().collect();
+    let after = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+    // --splash <pid>: the launcher's loading window for a game it started.
+    if let Some(pid) = after("--splash").and_then(|p| p.parse::<u32>().ok()) {
+        let ended = Arc::new(AtomicBool::new(false));
+        let flag = ended.clone();
+        std::thread::spawn(move || {
+            wait_for_process(pid);
+            flag.store(true, Ordering::SeqCst);
+        });
+        run_splash(ended, None);
+        return;
+    }
+    // --splash-shot <file>: a picture of the loading window, for checking it.
+    if let Some(file) = after("--splash-shot") {
+        run_splash(Arc::new(AtomicBool::new(false)), Some(file.into()));
+        return;
+    }
     if direct_mode() {
         if let Some(w) = game::memory_warning() {
-            if !ask_yes_no(&format!("{w}\n\nPlay anyway?"), "Play GTA VI") {
+            if !ask_yes_no(&format!("{w}
+
+Play anyway?"), "Play GTA VI") {
                 return;
             }
         }
         let mut s = settings::Settings::load();
         match game::start(&mut s) {
             Ok((mut child, _)) => {
-                let _ = child.wait();
+                let began = std::time::Instant::now();
+                let ended = Arc::new(AtomicBool::new(false));
+                let flag = ended.clone();
+                let waiter = std::thread::spawn(move || {
+                    let code = child.wait().ok();
+                    flag.store(true, Ordering::SeqCst);
+                    code
+                });
+                let window_up = run_splash(ended, None);
+                // The loading window closes when the game's is up; this program
+                // stays until the game ends, as before.
+                let code = waiter.join().ok().flatten();
+                let early = !window_up && began.elapsed().as_secs() < 60 && !code.is_some_and(|c| c.success());
+                if early {
+                    message_box(
+                        &format!("GTA VI stopped while starting. The logs are in {}", game::logs().display()),
+                        "Play GTA VI",
+                    );
+                }
             }
             Err(e) => message_box(&e, "Play GTA VI"),
         }
@@ -93,7 +182,6 @@ fn main() {
         viewport = viewport.with_icon(std::sync::Arc::new(icon));
     }
     // --screenshots <folder>: the README's pictures, drawn off the screen.
-    let args: Vec<String> = std::env::args().collect();
     let shots = args.iter().position(|a| a == "--screenshots").and_then(|i| args.get(i + 1)).map(std::path::PathBuf::from);
     if shots.is_some() {
         viewport = viewport.with_position([-4000.0, 0.0]).with_taskbar(false);

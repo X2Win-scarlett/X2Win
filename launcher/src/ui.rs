@@ -39,7 +39,7 @@ const PORTS: [(&str, &str); 5] = [
 fn heavy(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("heavy".into()))
 }
-fn semi(size: f32) -> FontId {
+pub(crate) fn semi(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("semi".into()))
 }
 fn body(size: f32) -> FontId {
@@ -69,7 +69,7 @@ fn fonts() -> FontDefinitions {
     f
 }
 
-fn style(ctx: &egui::Context) {
+pub(crate) fn style(ctx: &egui::Context) {
     ctx.set_fonts(fonts());
     let mut v = egui::Visuals::dark();
     v.override_text_color = Some(TEXT);
@@ -140,6 +140,12 @@ fn gradient_rect(painter: &egui::Painter, rect: Rect, radius: f32, left: Color32
     painter.add(egui::Shape::mesh(mesh));
 }
 
+/// 0 to 1 over `secs` since `since`, easing out.
+fn appear(since: Instant, secs: f32) -> f32 {
+    let x = (since.elapsed().as_secs_f32() / secs).clamp(0.0, 1.0);
+    1.0 - (1.0 - x).powi(3)
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Primary,
@@ -158,12 +164,28 @@ fn neon_button(ui: &mut Ui, text: &str, kind: Kind, size: Vec2, enabled: bool) -
     match kind {
         Kind::Primary => {
             if enabled {
+                // The glow breathes slowly, and a light runs across now and then.
+                let time = ui.input(|i| i.time) as f32;
+                let breathe = 0.5 + 0.5 * (time * 1.8).sin();
                 for i in 1..=4 {
-                    let grow = i as f32 * (3.0 + 3.0 * hover);
-                    let alpha = (0.10 + 0.10 * hover) / i as f32;
+                    let grow = i as f32 * (3.0 + 3.0 * hover + 1.5 * breathe);
+                    let alpha = (0.10 + 0.10 * hover + 0.04 * breathe) / i as f32;
                     p.rect_filled(rect.expand(grow), radius + grow, PINK.gamma_multiply(alpha));
                 }
                 gradient_rect(p, rect, radius, PINK.lerp_to_gamma(Color32::WHITE, 0.12 * hover), ORANGE);
+                let run = (time / 4.5).fract() * 4.5 / 0.9;
+                if run < 1.0 {
+                    let x = egui::lerp((rect.left() - 60.0)..=(rect.right() + 60.0), run);
+                    // Soft on both sides: clear, bright in the middle, clear.
+                    let a = Color32::from_white_alpha(((run * std::f32::consts::PI).sin() * 40.0) as u8);
+                    let clear = Color32::from_white_alpha(0);
+                    for (from, to, l, r) in [(x - 40.0, x, clear, a), (x, x + 40.0, a, clear)] {
+                        let half = Rect::from_x_y_ranges(from..=to, rect.shrink(3.0).y_range()).intersect(rect.shrink(3.0));
+                        if half.width() > 1.0 {
+                            gradient_rect(p, half, 0.0, l, r);
+                        }
+                    }
+                }
             } else {
                 gradient_rect(p, rect, radius, Color32::from_rgb(90, 60, 90), Color32::from_rgb(90, 70, 70));
             }
@@ -512,7 +534,7 @@ impl Form {
 
 // ---- The app ----------------------------------------------------------------
 
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 enum Page {
     Home,
     Settings,
@@ -563,12 +585,14 @@ fn sentence(label: &str) -> String {
 }
 
 struct PinDialog {
+    opened: Instant,
     which: usize,
     log: String,
     busy: bool,
 }
 
 struct SteamDialog {
+    opened: Instant,
     direct: bool,
     online: bool,
     log: String,
@@ -609,6 +633,15 @@ pub struct App {
     scroll: Option<f32>,
     /// The launch animation's time in the picture being taken.
     intro_shot: Option<f32>,
+    /// The page last drawn, and when the page showing now came in (for sliding it in).
+    shown_page: Page,
+    page_at: Instant,
+    /// The closing animation has played: the window may close now.
+    may_close: bool,
+    /// PLAY started the game: the window goes down once the loading window is up.
+    launched: Option<Instant>,
+    /// The background's slow drift and the page slides (off for --screenshots).
+    animate: bool,
 }
 
 /// The README's pictures: each page drawn with default settings and a sample game path,
@@ -630,6 +663,11 @@ impl App {
         if let Some(dir) = shots {
             app.settings = Settings::default();
             app.shots = Some(Shots { dir, step: 0, frames: 0, waiting: Default::default() });
+            app.animate = false;
+        } else if app.settings.get("Intro") != "0" {
+            // The opening animation (launcher.ini Intro=0: none); the home page slides in as it clears.
+            app.intro = Some(intro::Intro::start(false));
+            app.page_at = Instant::now() + Duration::from_secs_f32(3.2);
         }
         app
     }
@@ -674,6 +712,11 @@ impl App {
             shots: None,
             scroll: None,
             intro_shot: None,
+            shown_page: Page::Home,
+            page_at: Instant::now(),
+            may_close: false,
+            launched: None,
+            animate: true,
         }
     }
 
@@ -701,6 +744,7 @@ impl App {
         };
         if step == 3 && self.steam.is_none() {
             self.steam = Some(SteamDialog {
+                opened: Instant::now(),
                 direct: true,
                 online: false,
                 log: "Steam has to be closed while the game is added; it is started again after.".to_owned(),
@@ -714,7 +758,7 @@ impl App {
         if step == 4 {
             self.steam = None;
             if self.pin.is_none() {
-                self.pin = Some(PinDialog { which: 0, log: "Choose a program, then where to put it.".to_owned(), busy: false });
+                self.pin = Some(PinDialog { opened: Instant::now(), which: 0, log: "Choose a program, then where to put it.".to_owned(), busy: false });
             }
         }
         let Some(s) = &mut self.shots else { return };
@@ -771,6 +815,9 @@ impl App {
                         "The game stopped early: open Logs to see why.".to_owned()
                     };
                     self.game = None;
+                    self.launched = None;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
                 Ok(None) => ctx.request_repaint_after(Duration::from_millis(500)),
                 Err(_) => self.game = None,
@@ -804,9 +851,11 @@ impl App {
         self.memory_warned = false;
         match game::start(&mut self.settings) {
             Ok((child, engine)) => {
-                // The launch animation plays while the game starts (launcher.ini Intro=0: none).
-                if self.settings.get("Intro") != "0" {
-                    self.intro = Some(intro::Intro::start());
+                // The small loading window, its own program, until the game's window is up.
+                if let Ok(me) = std::env::current_exe() {
+                    if Command::new(me).arg("--splash").arg(child.id().to_string()).spawn().is_ok() {
+                        self.launched = Some(Instant::now());
+                    }
                 }
                 self.game = Some(child);
                 self.started = Some(Instant::now());
@@ -850,8 +899,10 @@ impl App {
             let r = Rect::from_min_size(pos2(x - 52.0, bar.top()), vec2(52.0, bar.height()));
             x -= 52.0;
             let b = ui.interact(r, Id::unique(label), Sense::click());
-            if b.hovered() {
-                ui.painter().rect_filled(r, 0.0, if close { Color32::from_rgb(220, 40, 80) } else { Color32::from_white_alpha(22) });
+            let hover = ui.ctx().animate_bool_with_time(b.id.with("hover"), b.hovered(), 0.12);
+            if hover > 0.0 {
+                let fill = if close { Color32::from_rgb(220, 40, 80) } else { Color32::from_white_alpha(22) };
+                ui.painter().rect_filled(r, 0.0, fill.gamma_multiply(hover));
             }
             let c = r.center();
             let stroke = Stroke::new(1.4, TEXT);
@@ -875,8 +926,17 @@ impl App {
         let p = ui.painter();
         p.rect_filled(rect, 0.0, INK);
         if let Some(bg) = &self.background {
-            let tint = if self.page == Page::Home { Color32::WHITE } else { Color32::from_gray(90) };
-            p.image(bg.id(), rect, cover_uv(bg, rect), tint);
+            // Dims smoothly away from the home page, and drifts very slowly.
+            let home = ui.ctx().animate_bool_with_time(Id::unique("backdrop-home"), self.page == Page::Home, 0.35);
+            let tint = Color32::from_gray(90).lerp_to_gamma(Color32::WHITE, home);
+            let mut uv = cover_uv(bg, rect);
+            if self.animate {
+                let t = ui.input(|i| i.time) as f32;
+                let zoom = 0.955 + 0.015 * (t * 0.09).sin();
+                let shift = vec2((t * 0.05).sin(), (t * 0.037).cos()) * 0.008;
+                uv = Rect::from_center_size(uv.center() + shift, uv.size() * zoom);
+            }
+            p.image(bg.id(), rect, uv, tint);
         } else {
             gradient_rect(p, rect, 0.0, Color32::from_rgb(60, 14, 70), Color32::from_rgb(110, 40, 30));
         }
@@ -936,6 +996,7 @@ impl App {
             }
             if neon_button(ui, "ADD TO STEAM", Kind::Secondary, vec2(174.0, 44.0), true).clicked() {
                 self.steam = Some(SteamDialog {
+                    opened: Instant::now(),
                     direct: true,
                     online: !self.settings.get("SteamGridDbKey").is_empty(),
                     log: "Steam has to be closed while the game is added; it is started again after.".to_owned(),
@@ -949,6 +1010,7 @@ impl App {
             ui.spacing_mut().item_spacing.x = 12.0;
             if neon_button(ui, "PIN & SHORTCUTS", Kind::Secondary, vec2(174.0, 44.0), true).clicked() {
                 self.pin = Some(PinDialog {
+                    opened: Instant::now(),
                     which: 0,
                     log: "Choose a program, then where to put it.".to_owned(),
                     busy: false,
@@ -1385,8 +1447,12 @@ impl App {
     fn pin_dialog(&mut self, ui: &mut Ui, rect: Rect) {
         let Some(dialog) = &mut self.pin else { return };
         let _block = ui.interact(rect, Id::unique("pin-modal"), Sense::click());
+        // Fades in and grows into place.
+        let e = appear(dialog.opened, 0.28);
+        let mut ui = ui.new_child(UiBuilder::new().max_rect(rect));
+        ui.multiply_opacity(e);
         ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha(170));
-        let r = Rect::from_center_size(rect.center(), vec2(620.0, 400.0));
+        let r = Rect::from_center_size(rect.center() + vec2(0.0, 14.0 * (1.0 - e)), vec2(620.0, 400.0) * (0.94 + 0.06 * e));
         ui.painter().rect_filled(r, 16.0, Color32::from_rgb(20, 13, 36));
         ui.painter().rect_stroke(r, 16.0, Stroke::new(1.5, PINK.gamma_multiply(0.7)), StrokeKind::Inside);
         let mut ui = ui.new_child(UiBuilder::new().max_rect(r.shrink(28.0)).layout(Layout::top_down(Align::LEFT)));
@@ -1474,8 +1540,12 @@ impl App {
     fn steam_dialog(&mut self, ui: &mut Ui, rect: Rect) {
         let Some(dialog) = &mut self.steam else { return };
         let block = ui.interact(rect, Id::unique("steam-modal"), Sense::click());
+        // Fades in and grows into place.
+        let e = appear(dialog.opened, 0.28);
+        let mut ui = ui.new_child(UiBuilder::new().max_rect(rect));
+        ui.multiply_opacity(e);
         ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha(170));
-        let r = Rect::from_center_size(rect.center(), vec2(600.0, 380.0));
+        let r = Rect::from_center_size(rect.center() + vec2(0.0, 14.0 * (1.0 - e)), vec2(600.0, 380.0) * (0.94 + 0.06 * e));
         ui.painter().rect_filled(r, 16.0, Color32::from_rgb(20, 13, 36));
         ui.painter().rect_stroke(r, 16.0, Stroke::new(1.5, PINK.gamma_multiply(0.7)), StrokeKind::Inside);
         let mut ui = ui.new_child(UiBuilder::new().max_rect(r.shrink(28.0)).layout(Layout::top_down(Align::LEFT)));
@@ -1615,24 +1685,56 @@ fn add_to_steam(direct: bool, online: bool, key: &str, was_running: bool, say: &
 }
 
 impl eframe::App for App {
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        [0.0; 4]
+    }
+
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
+        self.closing(&ctx);
         let rect = ui.max_rect();
-        self.backdrop(ui, rect);
-        match self.page {
-            Page::Home => self.home(ui, rect),
-            Page::Settings => self.settings_page(ui, rect),
-            Page::Controls => self.controls_page(ui, rect),
+        // Down once the loading window has had a moment to come up.
+        if self.launched.is_some_and(|at| at.elapsed() > Duration::from_millis(350)) {
+            self.launched = None;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
         }
-        self.title_bar(ui, rect);
-        if self.steam.is_some() {
-            self.steam_dialog(ui, rect);
-        }
-        if self.pin.is_some() {
-            self.pin_dialog(ui, rect);
+        // The launcher is hidden under the animation while it covers the window
+        // (the window is see-through there, so it fades in from and out to nothing).
+        let covered = self.intro.as_ref().is_some_and(|i| {
+            let t = i.elapsed();
+            if i.backwards { t > 0.5 } else { t < 3.3 }
+        });
+        if !covered {
+            if self.page != self.shown_page {
+                self.shown_page = self.page;
+                self.page_at = Instant::now();
+            }
+            self.backdrop(ui, rect);
+            // The page slides and fades in.
+            let e = if self.animate { appear(self.page_at, 0.45) } else { 1.0 };
+            let mut page_ui = ui.new_child(UiBuilder::new().max_rect(rect));
+            page_ui.multiply_opacity(e);
+            let at = rect.translate(vec2(-28.0 * (1.0 - e), 0.0));
+            match self.page {
+                Page::Home => self.home(&mut page_ui, at),
+                Page::Settings => self.settings_page(&mut page_ui, at),
+                Page::Controls => self.controls_page(&mut page_ui, at),
+            }
+            self.title_bar(ui, rect);
+            if self.steam.is_some() {
+                self.steam_dialog(ui, rect);
+            }
+            if self.pin.is_some() {
+                self.pin_dialog(ui, rect);
+            }
         }
         self.intro_frame(ui, &ctx, rect);
+        // Keeps the drift and the glow moving, but not while minimized or the game runs.
+        let minimized = ctx.input(|i| i.viewport().minimized).unwrap_or(false);
+        if self.animate && !minimized && self.game.is_none() {
+            ctx.request_repaint_after(Duration::from_millis(16));
+        }
         if let Some(t) = self.intro_shot {
             if self.intro_layers.is_none() {
                 self.intro_layers = intro::Layers::load(&ctx);
@@ -1647,11 +1749,34 @@ impl eframe::App for App {
 }
 
 impl App {
+    /// Closing plays the opening animation backwards first, then the window closes.
+    fn closing(&mut self, ctx: &egui::Context) {
+        let asked = ctx.input(|i| i.viewport().close_requested());
+        let minimized = ctx.input(|i| i.viewport().minimized).unwrap_or(false);
+        if asked && !self.may_close {
+            if self.settings.get("Intro") == "0" || self.shots.is_some() || minimized {
+                self.may_close = true;
+                return;
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            if !self.intro.as_ref().is_some_and(|i| i.backwards) {
+                self.intro = Some(intro::Intro::start(true));
+            }
+        }
+        if self.intro.as_ref().is_some_and(|i| i.backwards && i.done()) {
+            self.may_close = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
     /// The launch animation over everything, while it plays.
     fn intro_frame(&mut self, ui: &mut Ui, ctx: &egui::Context, rect: Rect) {
         let Some(playing) = &self.intro else { return };
         if playing.done() {
-            self.intro = None;
+            // Closing holds the last (empty) frame until the window goes.
+            if !playing.backwards {
+                self.intro = None;
+            }
             return;
         }
         if self.intro_layers.is_none() {
