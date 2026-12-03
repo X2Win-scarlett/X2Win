@@ -61,6 +61,13 @@ fn fonts() -> FontDefinitions {
     add("segoe", &["segoeui.ttf"], FontFamily::Proportional);
     add("semibold", &["seguisb.ttf", "segoeuib.ttf"], FontFamily::Name("semi".into()));
     add("black", &["seguibl.ttf", "segoeuib.ttf"], FontFamily::Name("heavy".into()));
+    // Symbols (the ✔ and ✕ marks): Segoe UI has none, so each family falls back to Segoe UI Symbol.
+    if let Ok(bytes) = std::fs::read(windows.join("seguisym.ttf")) {
+        f.font_data.insert("symbols".to_owned(), Arc::new(FontData::from_owned(bytes)));
+        for family in [FontFamily::Proportional, FontFamily::Name("semi".into()), FontFamily::Name("heavy".into())] {
+            f.families.entry(family).or_default().push("symbols".to_owned());
+        }
+    }
     // Families must exist even when the font files are missing.
     for family in ["semi", "heavy"] {
         let list = f.families.entry(FontFamily::Name(family.into())).or_default();
@@ -653,7 +660,7 @@ struct Shots {
     waiting: Arc<std::sync::atomic::AtomicBool>,
 }
 
-const SHOTS: [&str; 5] = ["home", "settings", "settings-more", "steam", "pin"];
+const SHOTS: [&str; 6] = ["home", "settings", "settings-more", "steam", "pin", "controls"];
 /// With X2WIN_INTRO_SHOTS set, the launch animation at these times too.
 const INTRO_SHOTS: [f32; 10] = [0.3, 0.6, 0.9, 1.2, 1.5, 1.72, 1.8, 1.88, 2.35, 3.0];
 
@@ -735,7 +742,18 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
-        self.page = if step == 1 || step == 2 { Page::Settings } else { Page::Home };
+        self.page = match step {
+            1 | 2 => Page::Settings,
+            5 => Page::Controls,
+            _ => Page::Home,
+        };
+        if step == 5 && self.controls.is_none() {
+            // The default keys (GTA V's), not this PC's own.
+            let mut page = ControlsPage::open();
+            page.controls = controls::Controls::default();
+            page.note = "✔ Saved for both engines".to_owned();
+            self.controls = Some(page);
+        }
         self.intro_shot = step.checked_sub(SHOTS.len()).and_then(|i| INTRO_SHOTS.get(i).copied());
         self.scroll = match step {
             1 => Some(0.0),
@@ -744,7 +762,7 @@ impl App {
         };
         if step == 3 && self.steam.is_none() {
             self.steam = Some(SteamDialog {
-                opened: Instant::now(),
+                opened: Instant::now() - Duration::from_secs(1),
                 direct: true,
                 online: false,
                 log: "Steam has to be closed while the game is added; it is started again after.".to_owned(),
@@ -752,13 +770,13 @@ impl App {
                 confirm_close: false,
             });
         }
-        if step >= SHOTS.len() {
+        if step >= 5 {
             self.pin = None;
         }
         if step == 4 {
             self.steam = None;
             if self.pin.is_none() {
-                self.pin = Some(PinDialog { opened: Instant::now(), which: 0, log: "Choose a program, then where to put it.".to_owned(), busy: false });
+                self.pin = Some(PinDialog { opened: Instant::now() - Duration::from_secs(1), which: 0, log: "Choose a program, then where to put it.".to_owned(), busy: false });
             }
         }
         let Some(s) = &mut self.shots else { return };
@@ -1133,7 +1151,7 @@ impl App {
         );
         ui.add_space(10.0);
 
-        egui::ScrollArea::vertical().auto_shrink(false).show(&mut ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("controls-scroll").auto_shrink(false).show(&mut ui, |ui| {
             ui.set_width(ui.available_width() - 14.0);
             for (mode, title) in [(Mode::Foot, "ON FOOT"), (Mode::Car, "DRIVING"), (Mode::Both, "ALWAYS")] {
                 card(ui, title, |ui| {

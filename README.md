@@ -34,15 +34,25 @@ puts **X2Win Launcher** on your desktop.
   saved settings, without the menu: for Steam, the taskbar or a desktop shortcut.
 - **SETUP & UPDATE** gets the newest version and rebuilds; **OPEN LOGS** opens the
   log folder when something goes wrong.
+- Opening the launcher plays the X2Win logo animation with its sound; closing it
+  plays the same animation backwards (`Intro=0` in launcher.ini leaves both out).
+
+<img src="docs/images/launcher-loading.png" alt="The loading window shown while the game starts" width="440">
+
+- While the game starts, a small loading window shows the logo, a spinner and a
+  progress bar, and closes once the game's own window is up. The launcher waits
+  minimized and comes back when the game ends.
 
 ### Two engines, picked for your graphics card
 
 ![Settings: mode and engine](docs/images/launcher-settings.png)
 
 - **NVIDIA cards:** [Darner](https://codefloe.com/TrustNo1/Darner) by TrustNo1
-  (trustno1-coder), the continuation of VIctory-NVIDIA, **used unchanged**: DLSS,
-  frame generation (2x to 6x on RTX 40 and 50 cards), mouse and keyboard and its
-  own in-game F1 menu are all its work. What X2Win adds is everything around it:
+  (trustno1-coder), the continuation of VIctory-NVIDIA: DLSS, frame generation
+  (2x to 6x on RTX 40 and 50 cards), mouse and keyboard and its own in-game F1
+  menu are all its work. X2Win changes it in one place, kept in
+  `patches/darner`: separate walking and driving keys (W walks on foot and is the
+  gas pedal in a car). What X2Win adds is everything around it:
   the setup downloads it and builds it from source at a tested version into
   `engines\darner`, the launcher picks it for NVIDIA cards, gets NVIDIA's DLSS
   files in one click, sets frame generation, writes its keys from the launcher's
@@ -64,6 +74,15 @@ puts **X2Win Launcher** on your desktop.
 - With X2Win's own engine: graphics quality, console profile (Series X or S),
   brightness, output resolution, FSR, ray tracing, the graphics card, shader
   workers, keyboard and mouse, and the renderer patches.
+
+### Controls
+
+![Controls: GTA V's keys, rebindable](docs/images/launcher-controls.png)
+
+- **CONTROLS** sets the keyboard and mouse like GTA V on PC, for both engines:
+  click a key, then press the new key or mouse button. On foot and driving have
+  their own keys; getting in or out of a vehicle (F) switches between them, and
+  F4 switches them back if they get out of step.
 
 ### Add to Steam, pin to the taskbar
 
