@@ -1220,7 +1220,7 @@ impl App {
         };
         let Some(mut f) = self.form.clone() else { return };
         let before = f.clone();
-        let (installed, files, menu) = (engine::nvidia_installed(), engine::nvidia_files(), engine::menu_file().is_file());
+        let built = engine::built();
         let mut message: Option<String> = None;
 
         let mut scroll = egui::ScrollArea::vertical().auto_shrink(false);
@@ -1256,12 +1256,17 @@ impl App {
                 row(
                     ui,
                     "Emulator",
-                    "Automatic: Darner (VIctory-NVIDIA's continuation) on NVIDIA cards, X2Win (from Belobug's AMD version) on AMD and other cards",
+                    "Automatic: Darner on NVIDIA cards, X2Win on AMD and other cards",
                     |ui| {
-                        segmented(ui, &mut f.engine, &["Automatic", "X2Win", "Darner"], 390.0);
+                        // The old VIctory-NVIDIA only where it is still built (it can no longer be downloaded).
+                        if built.legacy || f.engine == 3 {
+                            segmented(ui, &mut f.engine, &["Automatic", "X2Win", "Darner", "VIctory-NVIDIA"], 520.0);
+                        } else {
+                            segmented(ui, &mut f.engine, &["Automatic", "X2Win", "Darner"], 390.0);
+                        }
                     },
                 );
-                let (eng, why) = engine::resolve_with(engine::CHOICES[f.engine], &d.vendor, installed);
+                let (eng, why) = engine::resolve_with(engine::CHOICES[f.engine], &d.vendor, built);
                 ui.label(egui::RichText::new(format!("Plays with: {} ({why})", eng.name())).font(semi(13.5)).color(CYAN));
                 ui.label(
                     egui::RichText::new("Both read the same saves; they are copied aside each time the engine changes.")
@@ -1269,10 +1274,11 @@ impl App {
                         .color(DIM),
                 );
             });
-            let (eng, _) = engine::resolve_with(engine::CHOICES[f.engine], &d.vendor, installed);
+            let (eng, _) = engine::resolve_with(engine::CHOICES[f.engine], &d.vendor, built);
             let x2 = eng == Engine::X2Win;
+            let (files, menu) = (engine::nvidia_files(eng), engine::menu_file(eng).is_file());
             if !x2 {
-                card(ui, "DARNER (NVIDIA)", |ui| {
+                card(ui, &format!("{} (NVIDIA)", eng.name().to_uppercase()), |ui| {
                     let dlss_hint = if files {
                         "NVIDIA's upscaler: a sharper picture. It does not raise the frame rate here"
                     } else {
@@ -1295,7 +1301,7 @@ impl App {
                     if !files {
                         ui.add_space(4.0);
                         if neon_button(ui, "GET NVIDIA FILES", Kind::Secondary, vec2(200.0, 36.0), true).clicked() {
-                            message = Some(match engine::get_nvidia_files() {
+                            message = Some(match engine::get_nvidia_files(eng) {
                                 Ok(()) => "Getting NVIDIA's files in their own window (about 70 MB, once).".to_owned(),
                                 Err(e) => e,
                             });
@@ -1314,15 +1320,23 @@ impl App {
                                 .color(ORANGE),
                         );
                         if neon_button(ui, "CLEAR F1 MENU SETTINGS", Kind::Secondary, vec2(240.0, 36.0), true).clicked() {
-                            let file = engine::menu_file();
+                            let file = engine::menu_file(eng);
                             message = Some(match std::fs::rename(&file, file.with_extension("txt.old")) {
-                                Ok(()) => "F1 menu settings cleared (kept as darner-settings.txt.old).".to_owned(),
+                                Ok(()) => format!(
+                                    "F1 menu settings cleared (kept as {}.old).",
+                                    file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+                                ),
                                 Err(e) => format!("Could not clear the F1 menu settings: {e}"),
                             });
                         }
                     }
                     ui.label(
-                        egui::RichText::new("In the game, F1 opens Darner's own menu (picture, DLSS, frame generation, MOUSE AND KEYBOARD, save sharing).")
+                        egui::RichText::new(if eng == Engine::Legacy {
+                            "In the game, F1 opens VIctory-NVIDIA's own menu (picture, DLSS, frame generation, CONTROLS). It was taken down: \
+                             this is the copy built on this PC, and it gets no more fixes."
+                        } else {
+                            "In the game, F1 opens Darner's own menu (picture, DLSS, frame generation, MOUSE AND KEYBOARD, save sharing)."
+                        })
                             .font(body(13.0))
                             .color(DIM),
                     );

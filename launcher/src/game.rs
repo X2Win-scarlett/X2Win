@@ -108,22 +108,22 @@ pub fn start(settings: &mut Settings) -> Result<(Child, Engine), String> {
             .current_dir(root())
             .creation_flags(NO_WINDOW)
             .spawn(),
-        Engine::Nvidia => {
-            let victory = engine::nvidia_exe(&build).ok_or("Darner is not built: run Setup & Update.")?;
-            // Its driving keys, from the Controls page, if they were never written
+        Engine::Nvidia | Engine::Legacy => {
+            let victory = engine::nvidia_exe(engine, &build).ok_or(format!("{} is not built: run Setup & Update.", engine.name()))?;
+            // Darner's driving keys, from the Controls page, if they were never written
             // (bindings.ini itself is left alone: Darner's F1 may have changed it).
             if let Some(p) = crate::controls::darner_path().map(|p| p.with_file_name("bindings-driving.ini")) {
-                if !p.exists() && p.parent().is_some_and(|d| d.exists()) {
+                if engine == Engine::Nvidia && !p.exists() && p.parent().is_some_and(|d| d.exists()) {
                     let _ = std::fs::write(&p, crate::controls::Controls::load().darner_driving_text());
                 }
             }
             // The build that is there (release is used when diag is missing, and the other way round).
             let build = victory.parent().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or(build);
-            let command = engine::nvidia_command(&nvidia_start(settings, &exe, &build, &log));
+            let command = engine::nvidia_command(&nvidia_start(engine, settings, &exe, &build, &log));
             Command::new("powershell.exe")
                 .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"])
                 .arg(command)
-                .current_dir(engine::nvidia_dir())
+                .current_dir(engine::nvidia_dir(engine))
                 .creation_flags(NO_WINDOW)
                 .spawn()
         }
@@ -131,29 +131,43 @@ pub fn start(settings: &mut Settings) -> Result<(Child, Engine), String> {
     child.map(|c| (c, engine)).map_err(|e| format!("Could not start PowerShell: {e}"))
 }
 
-/// The launcher's settings as Darner's options. Its F1 menu's own saved
-/// choices (darner-settings.txt) still win over these. Mouse and keyboard are
-/// on (DARNER_MNK), with the keys the launcher's Controls page writes to its bindings.ini.
-fn nvidia_start<'a>(s: &'a Settings, game: &'a std::path::Path, build: &'a str, log: &'a std::path::Path) -> NvidiaStart<'a> {
+/// The launcher's settings as Darner's (or VIctory-NVIDIA's) options. Its F1
+/// menu's own saved choices still win over these. Darner: mouse and keyboard
+/// on (DARNER_MNK), with the keys the launcher's Controls page writes to its
+/// bindings.ini. VIctory-NVIDIA reads controls.txt itself.
+fn nvidia_start<'a>(
+    engine: Engine,
+    s: &'a Settings,
+    game: &'a std::path::Path,
+    build: &'a str,
+    log: &'a std::path::Path,
+) -> NvidiaStart<'a> {
     let custom = s.custom();
     let console = if custom && !s.get("Console").is_empty() && s.get("Console") != "auto" { s.get("Console") } else { s.get("AutoConsole") };
-    let mut more: Vec<(&'static str, String)> = vec![("DARNER_DATA_DIR", data_dir().to_string_lossy().to_string()), ("DARNER_MNK", "1".to_owned())];
+    let old = engine == Engine::Legacy;
+    // Darner's switches are VIctory's renamed.
+    let key = |darner: &'static str, victory: &'static str| if old { victory } else { darner };
+    let mut more: Vec<(&'static str, String)> = vec![(key("DARNER_DATA_DIR", "VICTORY_DATA_DIR"), data_dir().to_string_lossy().to_string())];
+    if !old {
+        more.push(("DARNER_MNK", "1".to_owned()));
+    }
     // The card: the one chosen in Settings, else the NVIDIA one.
     let card = s.get("VICTORY_D3D12_ADAPTER");
     if !card.is_empty() {
-        more.push(("DARNER_ADAPTER", card.to_owned()));
+        more.push((key("DARNER_ADAPTER", "VICTORY_ADAPTER"), card.to_owned()));
     } else if s.get("Vendor") == "nvidia" {
-        more.push(("DARNER_ADAPTER", "NVIDIA".to_owned()));
+        more.push((key("DARNER_ADAPTER", "VICTORY_ADAPTER"), "NVIDIA".to_owned()));
     }
     if custom && !s.get("VICTORY_AMBIENT").is_empty() {
-        more.push(("DARNER_AMBIENT", s.get("VICTORY_AMBIENT").to_owned()));
+        more.push((key("DARNER_AMBIENT", "VICTORY_AMBIENT"), s.get("VICTORY_AMBIENT").to_owned()));
     }
     let dlss = match s.get("NvDlss") {
         d @ ("dlaa" | "quality" | "balanced" | "performance") => d,
         _ => "off",
     };
     NvidiaStart {
-        script: engine::nvidia_dir().join("scripts").join("play-foxhound.ps1"),
+        logs: if old { r"victory\logs\victory-nvidia-*.log" } else { r"darner\logs\darner-nvidia-*.log" },
+        script: engine::nvidia_script(engine),
         game,
         build,
         series_s: console == "series-s",

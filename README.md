@@ -60,8 +60,11 @@ puts **X2Win Launcher** on your desktop.
 - **AMD, Intel and other cards:** X2Win's own engine:
   [Belobug's AMD version](https://github.com/Belobug/VIctory-Belobug-AMD),
   heavily changed (see [What X2Win changes in its engine](#what-x2win-changes-in-its-engine)).
-- **Settings > Engine** chooses one yourself. Both engines use the same saves,
-  and the saves are copied aside each time the engine changes.
+- **Settings > Engine** chooses one yourself. Where the old VIctory-NVIDIA is still
+  built in `engines\victory-nvidia`, it is offered there too; it was taken down,
+  so setup cannot download it any more.
+- All engines use the same saves, and the saves are copied aside each time the
+  engine changes.
 
 ### Settings
 
