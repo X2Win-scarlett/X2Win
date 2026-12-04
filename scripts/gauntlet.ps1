@@ -215,14 +215,11 @@ function Invoke-GameRun([int]$Round, [string]$Label, [bool]$FrameGenOn, [string]
 
     $argsText = '-NoProfile -ExecutionPolicy Bypass -File {0} -Exe {1} -Build {2} -SeriesS -Res 1080to1440 -Dlss performance -Fps 60 -NoMenu' -f (Quote-Arg $playScript), (Quote-Arg $gameExePath), $Build
     if ($FrameGenOn) { $argsText += ' -FrameGen -FrameGenX 4' }
-    # -More survives play-nvidia.ps1's deliberate environment cleanup; keyboard mode is
-    # required for the title to poll DARNER_KEYS_FILE on the controller-only start screen.
-    # The first scripted A must not wait for the key-file reader's INFO marker:
-    # that reader is initialized only when the title first polls input. Force
-    # keyboard controls so the timed key uses the keyboard path; the growing
-    # file remains for movement probes afterward. The frame CSV records exact present timing
-    # and periodic memory samples for diagnosis.
-    $runInput = 'DARNER_MNK=1,DARNER_CONTROLS=keyboard,DARNER_KEYS=0:Enter,DARNER_KEYS_FILE={0},DARNER_BENCH_CSV={1}' -f $keysPath, $frameCsvPath
+    # Keep automatic controller routing for the game's controller-backed first-run prompt,
+    # while enabling keyboard/mouse and the stand-in pad. The timed Enter handles the first
+    # prompt; later Enter taps are appended only after the input-file reader confirms polling.
+    # The frame CSV records present timing and periodic memory samples for diagnosis.
+    $runInput = 'DARNER_MNK=1,DARNER_CONTROLS=auto,DARNER_KEYS=0:Enter,DARNER_KEYS_FILE={0},DARNER_BENCH_CSV={1}' -f $keysPath, $frameCsvPath
     $argsText += ' -More ' + (Quote-Arg $runInput)
     Write-Host "Starting $Label ($Build, frame generation $(if ($FrameGenOn) { '4x' } else { 'off' }))."
     $proc = Start-LoggedProcess 'powershell.exe' $argsText $repo $stdoutPath $stderrPath
