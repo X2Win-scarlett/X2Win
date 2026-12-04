@@ -127,10 +127,14 @@ if ($menu.Contains('DARNER_FORCE_MFG_RTX40')) { $ForceMfg = $menu['DARNER_FORCE_
 if ($ForceMfg -and $timesWanted -eq 2) { $timesWanted = 3 }
 if ($menu['DARNER_MENU_FPS'] -match '^\d+$' -and [int]$menu['DARNER_MENU_FPS'] -ge 1 -and [int]$menu['DARNER_MENU_FPS'] -le 1000) { $fpsWanted = [int]$menu['DARNER_MENU_FPS'] }
 # Pipeline workers raise shader-build throughput but also increase the startup memory peak.
-# Use fewer on 16 GiB hosts; `-More` can still override this for a specific run.
+# On a 32 GiB laptop the title and its mirrors can leave only a few GiB physically free;
+# fewer concurrent compiles reduce that peak and the risk of paging stalls. `-More` can
+# still override this for a specific run.
 $physicalRam = (Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction SilentlyContinue).TotalPhysicalMemory
 $pipelineWorkers = '8'
-if ($physicalRam) { $pipelineWorkers = if ($physicalRam -le 16GB) { '4' } else { '12' } }
+if ($physicalRam) {
+    $pipelineWorkers = if ($physicalRam -le 32GB) { '4' } elseif ($physicalRam -le 48GB) { '8' } else { '12' }
+}
 $settings = @{
     # Submission and copy machinery
     # Left off: DARNER_RELAY=2, as fast as off on an RTX 5070 Ti (26.9 against 27.4 fps, the first cutscene's diner
@@ -450,7 +454,7 @@ if ($env:NVIDIA_ADA_MFG -eq '1') {
 # Switches left over in this window are cleared; path settings and the card stay, as the launcher's KEPT
 # keeps them (apps\darner\src\play.rs; darner.toml gives the paths otherwise). Cleared, DARNER_HOME sent
 # the preload's and the game's caches to %LOCALAPPDATA% (#751).
-$paths = 'DARNER_MENU_PAD', 'DARNER_HOME', 'DARNER_ADAPTER', 'DARNER_CONFIG', 'DARNER_GAME_DIR', 'DARNER_CACHE_DIR', 'DARNER_DATA_DIR', 'DARNER_STREAMLINE_DIR', 'DARNER_FIDELITYFX_DIR', 'DARNER_LOG'
+$paths = 'DARNER_MENU_PAD', 'DARNER_HOME', 'DARNER_ADAPTER', 'DARNER_CONFIG', 'DARNER_GAME_DIR', 'DARNER_CACHE_DIR', 'DARNER_DATA_DIR', 'DARNER_STREAMLINE_DIR', 'DARNER_FIDELITYFX_DIR', 'DARNER_LOG', 'DARNER_KEYS_FILE', 'DARNER_CAPTURE', 'DARNER_CAPTURE_WORLD', 'DARNER_CAPTURE_WORLD_SECONDS'
 Get-ChildItem Env:DARNER_* -ErrorAction SilentlyContinue | Where-Object { $_.Name -notin $paths } | ForEach-Object { Remove-Item "Env:$($_.Name)" }
 # Play mode's defaults that are part of the shader translation key (apps\darner\src\play.rs): without them
 # a cache made by `darner preload` is never hit and every shader is translated again in play (#4067).

@@ -47,6 +47,15 @@ system page-file settings. It does not reduce all of the layer's memory
 usage, and cached file pages still use RAM and can incur disk I/O. Compare
 system commit and frame times on the same workload before keeping it on.
 
+## Shader-build memory on 32 GiB systems
+
+`scripts/play-nvidia.ps1` uses four pipeline workers on systems with at most
+32 GiB of physical RAM, eight up to 48 GiB, and twelve above that. This trades
+some shader warm-up time for a smaller concurrent compilation peak. It is a
+mitigation for physical-memory pressure, not a guarantee against stalls during
+gameplay; compare the process working set and available physical memory while
+testing.
+
 ## A starting profile for 8 GB GPUs
 
 Start with the Series S profile and frame generation disabled to keep the
