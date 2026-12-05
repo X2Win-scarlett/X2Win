@@ -5,6 +5,11 @@ the launcher's own settings), drives the menus into the world and summarises
 frame times, so runs on different machines or with different switches can be
 compared.
 
+Draw counts identify a 3D scene, which can be a cutscene. They do NOT verify
+player control. For gameplay tests pass -GameplayMarker <json>, and publish
+that record only after inspecting before/after control screenshots. Without
+it the report explicitly labels gameplay unverified.
+
 .DESCRIPTION
 Each run gets a folder of its own (default: <cache_dir's parent>\bench\<time>-<label>)
 holding the log, frames captured every -CaptureEvery seconds, the load
@@ -129,6 +134,10 @@ param(
     [int]$BootTimeout = 900,
     # Keep pressing A in the world (skips cutscenes; runs then differ more).
     [switch]$SkipCutscenes,
+    # JSON verification record: verified=true, at_utc, stage, evidence (two
+    # existing before/after screenshots demonstrating player control).
+    # With this set, no gameplay window is scored until verification arrives.
+    [string]$GameplayMarker,
     # A route walked in the world: a file of lines `<seconds>:<key>` or
     # `<from>-<to>:<key>` (`#` starts a comment), or such entries separated by
     # commas. It goes to DARNER_KEYS with DARNER_KEYS_FROM=world, so the
@@ -163,6 +172,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'bench-gameplay.ps1')
 $darner = Join-Path $root 'target\diag\darner.exe'
 if ($Runtime) { $darner = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Runtime) }
 $invariant = [Globalization.CultureInfo]::InvariantCulture
@@ -445,8 +455,10 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
     $flickerWin = @()
     $frameTimes = [double[]]@()
     $load = [ordered]@{}
-    if ($world) {
-        $from = $world.at.AddSeconds($Warmup)
+    $verified = Get-GameplayMarker $facts.gameplay_marker $(if ($first) { $first } else { [datetime]::MinValue })
+    $anchor = if ($facts.gameplay_marker) { if ($verified) { $verified.at } } elseif ($world) { $world.at }
+    if ($anchor) {
+        $from = $anchor.AddSeconds($Warmup)
         $to = $from.AddSeconds($Seconds)
         $window = @($rows | Where-Object { $_.at -ge $from -and $_.at -le $to })
         # Every frame of the window, for the p99 frame time (the 99th percentile
@@ -494,8 +506,10 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
             $completeWindow = $true
         }
     } else {
-        $notes.Add('the world never started (no frame line with 500 draws or more)')
+        $notes.Add($(if ($facts.gameplay_marker) { 'gameplay was not verified: no valid control-evidence marker; no gameplay scores' }
+            else { 'no 3D scene anchor (no frame line with 500 draws or more)' }))
     }
+    if (-not $verified) { $notes.Add('draw count does not prove player control; this may include cutscenes and is not verified gameplay') }
     foreach ($n in @($facts.notes)) { if ($n) { $notes.Add($n) } }
     $alt = @($facts.switches.Keys | Where-Object { "$($facts.switches[$_])" -match '^alt' })
     if ($alt.Count) {
@@ -599,15 +613,20 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
         label           = $facts.label
         switches        = $facts.switches
         commit          = $facts.commit
+        runtime         = $facts.runtime
         config          = $facts.config
         effective       = $facts.effective
         gpu             = $facts.gpu
         driver          = $facts.driver
         exit            = $facts.exit
+        gameplay_marker = $facts.gameplay_marker
+        gameplay_verified = [bool]$verified
+        gameplay_stage = if ($verified) { $verified.stage } else { $null }
+        gameplay_at = if ($verified) { $verified.at.ToString('o') } else { $null }
         complete_window = $completeWindow -and "$($facts.exit)" -in @('stopped by the script', '0')
         peak_private_gb = $facts.peak_private_gb
         world_after_s   = if ($world -and $first) { [math]::Round(($world.at - $first).TotalSeconds) } else { $null }
-        window          = "$Warmup-$($Warmup + $Seconds) s after the world's first frame"
+        window          = "$Warmup-$($Warmup + $Seconds) s after " + $(if ($facts.gameplay_marker) { 'verified gameplay' } else { 'the first 3D frame (may be a cutscene)' })
         lines           = $window.Count
         median          = $median
         mean            = $mean
@@ -636,14 +655,16 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
     $md = New-Object System.Collections.Generic.List[string]
     $md.Add('## ' + $facts.label)
     $md.Add('')
-    $md.Add('- commit ' + $facts.commit + ', GPU ' + $facts.gpu + ', driver ' + $facts.driver)
+    $md.Add('- source checkout ' + $facts.commit + ', GPU ' + $facts.gpu + ', driver ' + $facts.driver)
+    if ($facts.runtime) { $md.Add('- executable SHA-256: ' + $facts.runtime.sha256 + ' (source checkout alone does not identify a preserved executable)') }
     $md.Add('- switches: ' + $switchText)
     if ($facts.config) {
         $c = $facts.config
         $md.Add('- setup: ray tracing ' + $c.ray_tracing + ', DLSS ' + $c.dlss + ', frame generation ' + $c.frame_generation +
             ', pipeline book ' + $c.pipeline_book + '; fps and frame times are frames the title renders (not generated ones)')
     }
-    $md.Add('- world after ' + $summary.world_after_s + ' s; window ' + $summary.window + ': ' + $window.Count + ' frame lines')
+    $md.Add('- first 3D scene after ' + $summary.world_after_s + ' s; window ' + $summary.window + ': ' + $window.Count + ' frame lines')
+    $md.Add('- verified gameplay: ' + $summary.gameplay_verified + $(if ($verified) { ' (' + $verified.stage + ')' }))
     $md.Add('- shaders not translated: ' + $untranslated.Count + '; host pipelines refused: ' + $refused.Count +
         '; crashes.log lines: ' + $summary.crashes + '; exit: ' + $facts.exit + '; peak private memory: ' + $facts.peak_private_gb + ' GB')
     $md.Add('')
@@ -729,6 +750,8 @@ if ($From) {
     $facts = @{
         label = $old.label; switches = $switchTable; commit = $old.commit; gpu = $old.gpu; driver = $old.driver
         exit = $old.exit; peak_private_gb = $old.peak_private_gb; config = $old.config; effective = $old.effective
+        gameplay_marker = $old.gameplay_marker
+        runtime = $old.runtime
     }
     if (-not (Write-Summary $From $facts)) { exit 1 }
     return
@@ -1060,6 +1083,7 @@ Write-Host "title:      $Exe"
 Write-Host ('setup:      ' + (($config.Keys | ForEach-Object { "$_=$($config[$_])" }) -join ' '))
 Write-Host ('switches:   ' + (($Switches.Keys | Sort-Object | ForEach-Object { "$_=$($Switches[$_])" }) -join ' '))
 $launched = Get-Date
+$runtimeIdentity = [ordered]@{ sha256 = (Get-FileHash -LiteralPath $darner -Algorithm SHA256).Hash; file = $darner }
 $freeBeforeStart = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
 if ($freeBeforeStart -lt $MinFreeRamGB) {
     throw ('Not starting the game test: Windows has {0:0.0} GB free RAM, below the {1:0.0} GB safety floor.' -f $freeBeforeStart, $MinFreeRamGB)
@@ -1202,7 +1226,13 @@ try {
         }
         if ($SkipCutscenes -and $t - $lastPress -ge 8) { Send-Keys @('Enter'); $lastPress = $t }
         # A frame line lands every 5 to 6 s: run past the window's end for the last one.
-        if (((Get-Date) - $worldAt).TotalSeconds -ge $Warmup + $Seconds + 9) { break }
+        $verified = Get-GameplayMarker $GameplayMarker $launched
+        $finishFrom = if ($GameplayMarker) { if ($verified) { $verified.at } } else { $worldAt }
+        if ($finishFrom -and ((Get-Date) - $finishFrom).TotalSeconds -ge $Warmup + $Seconds + 9) { break }
+        if ($GameplayMarker -and -not $verified -and $t -gt $BootTimeout + $Seconds) {
+            Write-Warning 'Gameplay verification did not arrive within the progression timeout.'
+            break
+        }
     }
 } catch {
     $exit = "benchmark error: $($_.Exception.Message)"
@@ -1259,5 +1289,7 @@ $facts = @{
     config          = $config
     effective       = $effective
     notes           = $menuNotes
+    gameplay_marker = $GameplayMarker
+    runtime         = $runtimeIdentity
 }
 if (-not (Write-Summary $Out $facts)) { exit 1 }

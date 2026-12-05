@@ -143,3 +143,39 @@ observed RAM-guard cleanup, numeric RAM telemetry (72 valid samples in the
 closer baseline), and reanalysis returning exit 1 for interrupted experiments.
 No Rust renderer code changed during this pass. No claim of stable, glitch-free
 30 FPS is made.
+
+## Gameplay verification correction (2026-12-05)
+
+The player correctly pointed out that the first 500-draw frame is often a
+cutscene. Inspected captures confirm that the earlier scored windows were
+opening cinematics, not proof of controllable gameplay or congested-area FPS.
+Their frame times remain observations of those scenes only.
+
+The rebuilt-runtime cutscene run `streaming-fixes-a2-warm` averaged 28.6 FPS,
+with p99 118.7 ms and a 394.7 ms longest gap, before the RAM guard ended it.
+The preserved executable's control run averaged 24.4 FPS, with p99 111.8 ms
+and a 1,241.3 ms gap; it still had hundreds of pipelines being made. Neither
+establishes a controlled gameplay win. Source checkout IDs also do not prove
+which older executable ran; future summaries record the executable SHA-256.
+
+The benchmark now distinguishes an unverified 3D anchor from gameplay. With
+`-GameplayMarker <json>`, no gameplay metrics are produced until a dated
+verification record names the stage and two distinct captured PNGs. The
+driver must inspect actual control response; this reader does not infer it
+from draw counts or merely trust an on-screen FPS number. Missing or invalid
+verification never falls back to cinematic scores. The standalone regression
+script `scripts/tests/bench-gameplay.Tests.ps1` covers marker validity and
+the actual report window using synthetic cinematic and gameplay rows.
+
+Progression attempts have captured the boat/packages sequence, but at this
+checkpoint no player-controlled boat state or new save is verified. RAM
+pressure has ended the attempts before that proof. The title's intro-skip
+switch was tried in an isolated copied-save run; it did not prove every
+cutscene skipped. No altered scene-rate run should become a performance
+baseline: establish a checkpoint, then reload with normal scene behavior.
+
+An upstream fix for the optional soft RAM trimmer was selected for testing:
+`aefb42bf8507cc59d840bcf96ab40be4d805d6df`. It backs off empty/reclaim-free
+address-space scans. That mode was off in the measured runs, so this defect
+is not presented as their diagnosed cause. Any trial of soft trimming must
+record the setting, retained headroom and subsequent frame times.
