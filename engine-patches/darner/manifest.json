@@ -1,7 +1,7 @@
 {
   "base_commit": "f3840d73d3504c30218debfbc8795b9225447317",
-  "result_tree": "408bd44f0a820b6513dd15ac5de85e928864274a",
-  "source_commit": "8283bc7d2d9a7a5c96e98aaf976b70a5c5f69890",
+  "result_tree": "aa98a7abf807b00db5ad962f292fbe127f7c5e3a",
+  "source_commit": "bfeff06b44f377a38b2de0fb2487d690dcb9bc1a",
   "patches": [
     {
       "file": "0001-Mouse-and-keyboard-driving-keys-from-bindings-driving..txt",
@@ -58,6 +58,14 @@
     {
       "file": "0014-Do-not-delay-the-first-soft-memory-scan.txt",
       "sha256": "79e1fb0d3794a9aabe5a191e39a057ed215b9f1276dd7538fd02cbb1aa76a517"
+    },
+    {
+      "file": "0015-Keep-discarded-buffer-mirrors-out-of-block-comparisons.txt",
+      "sha256": "a1bdd4c563b5116bc64538fcb941c2079b0ebb649a269701e193de5b3651a211"
+    },
+    {
+      "file": "0016-Keep-discarded-buffer-mirrors-out-of-all-refresh-paths.txt",
+      "sha256": "5cd5fd40b0e71f5a7e76d53df25ec7beb7329cdbb770dd970ab0502112d1d821"
     }
   ]
 }
