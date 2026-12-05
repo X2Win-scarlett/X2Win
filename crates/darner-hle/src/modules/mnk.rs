@@ -587,7 +587,7 @@ pub(super) fn sample() -> Option<PadState> {
         }
     };
     static SWITCH_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    switch_sets(&b, &SWITCH_HELD, &held);
+    switch_sets(&b, &SWITCH_HELD, held);
     let b = b.active();
     let axes = b
         .axes
