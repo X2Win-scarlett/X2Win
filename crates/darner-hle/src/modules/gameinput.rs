@@ -511,6 +511,19 @@ fn bound_only_pad(keys: &[KeyState], bound: &[(u8, u32)], axes: &[Vec<u8>; 10], 
     PadState { buttons, left_trigger, right_trigger, left_x, left_y, right_x, right_y }
 }
 
+/// Held stick inputs for interaction minigames must reach GameInput even when
+/// native mouse look consumes the mouse movement for the camera. Only replace
+/// axes explicitly configured by the player; keep the legacy look keys otherwise.
+fn bound_look(keys: &[KeyState], axes: &[Vec<u8>; 10], fallback: (f32, f32)) -> (f32, f32) {
+    let held = |vk| keys.iter().any(|k| pad_key(k) == vk || same_key(vk, k.virtual_key));
+    let axis = |negative: usize, positive: usize, old| {
+        if axes[negative].is_empty() && axes[positive].is_empty() { return old; }
+        let on = |i: usize| f32::from(u8::from(axes[i].iter().copied().any(held)));
+        on(positive) - on(negative)
+    };
+    (axis(6, 7, fallback.0), axis(8, 9, fallback.1))
+}
+
 fn fallback_for_seat(keys: &[KeyState], seat: VehicleSeat) -> PadState {
     // The legacy sampler recenters the cursor; raw-input aiming owns it in native mode.
     #[cfg(windows)]
@@ -574,6 +587,12 @@ fn stand_in_pad(keys: &[KeyState], seat: VehicleSeat, bound: Option<&[(u8, u32)]
             on(PadControl::LeftStickUp) - on(PadControl::LeftStickDown),
         )
     };
+    let mut right = (on(PadControl::RightStickRight) - on(PadControl::RightStickLeft),
+        on(PadControl::RightStickUp) - on(PadControl::RightStickDown));
+    #[cfg(windows)]
+    if let Some(axes) = mnk::bound_axes() {
+        right = bound_look(keys, &axes, right);
+    }
     scale_key_sticks_live(
         PadState {
             buttons,
@@ -581,8 +600,8 @@ fn stand_in_pad(keys: &[KeyState], seat: VehicleSeat, bound: Option<&[(u8, u32)]
             right_trigger,
             left_x: on(PadControl::LeftStickRight) - on(PadControl::LeftStickLeft),
             left_y,
-            right_x: on(PadControl::RightStickRight) - on(PadControl::RightStickLeft),
-            right_y: on(PadControl::RightStickUp) - on(PadControl::RightStickDown),
+            right_x: right.0,
+            right_y: right.1,
         },
         true,
     )
@@ -4694,6 +4713,18 @@ mod tests {
         assert_eq!((pad.right_x, pad.right_y, pad.left_x), (-1.0, 1.0, 0.0));
         let pad = bound_only_pad(&[], &[], &axes, false);
         assert_eq!((pad.right_x, pad.right_y), (0.0, 0.0));
+    }
+
+    #[test]
+    fn interaction_stick_bindings_hold_release_and_cancel_without_changing_unbound_axes() {
+        let mut axes: [Vec<u8>; 10] = Default::default();
+        axes[6] = vec![0x64]; // numpad 4
+        axes[7] = vec![0x66]; // numpad 6
+        assert_eq!(bound_look(&[key(0x64)], &axes, (0.0, 0.5)), (-1.0, 0.5));
+        assert_eq!(bound_look(&[key(0x64)], &axes, (0.0, 0.5)), (-1.0, 0.5), "a held input does not decay like mouse movement");
+        assert_eq!(bound_look(&[], &axes, (0.7, 0.5)), (0.0, 0.5), "release returns the configured axis to neutral");
+        assert_eq!(bound_look(&[key(0x64), key(0x66)], &axes, (0.7, 0.5)), (0.0, 0.5));
+        assert_eq!(bound_look(&[], &Default::default(), (0.7, -0.5)), (0.7, -0.5));
     }
 
     fn key(virtual_key: u8) -> KeyState {

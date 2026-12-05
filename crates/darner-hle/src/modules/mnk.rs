@@ -179,6 +179,20 @@ static DRIVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 const SWITCH_KEY: u8 = 0x73;
 
 impl Bindings {
+    fn for_seat(&self, driving: bool) -> &Bindings {
+        if driving { self.driving.as_deref().unwrap_or(self) } else { self }
+    }
+
+    /// The native camera path already knows the actual seat. It does not run
+    /// `sample`'s Y/F4 toggle, and should not guess that every interaction entered a car.
+    fn input_active(&self) -> &Bindings {
+        if super::native_mouse_enabled() {
+            self.for_seat(matches!(crate::mousehook::vehicle_seat(),
+                crate::mousehook::VehicleSeat::Driver | crate::mousehook::VehicleSeat::AircraftPilot))
+        } else {
+            self.active()
+        }
+    }
     /// The set in use now: the driving one while driving, else this one.
     fn active(&self) -> &Bindings {
         match &self.driving {
@@ -318,7 +332,7 @@ fn load_driving(file: &std::path::Path) -> Option<Box<Bindings>> {
 /// (`darner_game::prompts::use_bound_keys`); `None` while mouse and keyboard is off. The right
 /// stick is the mouse, so it has none.
 pub(crate) fn prompt_keys() -> Option<Vec<(PadControl, Vec<u8>)>> {
-    config().map(|b| bound_controls(b.active()))
+    config().map(|b| bound_controls(b.input_active()))
 }
 
 /// [`prompt_keys`] for one set of bindings.
@@ -400,14 +414,14 @@ fn refresh<B>(state: &mut (u32, Option<Option<Arc<B>>>), changed: u32, load: imp
 /// the shipped `Y = F` (get in a vehicle) did nothing: F was the left stick's click there
 /// and the Y key the Y button (user report, v2026.11.30.01).
 pub(crate) fn bound_buttons() -> Option<Vec<(u8, u32)>> {
-    config().map(|b| b.active().buttons.clone())
+    config().map(|b| b.input_active().buttons.clone())
 }
 
 /// The keys `bindings.ini` binds to the triggers and the left stick, in `AXES`' order (LT, RT,
 /// MoveLeft, MoveRight, MoveDown, MoveUp), for the native mouse path with
 /// `DARNER_BINDINGS_ONLY=1`; `None` while mouse and keyboard is off.
 pub(crate) fn bound_axes() -> Option<[Vec<u8>; 10]> {
-    config().map(|b| b.axes.clone())
+    config().map(|b| b.input_active().axes.clone())
 }
 
 pub(crate) fn enabled() -> bool {
@@ -604,6 +618,22 @@ fn look(keys: f32, mouse: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_seat_selects_buttons_and_axes_from_the_same_profile() {
+        let mut b = parse("MoveUp = W\nY = F\nLookLeft = 0x64").unwrap();
+        b.driving = Some(Box::new(parse("RT = W\nA = Enter\nY = F\nLookLeft = 0x64").unwrap()));
+        let walking = b.for_seat(false);
+        assert_eq!(walking.axes[5], [b'W']);
+        assert!(walking.buttons.contains(&(b'F', Y)));
+        let driving = b.for_seat(true);
+        assert_eq!(driving.axes[1], [b'W']);
+        assert!(driving.axes[5].is_empty());
+        assert!(driving.buttons.contains(&(13, A)));
+        assert_eq!(driving.axes[6], [0x64]);
+        assert_eq!(b.for_seat(false).axes[5], [b'W'], "exiting returns to walking without toggling on F");
+        b.driving = None;
+        assert_eq!(b.for_seat(true).axes[5], [b'W'], "one-profile installs keep their bindings");
+    }
     #[test]
     fn prompts_name_the_bound_keys() {
         let b = parse("A = Shift, Enter\nRT = Mouse1\nMoveUp = W").unwrap();
