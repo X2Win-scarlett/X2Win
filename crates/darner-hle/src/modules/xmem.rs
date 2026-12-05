@@ -3428,6 +3428,11 @@ impl Op {
 /// With [`PHYSICAL`] and the change of mapping (`title_memory_remapping`)
 /// held.
 fn change(physical: &mut Physical, mut ops: Vec<Op>) -> bool {
+    let joined = notes_joined();
+    // What the GPU side is told is unmapped, then mapped ([`notes_joined`]).
+    let mut unmapping: Vec<(usize, usize)> = Vec::new();
+    let mut remapped: Vec<(usize, usize)> = Vec::new();
+    let mut views: Vec<(usize, usize, u64)> = Vec::new();
     for op in &mut ops {
         let there = physical
             .views
@@ -3441,7 +3446,11 @@ fn change(physical: &mut Physical, mut ops: Vec<Op>) -> bool {
                     shown_mut().forget(op.at, size, &slice);
                 }
                 real_gone(op.at);
-                darner_gpu::title_memory_unmapping(op.at, PAGE);
+                if joined {
+                    unmapping.push((op.at, PAGE));
+                } else {
+                    darner_gpu::title_memory_unmapping(op.at, PAGE);
+                }
                 physical.holes.remove(&op.at);
                 if unlazy(op.at) {
                     // Only in our books: its own placeholder is there.
@@ -3473,6 +3482,10 @@ fn change(physical: &mut Physical, mut ops: Vec<Op>) -> bool {
             op.own = true;
         }
     }
+    // Before any page goes, as each was told before.
+    for (at, len) in joined_ranges(unmapping) {
+        darner_gpu::title_memory_unmapping(at, len);
+    }
     let done = pool::all(ops);
     let mut ok = true;
     for (op, done) in done {
@@ -3480,8 +3493,13 @@ fn change(physical: &mut Physical, mut ops: Vec<Op>) -> bool {
             Some(slice) if done => {
                 // As in `map`.
                 shown_mut().note(op.at, PAGE, &slice);
-                darner_gpu::title_memory_remapped(op.at, PAGE);
-                darner_gpu::title_memory_view(op.at, PAGE, slice.section.handle as usize, (slice.index * PAGE) as u64);
+                if joined {
+                    remapped.push((op.at, PAGE));
+                    views.push((op.at, slice.section.handle as usize, (slice.index * PAGE) as u64));
+                } else {
+                    darner_gpu::title_memory_remapped(op.at, PAGE);
+                    darner_gpu::title_memory_view(op.at, PAGE, slice.section.handle as usize, (slice.index * PAGE) as u64);
+                }
                 real_noted(op.at, PAGE, &slice);
                 darner_gpu::stream_retire::record_mapped(
                     op.at,
@@ -3498,7 +3516,59 @@ fn change(physical: &mut Physical, mut ops: Vec<Op>) -> bool {
             _ => ok &= done,
         }
     }
+    for (at, len) in joined_ranges(remapped) {
+        darner_gpu::title_memory_remapped(at, len);
+    }
+    for (at, len, section, offset) in joined_views(views) {
+        darner_gpu::title_memory_view(at, len, section, offset);
+    }
     ok
+}
+
+/// Whether [`change`] tells the GPU side of a group's pages in runs of
+/// neighbouring addresses, once each, rather than a page at a time
+/// (`DARNER_MAP_NOTES_JOINED=1`; off by default: a page at a time, as
+/// before): that they are unmapped (before any of them goes, as before),
+/// that they are mapped anew and what they show (after all of them are
+/// there; what they show in one run of a section's consecutive pages).
+///
+/// Why: each telling takes the guards' lock and others (the texture
+/// records, the in-place tables), and a scatter call's pages lie side by
+/// side as a rule; run st1-prof had the guards' lock 7.8% and the changes'
+/// notes 6.6% of the title's streaming thread, a page at a time.
+fn notes_joined() -> bool {
+    static ON: LazyLock<bool> =
+        LazyLock::new(|| std::env::var_os("DARNER_MAP_NOTES_JOINED").is_some_and(|v| v == "1"));
+    *ON
+}
+
+/// `ranges` (`(at, len)`), in address order, neighbours and overlaps
+/// joined.
+fn joined_ranges(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    ranges.sort_unstable();
+    let mut out: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
+    for (at, len) in ranges {
+        match out.last_mut() {
+            Some((first, n)) if at <= *first + *n => *n = (*n).max(at + len - *first),
+            _ => out.push((at, len)),
+        }
+    }
+    out
+}
+
+/// Pages that show `(at, section, offset)` each, in address order, joined
+/// where neighbouring addresses show a section's neighbouring pages:
+/// `(at, len, section, offset)`.
+fn joined_views(mut pages: Vec<(usize, usize, u64)>) -> Vec<(usize, usize, usize, u64)> {
+    pages.sort_unstable();
+    let mut out: Vec<(usize, usize, usize, u64)> = Vec::with_capacity(pages.len());
+    for (at, section, offset) in pages {
+        match out.last_mut() {
+            Some((first, len, s, o)) if *first + *len == at && *s == section && *o + *len as u64 == offset => *len += PAGE,
+            _ => out.push((at, PAGE, section, offset)),
+        }
+    }
+    out
 }
 
 /// The threads that do the system calls of [`change`].
@@ -5732,6 +5802,31 @@ mod tests {
         assert!(!map_alias(b as u64, at(a, 1) as u64, PAGE as u64));
         assert_eq!(XMemFreePhysicalPages(3, pages.as_ptr()), 1);
         assert_eq!(XMemIsToolsMemAvailable(), 0);
+    }
+
+    /// The GPU side is told of a group's pages in runs ([`notes_joined`]):
+    /// neighbouring addresses join, and what they show joins only where it
+    /// is a section's neighbouring pages.
+    #[test]
+    fn neighbouring_pages_are_told_in_runs() {
+        let p = PAGE;
+        assert_eq!(joined_ranges(vec![(3 * p, p), (p, p), (2 * p, p), (6 * p, p)]), vec![(p, 3 * p), (6 * p, p)]);
+        assert_eq!(joined_ranges(vec![(p, 2 * p), (2 * p, p)]), vec![(p, 2 * p)]);
+        assert!(joined_ranges(Vec::new()).is_empty());
+        let (s, t) = (0x100, 0x200);
+        let views = vec![
+            (2 * p, s, 5 * p as u64),
+            (p, s, 4 * p as u64),
+            // The next address, another section.
+            (3 * p, t, 6 * p as u64),
+            // The next address, the same section, not its next page.
+            (4 * p, t, 9 * p as u64),
+            (5 * p, t, 10 * p as u64),
+        ];
+        assert_eq!(
+            joined_views(views),
+            vec![(p, 2 * p, s, 4 * p as u64), (3 * p, p, t, 6 * p as u64), (4 * p, 2 * p, t, 9 * p as u64)]
+        );
     }
 
     /// A remap that cannot be served (a page number not in the table, as one
