@@ -4255,13 +4255,14 @@ mod host {
     }
 
     /// A scripted key's virtual key: a letter, a digit, or `Enter`, `Esc`,
-    /// `Tab`, `Back`, `Up`, `Down`, `Left`, `Right`.
+    /// `Tab`, `Back`, `Space`, `Up`, `Down`, `Left`, `Right`.
     fn key_code(name: &str) -> Option<u8> {
         Some(match name.trim() {
             "Enter" => 0x0D,
             "Esc" => 0x1B,
             "Tab" => 0x09,
             "Back" => 0x08,
+            "Space" => 0x20,
             "Up" => 0x26,
             "Down" => 0x28,
             "Left" => 0x25,
@@ -4413,6 +4414,7 @@ mod host {
         let k = live_line("  w 3  ", t).unwrap();
         assert_eq!((k.vk, k.hold), (b'W', Duration::from_secs(3)));
         let k = live_line("Up 0.5 2", t).unwrap();
+        assert_eq!(live_line("Space 0.5 2", t).unwrap().vk, 0x20);
         assert_eq!((k.vk, k.from, k.hold), (0x26, t + Duration::from_secs(2), Duration::from_millis(500)));
         // Holds are kept to a minute; unknown keys and bad numbers say nothing or fall back.
         assert_eq!(live_line("S 999", t).unwrap().hold, Duration::from_secs(60));

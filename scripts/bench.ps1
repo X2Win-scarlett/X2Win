@@ -1228,7 +1228,7 @@ try {
         # A frame line lands every 5 to 6 s: run past the window's end for the last one.
         $verified = Get-GameplayMarker $GameplayMarker $launched
         $finishFrom = if ($GameplayMarker) { if ($verified) { $verified.at } } else { $worldAt }
-        if ($finishFrom -and ((Get-Date) - $finishFrom).TotalSeconds -ge $Warmup + $Seconds + 9) { break }
+        if ($finishFrom -and ([datetime]::UtcNow - $finishFrom.ToUniversalTime()).TotalSeconds -ge $Warmup + $Seconds + 9) { break }
         if ($GameplayMarker -and -not $verified -and $t -gt $BootTimeout + $Seconds) {
             Write-Warning 'Gameplay verification did not arrive within the progression timeout.'
             break
