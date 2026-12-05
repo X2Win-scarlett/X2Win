@@ -1,7 +1,7 @@
 {
   "base_commit": "f3840d73d3504c30218debfbc8795b9225447317",
-  "result_tree": "c3df7de41114b751b0017f1faa53682c78f47917",
-  "source_commit": "74b9d541f6cbfa17fbd376a6fa350689ea2b462e",
+  "result_tree": "408bd44f0a820b6513dd15ac5de85e928864274a",
+  "source_commit": "8283bc7d2d9a7a5c96e98aaf976b70a5c5f69890",
   "patches": [
     {
       "file": "0001-Mouse-and-keyboard-driving-keys-from-bindings-driving..txt",
@@ -54,6 +54,10 @@
     {
       "file": "0013-Support-Space-in-scripted-game-input-and-compare-scori.txt",
       "sha256": "38daabe255ab17a01951648d1808dad60cc3800aa0809eda897ae23078d319f6"
+    },
+    {
+      "file": "0014-Do-not-delay-the-first-soft-memory-scan.txt",
+      "sha256": "79e1fb0d3794a9aabe5a191e39a057ed215b9f1276dd7538fd02cbb1aa76a517"
     }
   ]
 }
