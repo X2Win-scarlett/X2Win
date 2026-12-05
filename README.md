@@ -39,11 +39,13 @@ puts **X2Win Launcher** on your desktop.
 
 ![Settings: mode and engine](docs/images/launcher-settings.png)
 
-- **NVIDIA cards:** [Darner](https://codefloe.com/TrustNo1/Darner) by TrustNo1
-  (trustno1-coder), the continuation of VIctory-NVIDIA, **used unchanged**: DLSS,
+- **NVIDIA cards:** [Darner](https://git.gtahub.st/TrustNo1/Darner) by TrustNo1
+  (trustno1-coder), the continuation of VIctory-NVIDIA: DLSS,
   frame generation (2x to 6x on RTX 40 and 50 cards), mouse and keyboard and its
-  own in-game F1 menu are all its work. What X2Win adds is everything around it:
-  the setup downloads it and builds it from source at a tested version into
+  own in-game F1 menu are its work. X2Win adds the launcher and a
+  [reproducible source fix recipe](engine-patches/darner/README.md) for input,
+  shader-cache allocation, streaming invalidation and benchmark reliability.
+  Setup downloads a pinned source base and builds the patched source into
   `engines\darner`, the launcher picks it for NVIDIA cards, gets NVIDIA's DLSS
   files in one click, sets frame generation, writes its keys from the launcher's
   Controls page, and shares your saves with the other engine.

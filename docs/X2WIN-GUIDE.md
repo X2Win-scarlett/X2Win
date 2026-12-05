@@ -170,6 +170,30 @@ Press **PIN & SHORTCUTS**, choose **Play GTA VI** (straight into the game) or
 Press **SETUP & UPDATE** in the launcher, or run `scripts\setup.ps1` again. It
 pulls the newest version, rebuilds and translates shaders again.
 
+Fresh NVIDIA installs fetch a pinned Darner source base from its maintained
+home, with mirrors as fallbacks, then apply X2Win's checked source-fix recipe.
+An existing engine checkout is kept intact and rebuilt, preserving its local
+changes. A mirror is a source fallback, not proof that every advertised build
+is faster or compatible.
+
+### Optional PC trainer (experimental)
+
+See [PC mods and compatibility](PC-MODS.md) for reviewed sources and limits.
+X2Win can build ViceHook/ViceMenu and its own Rust vehicle-assist plugin from
+source. These are PC mods, separate from the PS5 Leonida binaries.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build-assist.ps1 -GameExe 'D:\your-game\game_scarlett_master.exe'
+```
+
+That command builds and checks without installing or launching the game.
+With the game closed, add `-Install` to install into Darner's normal mods
+folder. **F4** opens ViceMenu. **F10** toggles experimental engine assistance,
+which starts off. Hotwiring completion is not yet verified. See the
+[plugin instructions](../mods/x2win-assist/README.md) for isolation,
+uninstallation and build requirements. Preserve a copy of your saves before
+trying gameplay-changing mods; no edited saves or PS5 payloads are bundled.
+
 ---
 
 ## 7. When something goes wrong

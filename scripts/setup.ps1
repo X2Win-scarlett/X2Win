@@ -109,7 +109,8 @@ cargo build --locked --profile diag -p victory --features diagnostics
 if ($LASTEXITCODE -ne 0) { throw "The build failed: see the messages above." }
 Ok "Built target\diag\victory.exe"
 
-$nvidiaEngineCommit = 'bf4cc7623ea0b04ccc59f6a64a8ea2b8533070fa'   # the Darner version X2Win was tested with (v2026.12.02.01)
+$engineRecipe = Get-Content (Join-Path $root 'engine-patches\darner\manifest.json') -Raw | ConvertFrom-Json
+$nvidiaEngineCommit = $engineRecipe.base_commit # source base plus the verified local fix recipe
 # Current maintained home, followed by the independently hosted source mirror.
 # Fetching the pinned commit below verifies the source identity, whatever the host.
 $nvidiaEngineSources = @('https://git.gtahub.st/TrustNo1/Darner.git', 'https://github.com/tyr0nsur/Darner.git', 'https://codefloe.com/TrustNo1/Darner')
@@ -137,6 +138,7 @@ if ($pc.Gpu.Vendor -eq 'nvidia') {
                     if ($LASTEXITCODE -ne 0 -or (git -C $pendingEngine rev-parse HEAD) -ne $nvidiaEngineCommit) {
                         throw 'pinned source verification failed'
                     }
+                    & (Join-Path $PSScriptRoot 'apply-engine-fixes.ps1') -EngineRoot $pendingEngine
                     if (Test-Path -LiteralPath $engine) { throw 'destination appeared during download' }
                     Move-Item -LiteralPath $pendingEngine -Destination $engine
                     $downloadedEngine = $true
@@ -159,15 +161,11 @@ if ($pc.Gpu.Vendor -eq 'nvidia') {
         }
     }
     if (Test-Path (Join-Path $engine '.git')) {
-        if ($downloadedEngine -and (git -C $engine rev-parse HEAD) -ne $nvidiaEngineCommit) {
-            # the tested version, from whichever place still has it
-            foreach ($src in @('origin') + $nvidiaEngineSources) {
-                git @noLogin -C $engine fetch --quiet $src $nvidiaEngineCommit 2>$null
-                if ($LASTEXITCODE -eq 0) { break }
+        if ($downloadedEngine) {
+            if ((git -C $engine rev-parse 'HEAD^{tree}') -ne $engineRecipe.result_tree) {
+                throw 'Fresh engine source no longer matches the verified X2Win recipe.'
             }
-            git -C $engine checkout --quiet $nvidiaEngineCommit
-            if ($LASTEXITCODE -ne 0) { throw "Could not verify the pinned Darner source; no unverified version will be built." }
-        } elseif (-not $downloadedEngine) {
+        } else {
             Ok "Keeping the installed Darner source and local fixes; Setup will rebuild this checkout."
         }
         Push-Location $engine

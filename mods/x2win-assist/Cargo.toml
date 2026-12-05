@@ -1,0 +1,20 @@
+[package]
+name = "x2win-assist"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Unit tests need neither a title nor an installed hook.
+plugin = []
+
+[profile.release]
+panic = "abort"
+lto = "thin"
+strip = true

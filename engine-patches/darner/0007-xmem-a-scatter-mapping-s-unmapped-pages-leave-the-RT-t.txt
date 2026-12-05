@@ -1,0 +1,40 @@
+From 12a7c4e0290b1b50129a92feb1a856720e14a380 Mon Sep 17 00:00:00 2001
+From: MesoPlz <>
+Date: Fri, 4 Dec 2026 14:43:53 +0100
+Subject: [PATCH 07/10] xmem: a scatter mapping's unmapped pages leave the RT
+ tables once, at its end
+
+XMemMapPhysicalPagesScatter maps one page per address through
+XMemMapPhysicalPages, so each page's unmap walked every ray tracing table
+(hwrt::title_memory_freed). In a load with hardware RT, the title's
+streaming thread spent about a third of its CPU time there (xperf, RTX 4080).
+The call now runs inside darner_gpu::title_memory_freed_gathered, as
+map_aliases does since #92: the ranges leave the tables once, before the
+call returns to the title. DARNER_HW_RT_FREED_GATHERED=0 restores the walk
+per page.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+(cherry picked from commit 6bd653a965afaf76427bcc6db93ee84f7bdaaefa)
+---
+ crates/darner-hle/src/modules/xmem.rs | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/crates/darner-hle/src/modules/xmem.rs b/crates/darner-hle/src/modules/xmem.rs
+index d71a5020..e902b08e 100644
+--- a/crates/darner-hle/src/modules/xmem.rs
++++ b/crates/darner-hle/src/modules/xmem.rs
+@@ -2696,6 +2696,14 @@ pub extern "system" fn XMemMapPhysicalPagesScatter(
+         }
+     }
+     lift_thread();
++    // What is unmapped leaves the ray tracing's tables once, at the end, not
++    // once a page: in a load the title's streaming thread spent a third of
++    // its time walking them (xperf, RTX 4080, 4 Dec 2026), as `map_aliases`.
++    darner_gpu::title_memory_freed_gathered(|| scatter_pages(addresses, n, pages))
++}
++
++/// [`XMemMapPhysicalPagesScatter`], within `darner_gpu::title_memory_freed_gathered`.
++fn scatter_pages(addresses: *const *mut c_void, n: usize, pages: *const usize) -> BOOL {
+     if side_by_side() > 1 && n > 1 {
+         // Read before any lock is taken, as in `XMemMapPhysicalPages`.
+         let wanted: Vec<(usize, usize)> = (0..n)

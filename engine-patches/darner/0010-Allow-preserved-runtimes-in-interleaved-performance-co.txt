@@ -1,0 +1,39 @@
+From 67b187f8ff501a3364c02176812be0d363d91d86 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 01:42:52 -0500
+Subject: [PATCH 10/10] Allow preserved runtimes in interleaved performance
+ comparisons
+
+---
+ scripts/bench.ps1 | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/scripts/bench.ps1 b/scripts/bench.ps1
+index d3a66539..3a1f02db 100644
+--- a/scripts/bench.ps1
++++ b/scripts/bench.ps1
+@@ -149,6 +149,8 @@ param(
+     [string]$Out,
+     # The title's executable (default: the one .exe in game_dir).
+     [string]$Exe,
++    # Use a preserved build for interleaved A/B runs without replacing the current one.
++    [string]$Runtime,
+     # Build the diagnostics build first.
+     [switch]$Build,
+     # Walk the first-boot screens of a profile with no saves.
+@@ -162,6 +164,7 @@ param(
+ $ErrorActionPreference = 'Stop'
+ $root = Split-Path -Parent $PSScriptRoot
+ $darner = Join-Path $root 'target\diag\darner.exe'
++if ($Runtime) { $darner = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Runtime) }
+ $invariant = [Globalization.CultureInfo]::InvariantCulture
+ if ($Switches -isnot [hashtable]) {
+     $table = @{}
+@@ -732,6 +735,7 @@ if ($From) {
+ }
+ 
+ if ($Build) {
++    if ($Runtime) { throw '-Build and -Runtime cannot be combined; build first, then select the executable.' }
+     Push-Location $root
+     try {
+         cargo build --profile diag -p darner --features diagnostics

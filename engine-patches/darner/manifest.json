@@ -1,0 +1,47 @@
+{
+  "base_commit": "f3840d73d3504c30218debfbc8795b9225447317",
+  "result_tree": "b6ba921969ec2413fe855cd34e5ddeefe559a9e5",
+  "source_commit": "67b187f8ff501a3364c02176812be0d363d91d86",
+  "patches": [
+    {
+      "file": "0001-Mouse-and-keyboard-driving-keys-from-bindings-driving..txt",
+      "sha256": "49287b6a392679cb02831c95cc58571f03a2823f981fe7c29f7ce75557082283"
+    },
+    {
+      "file": "0002-Reduce-memory-pressure-during-shader-warmup.txt",
+      "sha256": "bfd0b809ba219a7db26336173a038383af0d04161a0697f312f1eaa0e668fe28"
+    },
+    {
+      "file": "0003-Route-automated-startup-through-controller-fallback.txt",
+      "sha256": "e5f67d344a37ba1cb7cd40ce617a8d95d8791d1ec87e7e3074ffc24f426fbd65"
+    },
+    {
+      "file": "0004-Make-freeze-benchmarks-match-play-profiles-and-preserv.txt",
+      "sha256": "401eba9a524a9ab7cd717bd9ddfc2a097e281c318a0e187402957659bcdb86e3"
+    },
+    {
+      "file": "0005-Hash-cache-keys-from-input-slices.txt",
+      "sha256": "6a5d4745a137f2ded75f6aadb38d77e0f15af951e28e65c99f7902ac96ea70be"
+    },
+    {
+      "file": "0006-Avoid-copying-shader-containers-for-disk-cache-keys.txt",
+      "sha256": "270361b7f9ae6e2cc0f43eef3e816b0e30cd101fabcaba912acd770d498b606b"
+    },
+    {
+      "file": "0007-xmem-a-scatter-mapping-s-unmapped-pages-leave-the-RT-t.txt",
+      "sha256": "676c1e61e96e8e57aaf05a4a189bac63cb54cf6e58d93c6b0829db81b766dec8"
+    },
+    {
+      "file": "0008-Invalidate-placed-textures-after-streamed-writes-throu.txt",
+      "sha256": "3788ffbf80f2fb4c91e01c8beb9ec0a42917ff23ab5f4c73c257ee2c8b6c0ede"
+    },
+    {
+      "file": "0009-Honor-held-interaction-stick-keys-and-actual-native-dr.txt",
+      "sha256": "1816ce2b76e1d17cbb38aebc74c083456103e68db2e122a45f677898015cea78"
+    },
+    {
+      "file": "0010-Allow-preserved-runtimes-in-interleaved-performance-co.txt",
+      "sha256": "92b3bd00e3b522472170dd3cde73d60b87c6ddbb5eb386847ac3f6573764a1ba"
+    }
+  ]
+}

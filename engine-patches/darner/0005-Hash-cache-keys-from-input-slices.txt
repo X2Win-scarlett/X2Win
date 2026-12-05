@@ -1,0 +1,34 @@
+From 91116ec6c2b54dc07d4b869323b6edfb4a221b86 Mon Sep 17 00:00:00 2001
+From: qnjk <qnjk@noreply.git.gtahub.st>
+Date: Fri, 4 Dec 2026 08:40:54 +0000
+Subject: [PATCH 05/10] Hash cache keys from input slices
+
+(cherry picked from commit eaaaed5f08d4abc0e2e8e55dcf605277c3668da6)
+---
+ crates/darner-pipeline/src/cache.rs | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/crates/darner-pipeline/src/cache.rs b/crates/darner-pipeline/src/cache.rs
+index 9f8580fa..cc517cec 100644
+--- a/crates/darner-pipeline/src/cache.rs
++++ b/crates/darner-pipeline/src/cache.rs
+@@ -16,11 +16,18 @@ pub struct CacheKey(blake3::Hash);
+ 
+ impl CacheKey {
+     pub fn new(converter: &dyn Converter, input: &[u8]) -> Self {
++        Self::from_parts(converter, &[input])
++    }
++
++    /// Hashes the input parts in order as if they were concatenated.
++    pub fn from_parts(converter: &dyn Converter, parts: &[&[u8]]) -> Self {
+         let mut h = blake3::Hasher::new();
+         h.update(converter.id().as_bytes());
+         h.update(&[0]);
+         h.update(&converter.version().to_le_bytes());
+-        h.update(input);
++        for part in parts {
++            h.update(part);
++        }
+         CacheKey(h.finalize())
+     }
+ 

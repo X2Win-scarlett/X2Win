@@ -1,0 +1,166 @@
+From 01beb04e99273ae88da4beff5b15e99cf96bbd60 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 15:28:34 -0500
+Subject: [PATCH 01/10] Mouse and keyboard: driving keys from
+ bindings-driving.ini
+
+Beside bindings.ini, an optional bindings-driving.ini (written by the X2Win
+launcher) holds the keys used in a car, where W is the gas pedal instead of
+walking. The key bound to Y (get in / get out) or F4 switches between the two
+sets on its press. No such file: one set, as before.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/darner-hle/src/modules/mnk.rs | 90 ++++++++++++++++++++++++++--
+ 1 file changed, 85 insertions(+), 5 deletions(-)
+
+diff --git a/crates/darner-hle/src/modules/mnk.rs b/crates/darner-hle/src/modules/mnk.rs
+index 3f765879..5e7d7621 100644
+--- a/crates/darner-hle/src/modules/mnk.rs
++++ b/crates/darner-hle/src/modules/mnk.rs
+@@ -167,6 +167,42 @@ struct Bindings {
+     buttons: Vec<(u8, u32)>,
+     axes: [Vec<u8>; 10],
+     sensitivity: f32,
++    /// The keys while driving (`bindings-driving.ini` beside the file), if
++    /// there is such a file: W is the gas pedal there instead of walking.
++    driving: Option<Box<Bindings>>,
++}
++
++/// The driving keys are in use (see [`Bindings::driving`]).
++static DRIVING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++/// F4 switches between the walking and driving keys by hand, for when
++/// getting in or out did not happen (nothing to get into, or a cutscene did it).
++const SWITCH_KEY: u8 = 0x73;
++
++impl Bindings {
++    /// The set in use now: the driving one while driving, else this one.
++    fn active(&self) -> &Bindings {
++        match &self.driving {
++            Some(d) if DRIVING.load(Relaxed) => d,
++            _ => self,
++        }
++    }
++}
++
++/// Switches the set on the press (not the hold) of the get in / get out key
++/// (whatever is bound to Y in the set in use) or of F4. `held` reads a key;
++/// `was` is the state of those keys at the last poll.
++fn switch_sets(b: &Bindings, was: &std::sync::atomic::AtomicBool, held: impl Fn(u8) -> bool) {
++    if b.driving.is_none() {
++        DRIVING.store(false, Relaxed);
++        return;
++    }
++    let active = b.active();
++    let now = held(SWITCH_KEY) || active.buttons.iter().any(|&(vk, bit)| bit == Y && held(vk));
++    if now && !was.swap(true, Relaxed) {
++        DRIVING.fetch_xor(true, Relaxed);
++    } else if !now {
++        was.store(false, Relaxed);
++    }
+ }
+ 
+ fn key(name: &str) -> Option<u8> {
+@@ -208,6 +244,7 @@ fn parse(file: &str) -> Result<Bindings, String> {
+         buttons: Vec::new(),
+         axes: Default::default(),
+         sensitivity: 0.045,
++        driving: None,
+     };
+     for (i, line) in file.lines().enumerate() {
+         let line = line.split('#').next().unwrap_or("").trim();
+@@ -247,12 +284,15 @@ fn parse(file: &str) -> Result<Bindings, String> {
+ }
+ 
+ fn load() -> Option<Bindings> {
+-    let file = std::env::var_os("DARNER_MNK_BINDINGS")?;
+-    match std::fs::read_to_string(file)
++    let file = std::path::PathBuf::from(std::env::var_os("DARNER_MNK_BINDINGS")?);
++    match std::fs::read_to_string(&file)
+         .map_err(|e| e.to_string())
+         .and_then(|s| parse(&s))
+     {
+-        Ok(b) => Some(b),
++        Ok(mut b) => {
++            b.driving = load_driving(&file);
++            Some(b)
++        }
+         Err(e) => {
+             eprintln!("Mouse and keyboard disabled: {e}");
+             None
+@@ -260,11 +300,25 @@ fn load() -> Option<Bindings> {
+     }
+ }
+ 
++/// `bindings-driving.ini` beside `file` (written by the X2Win launcher): the
++/// keys while driving. No file, or one that does not read: one set, as before.
++fn load_driving(file: &std::path::Path) -> Option<Box<Bindings>> {
++    let path = file.with_file_name("bindings-driving.ini");
++    let text = std::fs::read_to_string(&path).ok()?;
++    match parse(&text) {
++        Ok(d) => Some(Box::new(d)),
++        Err(e) => {
++            eprintln!("Driving keys not used ({}): {e}", path.display());
++            None
++        }
++    }
++}
++
+ /// The keys bound to each gamepad control, first choice first, for the keyboard prompts
+ /// (`darner_game::prompts::use_bound_keys`); `None` while mouse and keyboard is off. The right
+ /// stick is the mouse, so it has none.
+ pub(crate) fn prompt_keys() -> Option<Vec<(PadControl, Vec<u8>)>> {
+-    config().map(|b| bound_controls(&b))
++    config().map(|b| bound_controls(b.active()))
+ }
+ 
+ /// [`prompt_keys`] for one set of bindings.
+@@ -346,7 +400,7 @@ fn refresh<B>(state: &mut (u32, Option<Option<Arc<B>>>), changed: u32, load: imp
+ /// the shipped `Y = F` (get in a vehicle) did nothing: F was the left stick's click there
+ /// and the Y key the Y button (user report, v2026.11.30.01).
+ pub(crate) fn bound_buttons() -> Option<Vec<(u8, u32)>> {
+-    config().map(|b| b.buttons.clone())
++    config().map(|b| b.active().buttons.clone())
+ }
+ 
+ /// The keys `bindings.ini` binds to the triggers and the left stick, in `AXES`' order (LT, RT,
+@@ -518,6 +572,9 @@ pub(super) fn sample() -> Option<PadState> {
+             if is_mouse_button(vk) { down || latched(vk) } else { down }
+         }
+     };
++    static SWITCH_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++    switch_sets(&b, &SWITCH_HELD, &held);
++    let b = b.active();
+     let axes = b
+         .axes
+         .each_ref()
+@@ -606,6 +663,29 @@ mod tests {
+         assert!(refresh(&mut state, 2, || -> Option<Bindings> { panic!("read again with no write") }).is_some());
+     }
+ 
++    #[test]
++    fn the_get_in_key_or_f4_switches_to_the_driving_keys_and_back() {
++        let mut b = parse("MoveUp = W\nY = F").unwrap();
++        b.driving = Some(Box::new(parse("RT = W\nY = F").unwrap()));
++        let was = std::sync::atomic::AtomicBool::new(false);
++        DRIVING.store(false, Relaxed);
++        assert_eq!(b.active().axes[5], [b'W'], "walking first");
++        switch_sets(&b, &was, |vk| vk == b'F');
++        assert!(DRIVING.load(Relaxed));
++        assert_eq!(b.active().axes[1], [b'W'], "W is the gas pedal");
++        // held down: no second switch
++        switch_sets(&b, &was, |vk| vk == b'F');
++        assert!(DRIVING.load(Relaxed));
++        switch_sets(&b, &was, |_| false);
++        switch_sets(&b, &was, |vk| vk == SWITCH_KEY);
++        assert!(!DRIVING.load(Relaxed), "F4 back to walking");
++        // no driving set: always walking
++        let one = parse("Y = F").unwrap();
++        switch_sets(&one, &was, |_| false);
++        switch_sets(&one, &was, |vk| vk == b'F');
++        assert!(!DRIVING.load(Relaxed));
++    }
++
+     #[test]
+     fn wheel_names_parse_and_bind() {
+         let b = parse(
