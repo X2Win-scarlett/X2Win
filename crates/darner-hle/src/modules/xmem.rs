@@ -2704,7 +2704,7 @@ pub extern "system" fn XMemMapPhysicalPagesScatter(
 
 /// [`XMemMapPhysicalPagesScatter`], within `darner_gpu::title_memory_freed_gathered`.
 fn scatter_pages(addresses: *const *mut c_void, n: usize, pages: *const usize) -> BOOL {
-    if side_by_side() > 1 && n > 1 {
+    if (side_by_side() > 1 || scatter_groups()) && n > 1 {
         // Read before any lock is taken, as in `XMemMapPhysicalPages`.
         let wanted: Vec<(usize, usize)> = (0..n)
             // SAFETY: the title passes `n` addresses and, unless null, `n` pages.
@@ -3264,6 +3264,26 @@ fn scatter(wanted: &[(usize, usize)]) -> bool {
 
 /// Pages changed under the locks at once.
 const GROUP: usize = 64;
+
+/// Whether a scatter call of the title's changes its pages in groups
+/// ([`scatter`]: [`GROUP`] pages under the locks at once, their system
+/// calls side by side) while the views of the page-mapping copies alone are
+/// kept in the books (`DARNER_SCATTER_GROUPS=1`; off by default: then a
+/// page at a time, through [`XMemMapPhysicalPages`], as before).
+///
+/// Why: `DARNER_SOFT_VIEWS=copies` is play's default, and with any views
+/// kept in the books [`side_by_side`] is 1, so the title's scatter calls,
+/// whose own views are the host's, went a page at a time, each page taking
+/// and giving back both locks and telling the GPU side of its change
+/// alone (run st1-prof: the title's streaming thread half its time in
+/// these calls, the frames waiting for it). Not with the title's own views
+/// in the books (`pool`, `1`), which are noted one after the other.
+fn scatter_groups() -> bool {
+    static ON: LazyLock<bool> = LazyLock::new(|| {
+        std::env::var_os("DARNER_SCATTER_GROUPS").is_some_and(|v| v == "1") && soft_views() & SOFT_POOL == 0 && !lazy_views()
+    });
+    *ON
+}
 
 /// How many threads map a group of pages side by side (`DARNER_MAP_THREADS`;
 /// 8 unless set; 1: the caller alone, a page after the other; `auto`: 1 while
