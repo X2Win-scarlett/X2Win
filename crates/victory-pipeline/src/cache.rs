@@ -13,11 +13,17 @@ pub struct CacheKey(blake3::Hash);
 
 impl CacheKey {
     pub fn new(converter: &dyn Converter, input: &[u8]) -> Self {
+        Self::from_parts(converter, &[input])
+    }
+
+    /// Hash a logical input without allocating a concatenated copy. Parts have
+    /// exactly the same identity as their concatenation, including empty parts.
+    pub fn from_parts(converter: &dyn Converter, parts: &[&[u8]]) -> Self {
         let mut h = blake3::Hasher::new();
         h.update(converter.id().as_bytes());
         h.update(&[0]);
         h.update(&converter.version().to_le_bytes());
-        h.update(input);
+        for part in parts { h.update(part); }
         CacheKey(h.finalize())
     }
 
@@ -48,7 +54,13 @@ impl Cache {
 
     /// Returns the cached output for `input`, converting it first if needed.
     pub fn get_or_convert(&self, converter: &dyn Converter, input: &[u8]) -> Result<PathBuf> {
-        let key = CacheKey::new(converter, input);
+        self.get_or_convert_parts(converter, &[input], input)
+    }
+
+    /// `parts` identify the result; `input` is the payload passed to the converter.
+    /// Callers can hash a namespace prefix followed by the payload without copying it.
+    pub fn get_or_convert_parts(&self, converter: &dyn Converter, parts: &[&[u8]], input: &[u8]) -> Result<PathBuf> {
+        let key = CacheKey::from_parts(converter, parts);
         let path = self.path_for(&key);
         if path.is_file() {
             tracing::trace!(converter = converter.id(), key = %key.to_hex(), "cache hit");
@@ -103,6 +115,27 @@ fn create_tempfile_in(dir: &Path, counter: &AtomicU64) -> io::Result<(PathBuf, F
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn sliced_keys_reuse_legacy_entries_and_convert_only_the_payload() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Cache::open(dir.path()).unwrap();
+        let converter = Upper { version: 1, runs: AtomicUsize::new(0) };
+        let prefix = [7u8; 32];
+        let payload = b"abc";
+        let legacy = [&prefix[..], &payload[..]].concat();
+        let key = CacheKey::new(&converter, &legacy);
+        assert_eq!(key, CacheKey::from_parts(&converter, &[&prefix, b"", payload]));
+        let path = cache.path_for(&key);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"ABC").unwrap();
+        assert_eq!(cache.get_or_convert_parts(&converter, &[&prefix, payload], payload).unwrap(), path);
+        assert_eq!(converter.runs.load(Ordering::Relaxed), 0, "an existing cache entry is retained");
+        std::fs::remove_file(&path).unwrap();
+        cache.get_or_convert_parts(&converter, &[&prefix, payload], payload).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"ABC", "the converter receives no prefix");
+        assert_eq!(converter.runs.load(Ordering::Relaxed), 1);
+    }
 
     struct Upper {
         version: u32,
