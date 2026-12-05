@@ -1,7 +1,7 @@
 {
   "base_commit": "f3840d73d3504c30218debfbc8795b9225447317",
-  "result_tree": "79ee7ebf62268401314ab038b46c95904d66fa41",
-  "source_commit": "b970dddbf56997a43b7ca448fbccaafbd7c1f3b4",
+  "result_tree": "c3df7de41114b751b0017f1faa53682c78f47917",
+  "source_commit": "74b9d541f6cbfa17fbd376a6fa350689ea2b462e",
   "patches": [
     {
       "file": "0001-Mouse-and-keyboard-driving-keys-from-bindings-driving..txt",
@@ -50,6 +50,10 @@
     {
       "file": "0012-Score-gameplay-only-after-verified-control-evidence-wh.txt",
       "sha256": "19c4746a65e2b2fb9f7ac45692e63ea54276e4664227ca3d15b01483c1f44acf"
+    },
+    {
+      "file": "0013-Support-Space-in-scripted-game-input-and-compare-scori.txt",
+      "sha256": "38daabe255ab17a01951648d1808dad60cc3800aa0809eda897ae23078d319f6"
     }
   ]
 }

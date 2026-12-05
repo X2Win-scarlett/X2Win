@@ -1,0 +1,52 @@
+From 74b9d541f6cbfa17fbd376a6fa350689ea2b462e Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 13:11:49 -0500
+Subject: [PATCH] Support Space in scripted game input and compare scoring
+ clocks in UTC
+
+---
+ crates/darner-hle/src/modules/gameinput.rs | 4 +++-
+ scripts/bench.ps1                          | 2 +-
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/crates/darner-hle/src/modules/gameinput.rs b/crates/darner-hle/src/modules/gameinput.rs
+index daa56dfc..a045307d 100644
+--- a/crates/darner-hle/src/modules/gameinput.rs
++++ b/crates/darner-hle/src/modules/gameinput.rs
+@@ -4255,13 +4255,14 @@ mod host {
+     }
+ 
+     /// A scripted key's virtual key: a letter, a digit, or `Enter`, `Esc`,
+-    /// `Tab`, `Back`, `Up`, `Down`, `Left`, `Right`.
++    /// `Tab`, `Back`, `Space`, `Up`, `Down`, `Left`, `Right`.
+     fn key_code(name: &str) -> Option<u8> {
+         Some(match name.trim() {
+             "Enter" => 0x0D,
+             "Esc" => 0x1B,
+             "Tab" => 0x09,
+             "Back" => 0x08,
++            "Space" => 0x20,
+             "Up" => 0x26,
+             "Down" => 0x28,
+             "Left" => 0x25,
+@@ -4413,6 +4414,7 @@ mod host {
+         let k = live_line("  w 3  ", t).unwrap();
+         assert_eq!((k.vk, k.hold), (b'W', Duration::from_secs(3)));
+         let k = live_line("Up 0.5 2", t).unwrap();
++        assert_eq!(live_line("Space 0.5 2", t).unwrap().vk, 0x20);
+         assert_eq!((k.vk, k.from, k.hold), (0x26, t + Duration::from_secs(2), Duration::from_millis(500)));
+         // Holds are kept to a minute; unknown keys and bad numbers say nothing or fall back.
+         assert_eq!(live_line("S 999", t).unwrap().hold, Duration::from_secs(60));
+diff --git a/scripts/bench.ps1 b/scripts/bench.ps1
+index a9fc6f05..07596ebf 100644
+--- a/scripts/bench.ps1
++++ b/scripts/bench.ps1
+@@ -1228,7 +1228,7 @@ try {
+         # A frame line lands every 5 to 6 s: run past the window's end for the last one.
+         $verified = Get-GameplayMarker $GameplayMarker $launched
+         $finishFrom = if ($GameplayMarker) { if ($verified) { $verified.at } } else { $worldAt }
+-        if ($finishFrom -and ((Get-Date) - $finishFrom).TotalSeconds -ge $Warmup + $Seconds + 9) { break }
++        if ($finishFrom -and ([datetime]::UtcNow - $finishFrom.ToUniversalTime()).TotalSeconds -ge $Warmup + $Seconds + 9) { break }
+         if ($GameplayMarker -and -not $verified -and $t -gt $BootTimeout + $Seconds) {
+             Write-Warning 'Gameplay verification did not arrive within the progression timeout.'
+             break
