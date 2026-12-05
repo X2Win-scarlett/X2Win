@@ -149,6 +149,8 @@ param(
     [string]$Out,
     # The title's executable (default: the one .exe in game_dir).
     [string]$Exe,
+    # Use a preserved build for interleaved A/B runs without replacing the current one.
+    [string]$Runtime,
     # Build the diagnostics build first.
     [switch]$Build,
     # Walk the first-boot screens of a profile with no saves.
@@ -162,6 +164,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $darner = Join-Path $root 'target\diag\darner.exe'
+if ($Runtime) { $darner = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Runtime) }
 $invariant = [Globalization.CultureInfo]::InvariantCulture
 if ($Switches -isnot [hashtable]) {
     $table = @{}
@@ -732,6 +735,7 @@ if ($From) {
 }
 
 if ($Build) {
+    if ($Runtime) { throw '-Build and -Runtime cannot be combined; build first, then select the executable.' }
     Push-Location $root
     try {
         cargo build --profile diag -p darner --features diagnostics
