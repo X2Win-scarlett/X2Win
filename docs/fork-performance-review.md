@@ -223,3 +223,21 @@ switches disabled. With native views (`DARNER_SOFT_VIEWS=0`) and both switches
 enabled, all 49 checks passed and the benchmark remained ignored. This is
 mapping evidence only, not an in-game hitch or FPS result. Commands used the
 locked `fast` profile with diagnostics and one test thread.
+
+The next guarded startup used both batching switches and stopped at the
+selected 2.5 GB RAM budget before verified gameplay. Passive Windows samples
+reached 2,343 MiB available RAM and 17,766 MiB available commit, with no sample
+signalling `LowMemoryResourceNotification`. No game crash or FPS improvement
+was established. These observations show that the chosen benchmark budget
+ended this run; they do not prove that paging is harmless or that the game's
+freezes are fixed.
+
+For checkpoint diagnostics the harness now offers explicit
+`-MemoryGuard system`: a Windows low-memory warning, less than 1 GB available
+RAM, less than 4 GB available commit, less than 4 GB free on a required write
+drive, or unavailable readings all stop the owned run. Strict mode remains
+the default and retains `-MinFreeRamGB`. The selected mode and reserve appear
+in the report; `safety.csv` records the pressure readings. Neither mode changes
+frame-time scoring or the requirement for inspected player-control evidence.
+The native query is documented by
+[Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-querymemoryresourcenotification).

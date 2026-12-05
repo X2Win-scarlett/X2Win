@@ -56,6 +56,14 @@ data_dir, or -Seed) is copied for the run, so the run's autosaves never reach
 it and two runs load the same checkpoint. The shader and pipeline caches are
 shared: the first run of a build translates and compiles, later runs measure.
 
+Resource limits are explicit. The default -MemoryGuard strict retains
+-MinFreeRamGB (6 GB by default). The opt-in diagnostic -MemoryGuard system
+uses Windows' low-memory notification plus a fixed 1 GB available-RAM reserve.
+Both modes also stop below 4 GB available commit or 4 GB free on any required
+write drive, and stop on missing resource telemetry. safety.csv records every
+guard reading. A budget stop is an incomplete experiment, not a game crash;
+system mode is not a claim of smoothness under memory pressure.
+
 Until the world starts (a 5-second frame line with 500 draws or more) the
 script looks at a captured frame every two seconds and presses what that
 screen needs: Down to "Next" on the legal notices, A on each unticked box of
@@ -150,7 +158,10 @@ param(
     # Seconds between samples of the load (processor, memory, card) in
     # samples.csv (0: none). The card's columns need nvidia-smi.
     [int]$SampleEvery = 2,
-    # Stop the run if Windows has less than this much physical RAM available.
+    # Strict retains the requested RAM floor. System is an explicit diagnostic
+    # choice: Windows' warning, 1 GB RAM, 4 GB commit and 4 GB disk reserves.
+    [ValidateSet('strict', 'system')][string]$MemoryGuard = 'strict',
+    # Strict-mode physical RAM floor (system mode uses its fixed reserve).
     [ValidateRange(2, 64)][double]$MinFreeRamGB = 6,
     # The data folder runs start from (default: the configured data_dir).
     [string]$Seed,
@@ -173,6 +184,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'bench-gameplay.ps1')
+. (Join-Path $PSScriptRoot 'bench-memory.ps1')
 $darner = Join-Path $root 'target\diag\darner.exe'
 if ($Runtime) { $darner = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Runtime) }
 $invariant = [Globalization.CultureInfo]::InvariantCulture
@@ -662,6 +674,10 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
         $c = $facts.config
         $md.Add('- setup: ray tracing ' + $c.ray_tracing + ', DLSS ' + $c.dlss + ', frame generation ' + $c.frame_generation +
             ', pipeline book ' + $c.pipeline_book + '; fps and frame times are frames the title renders (not generated ones)')
+        if ($c.memory_guard) {
+            $md.Add('- resource guard: ' + $c.memory_guard + '; RAM reserve ' + $c.ram_reserve_gb +
+                ' GB, commit reserve 4 GB, disk reserve 4 GB; Windows low-memory signal also stops the run (safety.csv)')
+        }
     }
     $md.Add('- first 3D scene after ' + $summary.world_after_s + ' s; window ' + $summary.window + ': ' + $window.Count + ' frame lines')
     $md.Add('- verified gameplay: ' + $summary.gameplay_verified + $(if ($verified) { ' (' + $verified.stage + ')' }))
@@ -868,6 +884,8 @@ $config = [ordered]@{
     frame_generation = $FrameGen
     pipeline_book    = $PipelineBook
     flicker_detect   = $(if ($Flicker) { 'on' } else { 'off' })
+    memory_guard     = $MemoryGuard
+    ram_reserve_gb   = $(if ($MemoryGuard -eq 'system') { 1.0 } else { $MinFreeRamGB })
     route            = $(if (-not $Route) { $null } elseif (Test-Path -LiteralPath $Route -PathType Leaf) { "$(Split-Path -Leaf $Route) ($routeHash)" } else { "inline ($routeHash)" })
 }
 
@@ -1084,10 +1102,11 @@ Write-Host ('setup:      ' + (($config.Keys | ForEach-Object { "$_=$($config[$_]
 Write-Host ('switches:   ' + (($Switches.Keys | Sort-Object | ForEach-Object { "$_=$($Switches[$_])" }) -join ' '))
 $launched = Get-Date
 $runtimeIdentity = [ordered]@{ sha256 = (Get-FileHash -LiteralPath $darner -Algorithm SHA256).Hash; file = $darner }
-$freeBeforeStart = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
-if ($freeBeforeStart -lt $MinFreeRamGB) {
-    throw ('Not starting the game test: Windows has {0:0.0} GB free RAM, below the {1:0.0} GB safety floor.' -f $freeBeforeStart, $MinFreeRamGB)
-}
+$probe = $null
+$safetyLog = $null
+$guardDrives = @(@($root, $Out, $cacheDir, $runData, [IO.Path]::GetTempPath()) |
+    ForEach-Object { [IO.Path]::GetPathRoot($_) } | Sort-Object -Unique |
+    ForEach-Object { [IO.DriveInfo]::new($_) })
 $proc = $null
 $ownedPids = [Collections.Generic.HashSet[int]]::new()
 function Get-BenchProcesses {
@@ -1165,6 +1184,16 @@ function Add-Sample($title) {
 }
 if ($SampleEvery -gt 0) { Set-Content -Encoding ASCII -LiteralPath $samplesPath -Value $sampleHead }
 try {
+    $probe = New-BenchMemoryProbe
+    $health = $probe.Read()
+    $diskFree = Get-BenchDiskFreeGB $guardDrives
+    $reason = Get-BenchMemoryStop -Mode $MemoryGuard -FreeRamGB ($health.AvailablePhysical / 1GB) `
+        -StrictFloorGB $MinFreeRamGB -FreeCommitGB ($health.AvailableCommit / 1GB) `
+        -FreeDiskGB $diskFree -WindowsLow $health.WindowsLow
+    if ($reason) { throw "Not starting the game test: $reason" }
+    $safetyLog = [IO.StreamWriter]::new([IO.File]::Open((Join-Path $Out 'safety.csv'), 'CreateNew', 'Write', 'ReadWrite'))
+    $safetyLog.AutoFlush = $true
+    $safetyLog.WriteLine('at_utc,free_ram_mb,free_commit_mb,minimum_drive_free_mb,windows_low_memory,guard_mode')
     foreach ($k in $set.Keys) {
         $saved[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
         [Environment]::SetEnvironmentVariable($k, $set[$k], 'Process')
@@ -1185,11 +1214,18 @@ try {
         Watch-Log
         $t = ((Get-Date) - $launched).TotalSeconds
         if ($proc.HasExited) { $exit = $proc.ExitCode; break }
-        if ($t - $lastRamCheck -ge 1) {
-            $freeRamNow = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+        if ($t - $lastRamCheck -ge 0.5) {
+            $health = $probe.Read()
+            $diskFree = Get-BenchDiskFreeGB $guardDrives
+            $safetyLog.WriteLine(('{0},{1},{2},{3},{4},{5}' -f [DateTime]::UtcNow.ToString('o'),
+                [math]::Floor($health.AvailablePhysical / 1MB), [math]::Floor($health.AvailableCommit / 1MB),
+                [math]::Floor($diskFree * 1024), $health.WindowsLow.ToString().ToLowerInvariant(), $MemoryGuard))
             $lastRamCheck = $t
-            if ($freeRamNow -lt $MinFreeRamGB) {
-                $exit = ('stopped by RAM guard: {0:0.0} GB available (< {1:0.0} GB)' -f $freeRamNow, $MinFreeRamGB)
+            $reason = Get-BenchMemoryStop -Mode $MemoryGuard -FreeRamGB ($health.AvailablePhysical / 1GB) `
+                -StrictFloorGB $MinFreeRamGB -FreeCommitGB ($health.AvailableCommit / 1GB) `
+                -FreeDiskGB $diskFree -WindowsLow $health.WindowsLow
+            if ($reason) {
+                $exit = "stopped by $reason"
                 Write-Warning $exit
                 break
             }
@@ -1247,6 +1283,8 @@ try {
     } catch {
         Write-Warning "stopping the title: $_"
     } finally {
+        if ($safetyLog) { $safetyLog.Dispose() }
+        if ($probe) { $probe.Dispose() }
         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') }
     }
 }
