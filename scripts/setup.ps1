@@ -110,34 +110,65 @@ if ($LASTEXITCODE -ne 0) { throw "The build failed: see the messages above." }
 Ok "Built target\diag\victory.exe"
 
 $nvidiaEngineCommit = 'bf4cc7623ea0b04ccc59f6a64a8ea2b8533070fa'   # the Darner version X2Win was tested with (v2026.12.02.01)
-# Where its source comes from: Darner's home (its author's), then the older place it moved from.
-$nvidiaEngineSources = @('https://codefloe.com/TrustNo1/Darner', 'https://codeberg.org/TrustNo1-Coder/Darner')
+# Current maintained home, followed by the independently hosted source mirror.
+# Fetching the pinned commit below verifies the source identity, whatever the host.
+$nvidiaEngineSources = @('https://git.gtahub.st/TrustNo1/Darner.git', 'https://github.com/tyr0nsur/Darner.git', 'https://codefloe.com/TrustNo1/Darner')
 if ($pc.Gpu.Vendor -eq 'nvidia') {
     Step "The NVIDIA engine (Darner: the launcher plays with it on NVIDIA cards)"
     $engine = Join-Path $root 'engines\darner'
+    $downloadedEngine = $false
     # A deleted GitHub repo asks for a sign-in instead of saying it is gone: never ask, just fail and try the next.
     $env:GIT_TERMINAL_PROMPT = '0'
     $noLogin = @('-c', 'credential.helper=', '-c', 'credential.interactive=never')
     if (-not (Test-Path (Join-Path $engine '.git'))) {
-        if (Ask "Download Darner's source (open source, GPL-3.0) and build it (5-15 minutes)?") {
+        if (Test-Path -LiteralPath $engine) {
+            Warn "Keeping the existing non-Git folder $engine intact. Move it before installing Darner here."
+        } elseif (Ask "Download Darner's source (open source, GPL-3.0) and build it (5-15 minutes)?") {
+            $engineParent = [IO.Path]::GetFullPath((Split-Path -Parent $engine))
+            New-Item -ItemType Directory -Force -Path $engineParent | Out-Null
             foreach ($src in $nvidiaEngineSources) {
-                git @noLogin clone $src $engine
-                if ($LASTEXITCODE -eq 0) { break }
-                if (Test-Path $engine) { Remove-Item -Recurse -Force $engine }
-                Warn "Could not download it from $src; trying the next place."
+                $pendingEngine = Join-Path $engineParent ('.darner-fetch-' + [guid]::NewGuid().ToString('N'))
+                try {
+                    git @noLogin clone -- $src $pendingEngine
+                    if ($LASTEXITCODE -ne 0) { throw 'clone failed' }
+                    git @noLogin -C $pendingEngine fetch --quiet origin $nvidiaEngineCommit
+                    if ($LASTEXITCODE -ne 0) { throw 'pinned commit unavailable' }
+                    git -C $pendingEngine checkout --quiet --detach $nvidiaEngineCommit
+                    if ($LASTEXITCODE -ne 0 -or (git -C $pendingEngine rev-parse HEAD) -ne $nvidiaEngineCommit) {
+                        throw 'pinned source verification failed'
+                    }
+                    if (Test-Path -LiteralPath $engine) { throw 'destination appeared during download' }
+                    Move-Item -LiteralPath $pendingEngine -Destination $engine
+                    $downloadedEngine = $true
+                    break
+                } catch {
+                    Warn "Could not obtain the tested source from ${src}: $_; trying the next place."
+                } finally {
+                    # Delete only the unique staging directory created by this attempt.
+                    if (Test-Path -LiteralPath $pendingEngine) {
+                        $resolvedPending = (Resolve-Path -LiteralPath $pendingEngine).ProviderPath
+                        if ([IO.Path]::GetDirectoryName($resolvedPending) -ne $engineParent -or
+                            [IO.Path]::GetFileName($resolvedPending) -notlike '.darner-fetch-*') {
+                            throw "Refusing cleanup outside the engine staging folder: $resolvedPending"
+                        }
+                        Remove-Item -LiteralPath $resolvedPending -Recurse -Force
+                    }
+                }
             }
             if (-not (Test-Path (Join-Path $engine '.git'))) { Warn "Could not download it anywhere: the launcher plays with X2Win's own." }
         }
     }
     if (Test-Path (Join-Path $engine '.git')) {
-        if ((git -C $engine rev-parse HEAD) -ne $nvidiaEngineCommit) {
+        if ($downloadedEngine -and (git -C $engine rev-parse HEAD) -ne $nvidiaEngineCommit) {
             # the tested version, from whichever place still has it
             foreach ($src in @('origin') + $nvidiaEngineSources) {
                 git @noLogin -C $engine fetch --quiet $src $nvidiaEngineCommit 2>$null
                 if ($LASTEXITCODE -eq 0) { break }
             }
             git -C $engine checkout --quiet $nvidiaEngineCommit
-            if ($LASTEXITCODE -ne 0) { Warn "Could not switch it to the tested version; building what is there." }
+            if ($LASTEXITCODE -ne 0) { throw "Could not verify the pinned Darner source; no unverified version will be built." }
+        } elseif (-not $downloadedEngine) {
+            Ok "Keeping the installed Darner source and local fixes; Setup will rebuild this checkout."
         }
         Push-Location $engine
         try { cargo build --locked --release -p darner } finally { Pop-Location }

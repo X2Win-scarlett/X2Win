@@ -83,7 +83,6 @@ $cargo = Get-Command cargo -ErrorAction SilentlyContinue
 if (-not $cargo) { $cargo = Get-Command (Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe') -ErrorAction SilentlyContinue }
 if (-not $cargo) { throw 'Rust (cargo) was not found: run scripts\setup.ps1 first.' }
 $crate = Join-Path $root 'launcher'
-Get-Process 'X2Win Launcher', 'Play GTA VI' -ErrorAction SilentlyContinue | Stop-Process -Force
 Push-Location $crate
 try {
     & $cargo.Source build --release --locked
@@ -92,6 +91,12 @@ try {
 $exe = Join-Path $crate 'target\release\x2win-launcher.exe'
 foreach ($name in 'X2Win Launcher.exe', 'Play GTA VI.exe') {
     $out = Join-Path $root $name
+    $running = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+        Where-Object { $_.ExecutablePath -eq $out })
+    if ($running.Count) {
+        Write-Warning "$name is running; keeping it untouched. The new build is available at $exe."
+        continue
+    }
     Copy-Item $exe $out -Force
     Write-Host "Built $out"
 }

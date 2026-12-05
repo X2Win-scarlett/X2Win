@@ -146,7 +146,7 @@ fn nvidia_start<'a>(s: &'a Settings, game: &'a std::path::Path, build: &'a str, 
         _ => "off",
     };
     NvidiaStart {
-        script: engine::nvidia_dir().join("scripts").join("play-foxhound.ps1"),
+        script: engine::nvidia_dir().join("scripts").join("play-nvidia.ps1"),
         game,
         build,
         series_s: console == "series-s",

@@ -323,6 +323,10 @@ const DARNER: &[(&str, Out)] = &[
     ("DpadDown", Button(DOWN)),
     ("DpadLeft", Button(LEFT)),
     ("DpadRight", Button(RIGHT)),
+    ("LookLeft", Right(-1.0, 0.0)),
+    ("LookRight", Right(1.0, 0.0)),
+    ("LookDown", Right(0.0, -1.0)),
+    ("LookUp", Right(0.0, 1.0)),
 ];
 
 /// A key as Darner's bindings.ini names it: a letter or digit, one of its
@@ -742,6 +746,10 @@ mod tests {
         assert!(t.contains("LS = Ctrl\n"), "{t}");
         assert!(t.contains("Y = F\n"), "{t}");
         assert!(t.contains("DpadRight = E, Right\n"), "{t}");
+        assert!(t.contains("LookLeft = J\n"), "held right-stick keys must survive launcher saves: {t}");
+        assert!(t.contains("LookRight = L\n"), "{t}");
+        assert!(t.contains("LookUp = I\n"), "{t}");
+        assert!(t.contains("LookDown = K\n"), "{t}");
         assert!(!t.contains("0x73"), "F4 (driving keys) has no place in Darner: {t}");
         // An action without keys is left out, never written empty.
         let i = ACTIONS.iter().position(|a| a.name == "jump").unwrap();
