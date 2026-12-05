@@ -140,6 +140,9 @@ param(
     [int]$Warmup = 30,
     # Give up if the world has not started after this many seconds.
     [int]$BootTimeout = 900,
+    # An explicit startup experiment: leave menu input alone while preparation
+    # settles. Guards still run; this never counts as verified gameplay.
+    [ValidateRange(0, 600)][int]$StartupInputDelay = 0,
     # Keep pressing A in the world (skips cutscenes; runs then differ more).
     [switch]$SkipCutscenes,
     # JSON verification record: verified=true, at_utc, stage, evidence (two
@@ -886,6 +889,7 @@ $config = [ordered]@{
     flicker_detect   = $(if ($Flicker) { 'on' } else { 'off' })
     memory_guard     = $MemoryGuard
     ram_reserve_gb   = $(if ($MemoryGuard -eq 'system') { 1.0 } else { $MinFreeRamGB })
+    startup_input_delay_s = $StartupInputDelay
     route            = $(if (-not $Route) { $null } elseif (Test-Path -LiteralPath $Route -PathType Leaf) { "$(Split-Path -Leaf $Route) ($routeHash)" } else { "inline ($routeHash)" })
 }
 
@@ -1237,7 +1241,7 @@ try {
         if ($SampleEvery -gt 0 -and $t - $lastSample -ge $SampleEvery) { Add-Sample $title; $lastSample = $t }
         if (-not $worldAt) {
             if ($t -gt $BootTimeout) { Write-Warning "the world did not start within $BootTimeout s"; break }
-            if ($t -lt 10 -or $t - $lastLook -lt 2) { continue }
+            if ($t -lt [math]::Max(10, $StartupInputDelay) -or $t - $lastLook -lt 2) { continue }
             $lastLook = $t
             $frame = Get-Frame
             $screen = if ($frame) { [BenchScreen]::Classify($frame) } else { 'other' }
