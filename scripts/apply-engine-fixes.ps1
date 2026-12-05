@@ -3,9 +3,10 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$EngineRoot,
-    [string]$Manifest = (Join-Path $PSScriptRoot '..\engine-patches\darner\manifest.json')
+    [string]$Manifest
 )
 $ErrorActionPreference = 'Stop'
+if (-not $Manifest) { $Manifest = Join-Path $PSScriptRoot '..\engine-patches\darner\manifest.json' }
 $manifestPath = (Resolve-Path -LiteralPath $Manifest).ProviderPath
 $patchRoot = Split-Path -Parent $manifestPath
 $recipe = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json

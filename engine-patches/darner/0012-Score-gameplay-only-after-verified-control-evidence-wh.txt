@@ -1,0 +1,290 @@
+From b970dddbf56997a43b7ca448fbccaafbd7c1f3b4 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 02:30:03 -0500
+Subject: [PATCH 12/12] Score gameplay only after verified control evidence
+ when requested
+
+---
+ docs/fork-performance-review.md        | 36 ++++++++++++++++
+ scripts/bench-gameplay.ps1             | 20 +++++++++
+ scripts/bench.ps1                      | 46 ++++++++++++++++----
+ scripts/tests/bench-gameplay.Tests.ps1 | 58 ++++++++++++++++++++++++++
+ 4 files changed, 153 insertions(+), 7 deletions(-)
+ create mode 100644 scripts/bench-gameplay.ps1
+ create mode 100644 scripts/tests/bench-gameplay.Tests.ps1
+
+diff --git a/docs/fork-performance-review.md b/docs/fork-performance-review.md
+index e0df275b..e8d6c0e5 100644
+--- a/docs/fork-performance-review.md
++++ b/docs/fork-performance-review.md
+@@ -143,3 +143,39 @@ observed RAM-guard cleanup, numeric RAM telemetry (72 valid samples in the
+ closer baseline), and reanalysis returning exit 1 for interrupted experiments.
+ No Rust renderer code changed during this pass. No claim of stable, glitch-free
+ 30 FPS is made.
++
++## Gameplay verification correction (2026-12-05)
++
++The player correctly pointed out that the first 500-draw frame is often a
++cutscene. Inspected captures confirm that the earlier scored windows were
++opening cinematics, not proof of controllable gameplay or congested-area FPS.
++Their frame times remain observations of those scenes only.
++
++The rebuilt-runtime cutscene run `streaming-fixes-a2-warm` averaged 28.6 FPS,
++with p99 118.7 ms and a 394.7 ms longest gap, before the RAM guard ended it.
++The preserved executable's control run averaged 24.4 FPS, with p99 111.8 ms
++and a 1,241.3 ms gap; it still had hundreds of pipelines being made. Neither
++establishes a controlled gameplay win. Source checkout IDs also do not prove
++which older executable ran; future summaries record the executable SHA-256.
++
++The benchmark now distinguishes an unverified 3D anchor from gameplay. With
++`-GameplayMarker <json>`, no gameplay metrics are produced until a dated
++verification record names the stage and two distinct captured PNGs. The
++driver must inspect actual control response; this reader does not infer it
++from draw counts or merely trust an on-screen FPS number. Missing or invalid
++verification never falls back to cinematic scores. The standalone regression
++script `scripts/tests/bench-gameplay.Tests.ps1` covers marker validity and
++the actual report window using synthetic cinematic and gameplay rows.
++
++Progression attempts have captured the boat/packages sequence, but at this
++checkpoint no player-controlled boat state or new save is verified. RAM
++pressure has ended the attempts before that proof. The title's intro-skip
++switch was tried in an isolated copied-save run; it did not prove every
++cutscene skipped. No altered scene-rate run should become a performance
++baseline: establish a checkpoint, then reload with normal scene behavior.
++
++An upstream fix for the optional soft RAM trimmer was selected for testing:
++`aefb42bf8507cc59d840bcf96ab40be4d805d6df`. It backs off empty/reclaim-free
++address-space scans. That mode was off in the measured runs, so this defect
++is not presented as their diagnosed cause. Any trial of soft trimming must
++record the setting, retained headroom and subsequent frame times.
+diff --git a/scripts/bench-gameplay.ps1 b/scripts/bench-gameplay.ps1
+new file mode 100644
+index 00000000..24aa21bb
+--- /dev/null
++++ b/scripts/bench-gameplay.ps1
+@@ -0,0 +1,20 @@
++# A manual/driver verification record, separate from the draw-count heuristic.
++# Evidence must be captured before verification; merely reaching a 3D frame
++# cannot prove a controllable character or a completed mission transition.
++function Get-GameplayMarker([string]$Path, [datetime]$NotBefore) {
++    if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
++    try {
++        $marker = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
++        if ($marker.verified -isnot [bool] -or -not $marker.verified -or -not $marker.stage) { return $null }
++        $at = [DateTimeOffset]::Parse($marker.at_utc, [Globalization.CultureInfo]::InvariantCulture).UtcDateTime
++        if ($at -lt $NotBefore.ToUniversalTime() -or $at -gt [datetime]::UtcNow) { return $null }
++        $evidence = @($marker.evidence)
++        if (@($evidence | Sort-Object -Unique).Count -lt 2) { return $null }
++        foreach ($frame in $evidence) {
++            if (-not $frame -or -not (Test-Path -LiteralPath $frame -PathType Leaf)) { return $null }
++            $item = Get-Item -LiteralPath $frame
++            if ($item.Extension -ne '.png' -or $item.LastWriteTimeUtc -gt $at -or $item.LastWriteTimeUtc -lt $NotBefore.ToUniversalTime()) { return $null }
++        }
++        return [pscustomobject]@{ at = $at; stage = $marker.stage; evidence = $evidence }
++    } catch { return $null } # An atomic writer may not have published its record yet.
++}
+diff --git a/scripts/bench.ps1 b/scripts/bench.ps1
+index 3a1f02db..a9fc6f05 100644
+--- a/scripts/bench.ps1
++++ b/scripts/bench.ps1
+@@ -5,6 +5,11 @@ the launcher's own settings), drives the menus into the world and summarises
+ frame times, so runs on different machines or with different switches can be
+ compared.
+ 
++Draw counts identify a 3D scene, which can be a cutscene. They do NOT verify
++player control. For gameplay tests pass -GameplayMarker <json>, and publish
++that record only after inspecting before/after control screenshots. Without
++it the report explicitly labels gameplay unverified.
++
+ .DESCRIPTION
+ Each run gets a folder of its own (default: <cache_dir's parent>\bench\<time>-<label>)
+ holding the log, frames captured every -CaptureEvery seconds, the load
+@@ -129,6 +134,10 @@ param(
+     [int]$BootTimeout = 900,
+     # Keep pressing A in the world (skips cutscenes; runs then differ more).
+     [switch]$SkipCutscenes,
++    # JSON verification record: verified=true, at_utc, stage, evidence (two
++    # existing before/after screenshots demonstrating player control).
++    # With this set, no gameplay window is scored until verification arrives.
++    [string]$GameplayMarker,
+     # A route walked in the world: a file of lines `<seconds>:<key>` or
+     # `<from>-<to>:<key>` (`#` starts a comment), or such entries separated by
+     # commas. It goes to DARNER_KEYS with DARNER_KEYS_FROM=world, so the
+@@ -163,6 +172,7 @@ param(
+ 
+ $ErrorActionPreference = 'Stop'
+ $root = Split-Path -Parent $PSScriptRoot
++. (Join-Path $PSScriptRoot 'bench-gameplay.ps1')
+ $darner = Join-Path $root 'target\diag\darner.exe'
+ if ($Runtime) { $darner = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Runtime) }
+ $invariant = [Globalization.CultureInfo]::InvariantCulture
+@@ -445,8 +455,10 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
+     $flickerWin = @()
+     $frameTimes = [double[]]@()
+     $load = [ordered]@{}
+-    if ($world) {
+-        $from = $world.at.AddSeconds($Warmup)
++    $verified = Get-GameplayMarker $facts.gameplay_marker $(if ($first) { $first } else { [datetime]::MinValue })
++    $anchor = if ($facts.gameplay_marker) { if ($verified) { $verified.at } } elseif ($world) { $world.at }
++    if ($anchor) {
++        $from = $anchor.AddSeconds($Warmup)
+         $to = $from.AddSeconds($Seconds)
+         $window = @($rows | Where-Object { $_.at -ge $from -and $_.at -le $to })
+         # Every frame of the window, for the p99 frame time (the 99th percentile
+@@ -494,8 +506,10 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
+             $completeWindow = $true
+         }
+     } else {
+-        $notes.Add('the world never started (no frame line with 500 draws or more)')
++        $notes.Add($(if ($facts.gameplay_marker) { 'gameplay was not verified: no valid control-evidence marker; no gameplay scores' }
++            else { 'no 3D scene anchor (no frame line with 500 draws or more)' }))
+     }
++    if (-not $verified) { $notes.Add('draw count does not prove player control; this may include cutscenes and is not verified gameplay') }
+     foreach ($n in @($facts.notes)) { if ($n) { $notes.Add($n) } }
+     $alt = @($facts.switches.Keys | Where-Object { "$($facts.switches[$_])" -match '^alt' })
+     if ($alt.Count) {
+@@ -599,15 +613,20 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
+         label           = $facts.label
+         switches        = $facts.switches
+         commit          = $facts.commit
++        runtime         = $facts.runtime
+         config          = $facts.config
+         effective       = $facts.effective
+         gpu             = $facts.gpu
+         driver          = $facts.driver
+         exit            = $facts.exit
++        gameplay_marker = $facts.gameplay_marker
++        gameplay_verified = [bool]$verified
++        gameplay_stage = if ($verified) { $verified.stage } else { $null }
++        gameplay_at = if ($verified) { $verified.at.ToString('o') } else { $null }
+         complete_window = $completeWindow -and "$($facts.exit)" -in @('stopped by the script', '0')
+         peak_private_gb = $facts.peak_private_gb
+         world_after_s   = if ($world -and $first) { [math]::Round(($world.at - $first).TotalSeconds) } else { $null }
+-        window          = "$Warmup-$($Warmup + $Seconds) s after the world's first frame"
++        window          = "$Warmup-$($Warmup + $Seconds) s after " + $(if ($facts.gameplay_marker) { 'verified gameplay' } else { 'the first 3D frame (may be a cutscene)' })
+         lines           = $window.Count
+         median          = $median
+         mean            = $mean
+@@ -636,14 +655,16 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
+     $md = New-Object System.Collections.Generic.List[string]
+     $md.Add('## ' + $facts.label)
+     $md.Add('')
+-    $md.Add('- commit ' + $facts.commit + ', GPU ' + $facts.gpu + ', driver ' + $facts.driver)
++    $md.Add('- source checkout ' + $facts.commit + ', GPU ' + $facts.gpu + ', driver ' + $facts.driver)
++    if ($facts.runtime) { $md.Add('- executable SHA-256: ' + $facts.runtime.sha256 + ' (source checkout alone does not identify a preserved executable)') }
+     $md.Add('- switches: ' + $switchText)
+     if ($facts.config) {
+         $c = $facts.config
+         $md.Add('- setup: ray tracing ' + $c.ray_tracing + ', DLSS ' + $c.dlss + ', frame generation ' + $c.frame_generation +
+             ', pipeline book ' + $c.pipeline_book + '; fps and frame times are frames the title renders (not generated ones)')
+     }
+-    $md.Add('- world after ' + $summary.world_after_s + ' s; window ' + $summary.window + ': ' + $window.Count + ' frame lines')
++    $md.Add('- first 3D scene after ' + $summary.world_after_s + ' s; window ' + $summary.window + ': ' + $window.Count + ' frame lines')
++    $md.Add('- verified gameplay: ' + $summary.gameplay_verified + $(if ($verified) { ' (' + $verified.stage + ')' }))
+     $md.Add('- shaders not translated: ' + $untranslated.Count + '; host pipelines refused: ' + $refused.Count +
+         '; crashes.log lines: ' + $summary.crashes + '; exit: ' + $facts.exit + '; peak private memory: ' + $facts.peak_private_gb + ' GB')
+     $md.Add('')
+@@ -729,6 +750,8 @@ if ($From) {
+     $facts = @{
+         label = $old.label; switches = $switchTable; commit = $old.commit; gpu = $old.gpu; driver = $old.driver
+         exit = $old.exit; peak_private_gb = $old.peak_private_gb; config = $old.config; effective = $old.effective
++        gameplay_marker = $old.gameplay_marker
++        runtime = $old.runtime
+     }
+     if (-not (Write-Summary $From $facts)) { exit 1 }
+     return
+@@ -1060,6 +1083,7 @@ Write-Host "title:      $Exe"
+ Write-Host ('setup:      ' + (($config.Keys | ForEach-Object { "$_=$($config[$_])" }) -join ' '))
+ Write-Host ('switches:   ' + (($Switches.Keys | Sort-Object | ForEach-Object { "$_=$($Switches[$_])" }) -join ' '))
+ $launched = Get-Date
++$runtimeIdentity = [ordered]@{ sha256 = (Get-FileHash -LiteralPath $darner -Algorithm SHA256).Hash; file = $darner }
+ $freeBeforeStart = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+ if ($freeBeforeStart -lt $MinFreeRamGB) {
+     throw ('Not starting the game test: Windows has {0:0.0} GB free RAM, below the {1:0.0} GB safety floor.' -f $freeBeforeStart, $MinFreeRamGB)
+@@ -1202,7 +1226,13 @@ try {
+         }
+         if ($SkipCutscenes -and $t - $lastPress -ge 8) { Send-Keys @('Enter'); $lastPress = $t }
+         # A frame line lands every 5 to 6 s: run past the window's end for the last one.
+-        if (((Get-Date) - $worldAt).TotalSeconds -ge $Warmup + $Seconds + 9) { break }
++        $verified = Get-GameplayMarker $GameplayMarker $launched
++        $finishFrom = if ($GameplayMarker) { if ($verified) { $verified.at } } else { $worldAt }
++        if ($finishFrom -and ((Get-Date) - $finishFrom).TotalSeconds -ge $Warmup + $Seconds + 9) { break }
++        if ($GameplayMarker -and -not $verified -and $t -gt $BootTimeout + $Seconds) {
++            Write-Warning 'Gameplay verification did not arrive within the progression timeout.'
++            break
++        }
+     }
+ } catch {
+     $exit = "benchmark error: $($_.Exception.Message)"
+@@ -1259,5 +1289,7 @@ $facts = @{
+     config          = $config
+     effective       = $effective
+     notes           = $menuNotes
++    gameplay_marker = $GameplayMarker
++    runtime         = $runtimeIdentity
+ }
+ if (-not (Write-Summary $Out $facts)) { exit 1 }
+diff --git a/scripts/tests/bench-gameplay.Tests.ps1 b/scripts/tests/bench-gameplay.Tests.ps1
+new file mode 100644
+index 00000000..32ed5aeb
+--- /dev/null
++++ b/scripts/tests/bench-gameplay.Tests.ps1
+@@ -0,0 +1,58 @@
++# Standalone Windows PowerShell regression test; no game or Pester needed.
++$ErrorActionPreference = 'Stop'
++. (Join-Path $PSScriptRoot '..\bench-gameplay.ps1')
++$dir = Join-Path ([IO.Path]::GetTempPath()) ('darner-marker-test-' + [guid]::NewGuid().ToString('N'))
++New-Item -ItemType Directory -Path $dir | Out-Null
++$path = Join-Path $dir 'marker.json'
++$before = [datetime]::UtcNow.AddSeconds(-10)
++$a = Join-Path $dir 'before.png'; $b = Join-Path $dir 'after.png'
++# Synthetic evidence filenames; interpretation of real screenshots belongs
++# to the driver, and is never inferred from a draw count by this reader.
++[IO.File]::WriteAllText($a, 'synthetic test evidence')
++[IO.File]::WriteAllText($b, 'synthetic test evidence')
++function Check($condition, $message) { if (-not $condition) { throw $message }; Write-Host "PASS: $message" }
++function Publish($marker) { [IO.File]::WriteAllText($path, ($marker | ConvertTo-Json -Depth 3)) }
++Check ($null -eq (Get-GameplayMarker $path $before)) 'No record cannot start gameplay scoring'
++$marker = @{ verified=$true; at_utc=[datetime]::UtcNow.ToString('o'); stage='Synthetic boat control'; evidence=@($a,$b) }
++Publish $marker
++$read = Get-GameplayMarker $path $before
++Check ($read.stage -eq $marker.stage) 'A valid dated two-frame record is accepted'
++$marker.verified=$false; Publish $marker
++Check ($null -eq (Get-GameplayMarker $path $before)) 'An unverified cutscene record is refused'
++$marker.verified=$true; $marker.evidence=@($a,$a); Publish $marker
++Check ($null -eq (Get-GameplayMarker $path $before)) 'One screenshot repeated cannot prove control'
++$marker.evidence=@($a,(Join-Path $dir 'missing.png')); Publish $marker
++Check ($null -eq (Get-GameplayMarker $path $before)) 'Missing evidence is refused'
++$marker.evidence=@($a,$b); $marker.at_utc=$before.AddSeconds(-1).ToString('o'); Publish $marker
++Check ($null -eq (Get-GameplayMarker $path $before)) 'A stale marker from an earlier run is refused'
++$marker.at_utc=[datetime]::UtcNow.AddDays(1).ToString('o'); Publish $marker
++Check ($null -eq (Get-GameplayMarker $path $before)) 'Future verification is refused'
++[IO.File]::WriteAllText($path, '{')
++Check ($null -eq (Get-GameplayMarker $path $before)) 'An unfinished record does not crash the run'
++
++# Exercise the actual report window, not only the marker reader. A synthetic
++# high-FPS cinematic must not contaminate the later verified gameplay rows.
++$base = [datetime]::UtcNow.AddMinutes(-10)
++(Get-Item -LiteralPath $a).LastWriteTimeUtc = $base.AddSeconds(1)
++(Get-Item -LiteralPath $b).LastWriteTimeUtc = $base.AddSeconds(2)
++$marker = @{ verified=$true; at_utc=$base.AddSeconds(10).ToString('o'); stage='Synthetic gameplay'; evidence=@($a,$b) }
++Publish $marker
++$rows = foreach ($second in @(0,5,10,15,20)) {
++    $fps = if ($second -lt 10) { 200 } else { 20 }
++    $time = $base.AddSeconds($second).ToString("yyyy-MM-ddTHH:mm:ss.fffffff'Z'")
++    "$time INFO darner_gpu::host: $fps fps, 50 ms/frame (10 preparing: copies 1 ms 1 MB, textures 1 ms 1 MB; 1 on the GPU; 1 copying back 1 MB), 1000 draws/frame, dropped 0 without a host pipeline (0 being made)"
++}
++[IO.File]::WriteAllLines((Join-Path $dir 'darner.log'), $rows)
++$summary = @{ label='synthetic'; switches=@{}; commit='test'; gpu='synthetic'; driver='test';
++    exit='stopped by the script'; peak_private_gb=0; gameplay_marker=$path }
++[IO.File]::WriteAllText((Join-Path $dir 'summary.json'),($summary|ConvertTo-Json -Depth 3))
++$bench = Join-Path $PSScriptRoot '..\bench.ps1'
++& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $bench -From $dir -Warmup 0 -Seconds 10 | Out-Null
++Check ($LASTEXITCODE -eq 0) 'The verified synthetic measurement window completes'
++$scored = Get-Content (Join-Path $dir 'summary.json') -Raw | ConvertFrom-Json
++Check ($scored.lines -eq 3 -and $scored.mean.fps -eq 20 -and $scored.gameplay_verified) 'Only gameplay rows are scored, excluding cinematic FPS'
++[IO.File]::WriteAllText($path, '{')
++& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $bench -From $dir -Warmup 0 -Seconds 10 | Out-Null
++Check ($LASTEXITCODE -eq 1) 'An unverified run cannot report a completed gameplay window'
++$scored = Get-Content (Join-Path $dir 'summary.json') -Raw | ConvertFrom-Json
++Check ($scored.lines -eq 0 -and $null -eq $scored.mean.fps -and -not $scored.gameplay_verified) 'No fallback to cinematic scores when verification is missing'

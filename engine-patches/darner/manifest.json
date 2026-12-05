@@ -1,7 +1,7 @@
 {
   "base_commit": "f3840d73d3504c30218debfbc8795b9225447317",
-  "result_tree": "b6ba921969ec2413fe855cd34e5ddeefe559a9e5",
-  "source_commit": "67b187f8ff501a3364c02176812be0d363d91d86",
+  "result_tree": "79ee7ebf62268401314ab038b46c95904d66fa41",
+  "source_commit": "b970dddbf56997a43b7ca448fbccaafbd7c1f3b4",
   "patches": [
     {
       "file": "0001-Mouse-and-keyboard-driving-keys-from-bindings-driving..txt",
@@ -42,6 +42,14 @@
     {
       "file": "0010-Allow-preserved-runtimes-in-interleaved-performance-co.txt",
       "sha256": "92b3bd00e3b522472170dd3cde73d60b87c6ddbb5eb386847ac3f6573764a1ba"
+    },
+    {
+      "file": "0011-ramtrim-a-soft-list-that-gave-nothing-is-not-made-agai.txt",
+      "sha256": "5051aed8279e1bcd3d13cde5a98892dbea760526fcf5b28b353f5cd1ce6c5e02"
+    },
+    {
+      "file": "0012-Score-gameplay-only-after-verified-control-evidence-wh.txt",
+      "sha256": "19c4746a65e2b2fb9f7ac45692e63ea54276e4664227ca3d15b01483c1f44acf"
     }
   ]
 }

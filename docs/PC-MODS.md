@@ -87,5 +87,9 @@ from that startup check.
 The streaming/cache fixes have compiled, but the first rebuilt-runtime test
 (`streaming-fixes-a1`) stopped at the RAM floor before a scored gameplay
 window. It supplies no FPS or hitch improvement claim. The earlier partial
-baseline was about 31.7 FPS with hitches, and was not a stable performance
-pass. Trainer work must not be presented as a solution to streaming freezes.
+baseline was about 31.7 FPS with hitches in a cinematic, and was not a stable
+gameplay performance pass. The follow-up captures also remained cinematic;
+no controllable boat checkpoint has been verified yet. The benchmark now
+accepts a dated control-evidence marker and refuses gameplay scores until
+that proof is supplied when requested. Trainer work must not be presented
+as a solution to streaming freezes.
