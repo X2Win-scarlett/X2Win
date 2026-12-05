@@ -104,6 +104,10 @@ param(
     # DLSS in place of the title's upscaling (`play --dlss`); off or quality
     # for the baseline. Needs NVIDIA's files (`darner get-dlss`) unless off.
     [ValidateSet('off', 'dlaa', 'quality', 'balanced', 'performance')][string]$Dlss = 'quality',
+    # Match the console profile used by scripts/play-nvidia.ps1.
+    [ValidateSet('series-s', 'series-x')][string]$Console = 'series-x',
+    [ValidateSet('1440', '1080to1440', '4k')][string]$Res = '1440',
+    [ValidateRange(1, 1000)][int]$Fps = 1000,
     # DLSS frame generation: off (not even made ready: `--no-framegen-ready`),
     # ready (made ready, off: `play`'s own start), or 2 to 6 (frames shown for
     # each one rendered; the fps reported stay the rendered ones).
@@ -137,6 +141,8 @@ param(
     # Seconds between samples of the load (processor, memory, card) in
     # samples.csv (0: none). The card's columns need nvidia-smi.
     [int]$SampleEvery = 2,
+    # Stop the run if Windows has less than this much physical RAM available.
+    [ValidateRange(2, 64)][double]$MinFreeRamGB = 6,
     # The data folder runs start from (default: the configured data_dir).
     [string]$Seed,
     # The run folder (default: <cache_dir's parent>\bench\<time>-<label>).
@@ -209,7 +215,7 @@ $flickerRe = [regex]'^(?<ts>\S+Z)\s+INFO \S+: flicker: (?<kv>t=.*)$'
 # than switches do, so runs are compared band by band.
 $bands = @(@(500, 2000), @(2000, 3000), @(3000, 4500), @(4500, 7000), @(7000, [int]::MaxValue))
 # The load sampled while the title runs (samples.csv, every -SampleEvery s).
-$sampleHead = 'at,cpu_pct,private_gb,commit_gb,gpu_pct,vram_mb,power_w'
+$sampleHead = 'at,cpu_pct,private_gb,commit_gb,free_ram_gb,gpu_pct,vram_mb,power_w'
 
 function Format-Number($value) {
     if ($null -eq $value) { return '-' }
@@ -349,6 +355,7 @@ function Get-Median([double[]]$values) {
 
 # Reads a run folder's log and writes summary.json and summary.md.
 function Write-Summary([string]$dir, [hashtable]$facts) {
+    $completeWindow = $false
     $log = Join-Path $dir 'darner.log'
     $rows = New-Object System.Collections.Generic.List[object]
     $untranslated = @{}
@@ -480,6 +487,8 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
         if ($window.Count -lt $Seconds / 7 -or $lastAt -lt $to.AddSeconds(-14)) {
             $notes.Insert(0, ('incomplete run: ' + $window.Count + ' frame lines in the window, about ' +
                 (Format-Number ($Seconds / 5.5)) + ' expected'))
+        } else {
+            $completeWindow = $true
         }
     } else {
         $notes.Add('the world never started (no frame line with 500 draws or more)')
@@ -592,6 +601,7 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
         gpu             = $facts.gpu
         driver          = $facts.driver
         exit            = $facts.exit
+        complete_window = $completeWindow -and "$($facts.exit)" -in @('stopped by the script', '0')
         peak_private_gb = $facts.peak_private_gb
         world_after_s   = if ($world -and $first) { [math]::Round(($world.at - $first).TotalSeconds) } else { $null }
         window          = "$Warmup-$($Warmup + $Seconds) s after the world's first frame"
@@ -700,7 +710,8 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
     }
     $md | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $dir 'summary.md')
     $md | ForEach-Object { Write-Host $_ }
-    return [bool]$world
+    # Reaching one 3D frame does not make an interrupted benchmark a pass.
+    return $summary.complete_window
 }
 
 if ($Compare) {
@@ -818,8 +829,13 @@ foreach ($k in $Switches.Keys) { $playSet[$k] = [string]$Switches[$k] }
 $playArgs = @('play', "`"$Exe`"", '--dlss', $Dlss)
 if ($FrameGen -eq 'off') { $playArgs += '--no-framegen-ready' }
 elseif ($FrameGen -ne 'ready') { $playArgs += @('--framegen', $FrameGen) }
+if ($Console -eq 'series-s') { $playArgs += '--series-s' }
+$playArgs += @('--res', $Res, '--fps', [string]$Fps)
 foreach ($k in $playSet.Keys) { $playArgs += @('--set', "`"$k=$($playSet[$k])`"") }
 $config = [ordered]@{
+    console          = $Console
+    resolution       = $Res
+    fps              = $Fps
     ray_tracing      = $RayTracing
     dlss             = $Dlss
     frame_generation = $FrameGen
@@ -843,7 +859,7 @@ if (Test-Path -LiteralPath $menuFile) {
     $wantFg = if ($FrameGen -match '^[2-6]$') { $FrameGen } else { '0' }
     $clash = New-Object System.Collections.Generic.List[string]
     $expect = @{
-        DARNER_MENU_CONSOLE = 'series-x'; DARNER_MENU_RES = '1440'; DARNER_MENU_DLSS = $Dlss; DARNER_MENU_FPS = '1000'
+        DARNER_MENU_CONSOLE = $Console; DARNER_MENU_RES = $Res; DARNER_MENU_DLSS = $Dlss; DARNER_MENU_FPS = [string]$Fps
     }
     foreach ($k in $expect.Keys) {
         if ($saved.ContainsKey($k) -and $saved[$k] -ne $expect[$k]) { $clash.Add("$k=$($saved[$k]) (the run wants $($expect[$k]))") }
@@ -879,7 +895,7 @@ function Send-Keys([string[]]$names) {
     # Add-Content also opens the file to read it and fails ("stream was not
     # readable") when that lands on one of the title's reads of the file
     # (DARNER_KEYS_FILE, every 50 ms). A clash left is retried.
-    $bytes = [Text.Encoding]::ASCII.GetBytes((($names | ForEach-Object { "$_`r`n" }) -join ''))
+    $bytes = [Text.Encoding]::ASCII.GetBytes((($names | ForEach-Object { "$_ 0.4" + [Environment]::NewLine }) -join ''))
     for ($try = 1; ; $try++) {
         try {
             $stream = [IO.File]::Open($keys, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)
@@ -1040,7 +1056,29 @@ Write-Host "title:      $Exe"
 Write-Host ('setup:      ' + (($config.Keys | ForEach-Object { "$_=$($config[$_])" }) -join ' '))
 Write-Host ('switches:   ' + (($Switches.Keys | Sort-Object | ForEach-Object { "$_=$($Switches[$_])" }) -join ' '))
 $launched = Get-Date
+$freeBeforeStart = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+if ($freeBeforeStart -lt $MinFreeRamGB) {
+    throw ('Not starting the game test: Windows has {0:0.0} GB free RAM, below the {1:0.0} GB safety floor.' -f $freeBeforeStart, $MinFreeRamGB)
+}
 $proc = $null
+$ownedPids = [Collections.Generic.HashSet[int]]::new()
+function Get-BenchProcesses {
+    # Follow only this launch's children. Another session may start an unrelated game.
+    $candidates = @(Get-CimInstance Win32_Process -Filter "Name='darner.exe'" -ErrorAction SilentlyContinue)
+    do {
+        $added = $false
+        foreach ($candidate in $candidates) {
+            if ($ownedPids.Contains([int]$candidate.ParentProcessId)) {
+                if ($ownedPids.Add([int]$candidate.ProcessId)) { $added = $true }
+            }
+        }
+    } while ($added)
+    foreach ($candidate in $candidates) {
+        if ($ownedPids.Contains([int]$candidate.ProcessId) -and $candidate.CreationDate -ge $launched) {
+            Get-Process -Id $candidate.ProcessId -ErrorAction SilentlyContinue
+        }
+    }
+}
 $exit = 'stopped by the script'
 $peak = 0
 # The load, every -SampleEvery s: the title's process (processor share of
@@ -1051,6 +1089,7 @@ $smi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
 $cores = [Environment]::ProcessorCount
 $lastSample = 0
 $lastCpu = $null
+$lastRamCheck = 0
 function Add-Sample($title) {
     $now = Get-Date
     $cpu = ''
@@ -1080,8 +1119,21 @@ function Add-Sample($title) {
             })
         }
     }
-    $row = @($now.ToUniversalTime().ToString('o', $invariant), $cpu, $private, $commit) + $card
-    Add-Content -Encoding ASCII -LiteralPath $samplesPath -Value ($row -join ',')
+    $freeRam = ($os.FreePhysicalMemory / 1MB).ToString('0.00', $invariant)
+    $row = @($now.ToUniversalTime().ToString('o', $invariant), $cpu, $private, $commit, $freeRam) + $card
+    # Windows PowerShell's Add-Content can fail while a monitor reads this CSV.
+    # Append with explicit sharing, as the live input writer does.
+    $bytes = [Text.Encoding]::ASCII.GetBytes(($row -join ',') + [Environment]::NewLine)
+    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+        try {
+            $output = [IO.File]::Open($samplesPath, [IO.FileMode]::Append, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite)
+            try { $output.Write($bytes, 0, $bytes.Length) } finally { $output.Dispose() }
+            return
+        } catch [IO.IOException] {
+            if ($attempt -eq 2) { Write-Warning "load sample skipped: $($_.Exception.Message)"; return }
+            Start-Sleep -Milliseconds 20
+        }
+    }
 }
 if ($SampleEvery -gt 0) { Set-Content -Encoding ASCII -LiteralPath $samplesPath -Value $sampleHead }
 try {
@@ -1095,6 +1147,7 @@ try {
         -RedirectStandardInput $stdin -RedirectStandardOutput $stdout -RedirectStandardError $log -PassThru -NoNewWindow
     # Taking the handle now keeps the exit code readable after the process ends.
     $null = $proc.Handle
+    [void]$ownedPids.Add($proc.Id)
     $lastPress = 0
     $lastCapture = 0
     $lastLook = 0
@@ -1104,8 +1157,17 @@ try {
         Watch-Log
         $t = ((Get-Date) - $launched).TotalSeconds
         if ($proc.HasExited) { $exit = $proc.ExitCode; break }
-        # The title runs in a process `darner run` starts: the largest one.
-        $title = Get-Process -Name darner -ErrorAction SilentlyContinue | Sort-Object PrivateMemorySize64 -Descending | Select-Object -First 1
+        if ($t - $lastRamCheck -ge 1) {
+            $freeRamNow = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+            $lastRamCheck = $t
+            if ($freeRamNow -lt $MinFreeRamGB) {
+                $exit = ('stopped by RAM guard: {0:0.0} GB available (< {1:0.0} GB)' -f $freeRamNow, $MinFreeRamGB)
+                Write-Warning $exit
+                break
+            }
+        }
+        # The title runs in a child process: the largest process owned by this run.
+        $title = Get-BenchProcesses | Sort-Object PrivateMemorySize64 -Descending | Select-Object -First 1
         $mem = if ($title) { $title.PrivateMemorySize64 } else { 0 }
         if ($mem -gt $peak) { $peak = $mem }
         if ($SampleEvery -gt 0 -and $t - $lastSample -ge $SampleEvery) { Add-Sample $title; $lastSample = $t }
@@ -1138,13 +1200,14 @@ try {
         # A frame line lands every 5 to 6 s: run past the window's end for the last one.
         if (((Get-Date) - $worldAt).TotalSeconds -ge $Warmup + $Seconds + 9) { break }
     }
+} catch {
+    $exit = "benchmark error: $($_.Exception.Message)"
+    Write-Warning $exit
 } finally {
     # Stopping the title must not keep the variables from being put back.
     try {
-        if ($proc -and -not $proc.HasExited) {
-            Get-Process -Name darner -ErrorAction SilentlyContinue |
-                Where-Object { $_.Id -eq $proc.Id -or $_.StartTime -ge $launched } |
-                Stop-Process -Force -ErrorAction SilentlyContinue
+        if ($proc) {
+            Get-BenchProcesses | Stop-Process -Force -ErrorAction SilentlyContinue
             if (-not $proc.WaitForExit(30000)) { Write-Warning 'the title did not exit within 30 s of being stopped' }
         }
     } catch {
