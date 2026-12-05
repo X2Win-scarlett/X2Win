@@ -1632,6 +1632,7 @@ mod host {
                     "Esc" => 0x1B,
                     "Tab" => 0x09,
                     "Back" => 0x08,
+                    "Space" => 0x20,
                     "Up" => 0x26,
                     "Down" => 0x28,
                     "Left" => 0x25,
