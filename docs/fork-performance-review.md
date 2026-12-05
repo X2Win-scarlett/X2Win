@@ -212,3 +212,14 @@ commit is excluded: it temporarily leaves unmapped addresses readable.
 Upstream's measured frame-time gains used all three together, so they do not
 prove the effect of these two alone or performance on this laptop. Local
 mapping regression and gameplay checks are still required before promotion.
+
+Initial local checks of the batching code: the 200-page scatter regression
+passed with `DARNER_SOFT_VIEWS=copies`, `DARNER_SCATTER_GROUPS=1` and
+`DARNER_MAP_NOTES_JOINED=1`. The full xmem module in that configuration gave
+48 passes, one failure and one ignored benchmark: the protection-preservation
+test expects a real host alias, which copied-view mode does not create. The
+same test failed at the same `VirtualProtect` assertion with both batching
+switches disabled. With native views (`DARNER_SOFT_VIEWS=0`) and both switches
+enabled, all 49 checks passed and the benchmark remained ignored. This is
+mapping evidence only, not an in-game hitch or FPS result. Commands used the
+locked `fast` profile with diagnostics and one test thread.
