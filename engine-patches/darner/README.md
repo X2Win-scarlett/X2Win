@@ -17,7 +17,8 @@ benchmark startup/telemetry, allocation-free shader-key hashing, batched
 scatter invalidation, streamed texture alias invalidation and held interaction
 stick support, bounded soft-trim scan retries and verified-gameplay scoring.
 It also accepts scripted Space input and uses UTC for gameplay-window timing.
-The first soft scan is immediate even when the process clock starts at zero.
+Once the existing safety gates allow scanning, the first list is no longer
+delayed by a process clock starting at zero.
 The optional no-mirror path also avoids comparisons against discarded CPU copies.
 That mode remains off by default and its gameplay memory savings are unverified.
 The source recipe is recorded at `bfeff06b`;
