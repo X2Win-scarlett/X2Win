@@ -6,6 +6,7 @@ use crate::detect::Detected;
 use crate::engine::{self, Engine};
 use crate::settings::{self, Settings};
 use crate::pin::{self, TaskbarResult, Which};
+use crate::update::{self, Available, Event};
 use crate::{controls, game, intro, steam};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Id, Layout, Mesh,
@@ -605,6 +606,24 @@ struct PinDialog {
     busy: bool,
 }
 
+/// The update box: offered, then its progress while scripts\update.ps1 runs.
+struct UpdateDialog {
+    opened: Instant,
+    offer: Available,
+    events: Option<Receiver<Event>>,
+    began: Option<Instant>,
+    step: String,
+    notes: Vec<String>,
+    line: String,
+    /// Done (Ok) or stopped (Err), with what it said.
+    end: Option<Result<String, String>>,
+    /// The launcher was rebuilt: it restarts into the new one at this moment.
+    restart_at: Option<Instant>,
+}
+
+/// How often an open launcher asks the repository again.
+const UPDATE_EVERY: Duration = Duration::from_secs(30 * 60);
+
 struct SteamDialog {
     opened: Instant,
     direct: bool,
@@ -641,6 +660,15 @@ pub struct App {
     pin: Option<PinDialog>,
     pin_tx: Sender<String>,
     pin_rx: Receiver<String>,
+    update: Option<UpdateDialog>,
+    /// Answers from the repository check (None: nothing new).
+    update_rx: Receiver<Option<Available>>,
+    update_tx: Sender<Option<Available>>,
+    /// When the last check began, while one runs or after.
+    update_checked: Option<Instant>,
+    update_checking: bool,
+    /// The commit LATER was pressed for: not offered again until a newer one.
+    update_later: Option<String>,
     /// `--screenshots <folder>`: pictures of the pages for the README.
     shots: Option<Shots>,
     /// The settings page's scroll position, held while a picture is taken.
@@ -667,7 +695,7 @@ struct Shots {
     waiting: Arc<std::sync::atomic::AtomicBool>,
 }
 
-const SHOTS: [&str; 6] = ["home", "settings", "settings-more", "steam", "pin", "controls"];
+const SHOTS: [&str; 8] = ["home", "settings", "settings-more", "steam", "pin", "controls", "update", "updating"];
 /// With X2WIN_INTRO_SHOTS set, the launch animation at these times too.
 const INTRO_SHOTS: [f32; 10] = [0.3, 0.6, 0.9, 1.2, 1.5, 1.72, 1.8, 1.88, 2.35, 3.0];
 
@@ -683,6 +711,9 @@ impl App {
             app.intro = Some(intro::Intro::start(false));
             app.page_at = Instant::now() + Duration::from_secs_f32(3.2);
         }
+        if std::env::args().any(|a| a == "--after-update") {
+            app.status = "Updated: this is the newest X2Win.".to_owned();
+        }
         app
     }
 
@@ -696,6 +727,8 @@ impl App {
         });
         let (steam_tx, steam_rx) = channel();
         let (pin_tx, pin_rx) = channel();
+        let (update_tx, update_rx) = channel();
+        update::tidy();
         // Start menu shortcuts with the programs' app ids (the taskbar prompt needs them).
         if shortcuts {
             std::thread::spawn(pin::start_shortcuts);
@@ -723,6 +756,12 @@ impl App {
             pin: None,
             pin_tx,
             pin_rx,
+            update: None,
+            update_rx,
+            update_tx,
+            update_checked: None,
+            update_checking: false,
+            update_later: None,
             shots: None,
             scroll: None,
             intro_shot: None,
@@ -784,6 +823,35 @@ impl App {
             self.steam = None;
             if self.pin.is_none() {
                 self.pin = Some(PinDialog { opened: Instant::now() - Duration::from_secs(1), which: 0, log: "Choose a program, then where to put it.".to_owned(), busy: false });
+            }
+        }
+        if step == 6 && self.update.is_none() {
+            self.update = Some(UpdateDialog {
+                opened: Instant::now() - Duration::from_secs(1),
+                offer: Available {
+                    behind: 8,
+                    titles: vec![
+                        "Darner gets X2Win's look: recipe patch 0032, and the icon made from our logo".to_owned(),
+                        "ViceHook: find the game's TLS slot at run time".to_owned(),
+                        "Controls: a Darner mouse sensitivity slider".to_owned(),
+                    ],
+                    head: String::new(),
+                },
+                events: None,
+                began: None,
+                step: String::new(),
+                notes: Vec::new(),
+                line: String::new(),
+                end: None,
+                restart_at: None,
+            });
+        }
+        if step == 7 {
+            if let Some(d) = &mut self.update {
+                d.began.get_or_insert(Instant::now() - Duration::from_secs(73));
+                d.step = "Building the launcher".to_owned();
+                d.notes = vec!["8 changes, 14 files".to_owned()];
+                d.line = "   Compiling x2win-launcher v0.1.0 (D:\\X2Win\\launcher)".to_owned();
             }
         }
         let Some(s) = &mut self.shots else { return };
@@ -848,6 +916,7 @@ impl App {
                 Err(_) => self.game = None,
             }
         }
+        self.poll_update(ctx);
         while let Ok(line) = self.pin_rx.try_recv() {
             if let Some(dialog) = &mut self.pin {
                 dialog.log = line;
@@ -1783,6 +1852,9 @@ impl eframe::App for App {
             if self.pin.is_some() {
                 self.pin_dialog(ui, rect);
             }
+            if self.update.is_some() {
+                self.update_dialog(ui, rect);
+            }
         }
         self.intro_frame(ui, &ctx, rect);
         // Keeps the drift and the glow moving, but not while minimized or the game runs.
@@ -1807,6 +1879,12 @@ impl App {
     /// Closing plays the opening animation backwards first, then the window closes.
     fn closing(&mut self, ctx: &egui::Context) {
         let asked = ctx.input(|i| i.viewport().close_requested());
+        let updating = self.update.as_ref().is_some_and(|u| u.began.is_some() && u.end.is_none());
+        if asked && updating && !self.may_close {
+            // Closing would cut the update off half way: it finishes first.
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            return;
+        }
         let minimized = ctx.input(|i| i.viewport().minimized).unwrap_or(false);
         if asked && !self.may_close {
             if self.settings.get("Intro") == "0" || self.shots.is_some() || minimized {
@@ -1846,5 +1924,219 @@ impl App {
         playing.paint(&painter, rect, layers);
         ui.interact(rect, Id::unique("intro-block"), Sense::click_and_drag());
         ctx.request_repaint();
+    }
+}
+
+// ---- Updates ----------------------------------------------------------------
+
+impl App {
+    /// Starts a repository check now and then (launcher.ini UpdateCheck=0: never),
+    /// and takes in its answer and the running update's progress.
+    fn poll_update(&mut self, ctx: &egui::Context) {
+        let due = self.update_checked.is_none_or(|t| t.elapsed() > UPDATE_EVERY);
+        if due && !self.update_checking && self.update.is_none() && self.shots.is_none() && self.settings.get("UpdateCheck") != "0" {
+            self.update_checking = true;
+            self.update_checked = Some(Instant::now());
+            let (tx, ctx) = (self.update_tx.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                let _ = tx.send(update::check());
+                ctx.request_repaint();
+            });
+        }
+        while let Ok(found) = self.update_rx.try_recv() {
+            self.update_checking = false;
+            if let Some(offer) = found {
+                let later = self.update_later.as_deref() == Some(offer.head.as_str());
+                if !later && self.update.is_none() {
+                    self.update = Some(UpdateDialog {
+                        opened: Instant::now(),
+                        offer,
+                        events: None,
+                        began: None,
+                        step: String::new(),
+                        notes: Vec::new(),
+                        line: String::new(),
+                        end: None,
+                        restart_at: None,
+                    });
+                }
+            }
+        }
+        if let Some(d) = &mut self.update {
+            if let Some(rx) = &d.events {
+                while let Ok(event) = rx.try_recv() {
+                    match event {
+                        Event::Step(s) => {
+                            d.step = s;
+                            d.line.clear();
+                        }
+                        Event::Note(n) => d.notes.push(n),
+                        Event::Line(l) => d.line = l,
+                        Event::Restart => d.restart_at = Some(Instant::now() + Duration::from_millis(1400)),
+                        Event::Done(m) => d.end = Some(Ok(m)),
+                        Event::Fail(m) => {
+                            d.end = Some(Err(m));
+                            d.restart_at = None;
+                        }
+                    }
+                }
+            }
+            if d.began.is_some() && d.end.is_none() {
+                ctx.request_repaint_after(Duration::from_millis(33));
+            }
+            if matches!(d.end, Some(Ok(_))) && d.restart_at.is_some_and(|t| Instant::now() >= t) {
+                d.restart_at = None;
+                match update::restart() {
+                    Ok(()) => {
+                        self.may_close = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    Err(e) => d.end = Some(Err(e)),
+                }
+            }
+        }
+    }
+
+    fn start_update(&mut self, ctx: &egui::Context) {
+        let Some(d) = &mut self.update else { return };
+        if self.game.is_some() {
+            d.end = Some(Err("The game is running: close it, then update.".to_owned()));
+            return;
+        }
+        let (tx, rx) = channel();
+        d.events = Some(rx);
+        d.began = Some(Instant::now());
+        d.step = "Starting".to_owned();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || update::run(tx, move || ctx.request_repaint()));
+    }
+
+    fn update_dialog(&mut self, ui: &mut Ui, rect: Rect) {
+        let ctx = ui.ctx().clone();
+        let Some(d) = &mut self.update else { return };
+        let _block = ui.interact(rect, Id::unique("update-modal"), Sense::click());
+        let e = appear(d.opened, 0.28);
+        let mut ui = ui.new_child(UiBuilder::new().max_rect(rect));
+        ui.multiply_opacity(e);
+        ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha(170));
+        let r = Rect::from_center_size(rect.center() + vec2(0.0, 14.0 * (1.0 - e)), vec2(640.0, 430.0) * (0.94 + 0.06 * e));
+        ui.painter().rect_filled(r, 16.0, Color32::from_rgb(20, 13, 36));
+        ui.painter().rect_stroke(r, 16.0, Stroke::new(1.5, PINK.gamma_multiply(0.7)), StrokeKind::Inside);
+        gradient_rect(ui.painter(), Rect::from_min_size(r.min + vec2(16.0, 0.0), vec2(r.width() - 32.0, 3.0)), 1.5, PINK, ORANGE);
+        let width = r.width() - 56.0;
+        let mut ui = ui.new_child(UiBuilder::new().max_rect(r.shrink(28.0)).layout(Layout::top_down(Align::LEFT)));
+        let running = d.began.is_some() && d.end.is_none();
+        let title = match (&d.end, d.began) {
+            (Some(Ok(_)), _) => "UPDATED",
+            (Some(Err(_)), _) => "UPDATE STOPPED",
+            (None, Some(_)) => "UPDATING X2WIN",
+            (None, None) => "UPDATE AVAILABLE",
+        };
+        ui.label(egui::RichText::new(title).font(heavy(26.0)).color(TEXT));
+        ui.add_space(4.0);
+        let mut clicked = None;
+        if d.began.is_none() && d.end.is_none() {
+            let n = d.offer.behind;
+            ui.label(
+                egui::RichText::new(format!("{n} new change{} to X2Win. The launcher downloads them and rebuilds what they touch.", if n == 1 { "" } else { "s" }))
+                    .font(semi(15.0))
+                    .color(DIM),
+            );
+            ui.add_space(12.0);
+            for t in &d.offer.titles {
+                ui.horizontal(|ui| {
+                    let (dot, _) = ui.allocate_exact_size(vec2(10.0, 18.0), Sense::hover());
+                    ui.painter().circle_filled(dot.center(), 3.0, ORANGE);
+                    ui.label(egui::text::LayoutJob::simple(t.clone(), body(14.0), TEXT, width - 20.0));
+                });
+            }
+            if d.offer.behind > d.offer.titles.len() {
+                ui.label(egui::RichText::new(format!("and {} more", d.offer.behind - d.offer.titles.len())).font(body(13.0)).color(DIM));
+            }
+        } else {
+            let step = match &d.end {
+                Some(Ok(m)) if d.restart_at.is_some() => format!("{m} Restarting into the new launcher..."),
+                Some(Ok(m)) => m.clone(),
+                Some(Err(m)) => m.clone(),
+                None => d.step.clone(),
+            };
+            let colour = if matches!(d.end, Some(Err(_))) { ORANGE } else { TEXT };
+            ui.label(egui::text::LayoutJob::simple(step, semi(17.0), colour, width));
+            ui.add_space(10.0);
+            // The bar: a glow sweeping along while it works, full when done.
+            let (bar, _) = ui.allocate_exact_size(vec2(width, 10.0), Sense::hover());
+            ui.painter().rect_filled(bar, 5.0, Color32::from_rgb(36, 24, 58));
+            if running {
+                let t = d.began.map(|b| b.elapsed().as_secs_f32()).unwrap_or(0.0);
+                let x = (t * 0.55).fract();
+                let seg = bar.width() * 0.32;
+                let left = bar.left() - seg + (bar.width() + seg) * x;
+                let s = Rect::from_min_max(pos2(left.max(bar.left()), bar.top()), pos2((left + seg).min(bar.right()), bar.bottom()));
+                if s.width() > 1.0 {
+                    gradient_rect(ui.painter(), s, 5.0, PINK, ORANGE);
+                }
+            } else if matches!(d.end, Some(Ok(_))) {
+                gradient_rect(ui.painter(), bar, 5.0, PINK, ORANGE);
+            }
+            ui.add_space(6.0);
+            if let Some(b) = d.began {
+                let secs = b.elapsed().as_secs();
+                if running {
+                    ui.label(egui::RichText::new(format!("{}:{:02}  ·  building only what changed", secs / 60, secs % 60)).font(body(12.5)).color(DIM));
+                }
+            }
+            ui.add_space(8.0);
+            for n in &d.notes {
+                ui.label(egui::text::LayoutJob::simple(n.clone(), semi(13.5), CYAN, width));
+            }
+            if running && !d.line.is_empty() {
+                let mut line = d.line.trim().to_owned();
+                if line.chars().count() > 90 {
+                    line = line.chars().take(90).collect::<String>() + "...";
+                }
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new(line).font(body(12.0)).color(DIM.gamma_multiply(0.8)));
+            }
+        }
+        let bottom = Rect::from_min_size(pos2(r.left() + 28.0, r.bottom() - 74.0), vec2(width, 48.0));
+        let mut b = ui.new_child(UiBuilder::new().max_rect(bottom).layout(Layout::left_to_right(Align::Center)));
+        b.spacing_mut().item_spacing.x = 12.0;
+        match (&d.end, d.began) {
+            (None, None) => {
+                if neon_button(&mut b, "UPDATE NOW", Kind::Primary, vec2(200.0, 46.0), true).clicked() {
+                    clicked = Some("update");
+                }
+                if neon_button(&mut b, "LATER", Kind::Secondary, vec2(140.0, 46.0), true).clicked() {
+                    clicked = Some("later");
+                }
+            }
+            (None, Some(_)) => {
+                b.label(egui::RichText::new("Keep the launcher open until it finishes.").font(body(13.0)).color(DIM));
+            }
+            (Some(_), _) => {
+                if d.restart_at.is_none() {
+                    if matches!(d.end, Some(Err(_))) && neon_button(&mut b, "OPEN LOG", Kind::Secondary, vec2(150.0, 46.0), true).clicked() {
+                        let _ = Command::new("notepad.exe").arg(game::logs().join("update.log")).spawn();
+                    }
+                    if neon_button(&mut b, "CLOSE", Kind::Secondary, vec2(120.0, 46.0), true).clicked() {
+                        clicked = Some("close");
+                    }
+                }
+            }
+        }
+        match clicked {
+            Some("update") => self.start_update(&ctx),
+            Some("later") => {
+                self.update_later = Some(d.offer.head.clone());
+                self.update = None;
+            }
+            Some(_) => {
+                if let Some(Ok(m)) = &d.end {
+                    self.status = m.clone();
+                }
+                self.update = None;
+            }
+            None => {}
+        }
     }
 }
