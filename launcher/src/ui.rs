@@ -551,6 +551,7 @@ enum Page {
 /// The Controls page: the bindings, and the action waiting for a key.
 struct ControlsPage {
     controls: controls::Controls,
+    sensitivity: f32,
     /// The action waiting for a key, and the keys already held when it began.
     waiting: Option<(usize, [bool; 256])>,
     note: String,
@@ -559,12 +560,18 @@ struct ControlsPage {
 
 impl ControlsPage {
     fn open() -> ControlsPage {
-        ControlsPage { controls: controls::Controls::load(), waiting: None, note: String::new(), reset_asked: false }
+        ControlsPage {
+            controls: controls::Controls::load(),
+            sensitivity: controls::darner_sensitivity(),
+            waiting: None,
+            note: String::new(),
+            reset_asked: false,
+        }
     }
 
     fn save(&mut self) {
         // X2Win's engine reads controls.txt; Darner its own bindings.ini (the walking keys).
-        self.note = match self.controls.save().and_then(|()| self.controls.save_darner()) {
+        self.note = match self.controls.save().and_then(|()| self.controls.save_darner(self.sensitivity)) {
             Ok(_) => "✔ Saved for both engines".to_owned(),
             Err(e) => format!("Could not save the controls: {e}"),
         };
@@ -1150,6 +1157,22 @@ impl App {
             .color(DIM),
         );
         ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("DARNER MOUSE SENSITIVITY").font(semi(13.0)).color(TEXT));
+            let changed = ui
+                .add(egui::Slider::new(&mut page.sensitivity, 0.015..=0.5).step_by(0.015).fixed_decimals(3))
+                .changed();
+            ui.label(egui::RichText::new(format!("{:.3}", page.sensitivity)).font(body(13.0)).color(CYAN));
+            if changed {
+                page.save();
+            }
+        });
+        ui.label(
+            egui::RichText::new("Darner uses raw mouse movement; DPI is not auto-matched. Default is 0.045. Lower this value if look speed is too high.")
+                .font(body(12.5))
+                .color(DIM),
+        );
+        ui.add_space(10.0);
 
         egui::ScrollArea::vertical().id_salt("controls-scroll").auto_shrink(false).show(&mut ui, |ui| {
             ui.set_width(ui.available_width() - 14.0);
@@ -1436,7 +1459,7 @@ impl App {
                     row(ui, "Keyboard and mouse", "Play without a controller", |ui| {
                         toggle(ui, &mut f.kbm);
                     });
-                    row(ui, "Mouse sensitivity", "", |ui| {
+                    row(ui, "X2Win mouse sensitivity", "Darner has a separate control on the Controls page", |ui| {
                         ui.add_enabled(f.kbm, egui::Slider::new(&mut f.sens, 0.1..=10.0).fixed_decimals(1));
                     });
                     row(ui, "Invert mouse Y", "", |ui| {

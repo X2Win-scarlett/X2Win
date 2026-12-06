@@ -361,6 +361,22 @@ pub fn darner_path() -> Option<PathBuf> {
     Some(home.join("bindings.ini"))
 }
 
+/// Darner's mouse-look sensitivity from `bindings.ini`. Its own default is
+/// 0.045; keep that value when the file or setting is absent or invalid.
+pub fn darner_sensitivity() -> f32 {
+    let Some(path) = darner_path() else { return 0.045 };
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| {
+            text.lines()
+                .filter_map(|line| line.split('#').next()?.split_once('='))
+                .find(|(key, _)| key.trim().eq_ignore_ascii_case("Sensitivity"))
+                .and_then(|(_, value)| value.trim().parse::<f32>().ok())
+        })
+        .filter(|value| value.is_finite() && *value >= 0.015 && *value <= 1.5)
+        .unwrap_or(0.045)
+}
+
 impl Controls {
     /// The walking and always-on keys as Darner's bindings.ini, with `sensitivity`
     /// (its mouse look's). A control with no key is left out: Darner refuses a file
@@ -409,19 +425,10 @@ impl Controls {
         s
     }
 
-    /// Writes Darner's bindings.ini, keeping its mouse sensitivity.
-    pub fn save_darner(&self) -> std::io::Result<PathBuf> {
+    /// Writes Darner's bindings.ini and its mouse-look sensitivity.
+    pub fn save_darner(&self, sensitivity: f32) -> std::io::Result<PathBuf> {
         let p = darner_path().ok_or_else(|| std::io::Error::other("no LOCALAPPDATA"))?;
-        let sensitivity = std::fs::read_to_string(&p)
-            .ok()
-            .and_then(|t| {
-                t.lines()
-                    .filter_map(|l| l.split('#').next()?.split_once('='))
-                    .find(|(k, _)| k.trim().eq_ignore_ascii_case("Sensitivity"))
-                    .map(|(_, v)| v.trim().to_owned())
-            })
-            .filter(|v| v.parse::<f32>().is_ok_and(|s| s.is_finite() && s > 0.0))
-            .unwrap_or_else(|| "0.135".to_owned());
+        let sensitivity = format!("{:.3}", sensitivity.clamp(0.015, 1.5));
         if let Some(dir) = p.parent() {
             std::fs::create_dir_all(dir)?;
         }
