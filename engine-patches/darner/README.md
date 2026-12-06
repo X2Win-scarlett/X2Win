@@ -7,7 +7,7 @@ this repository's text-only asset policy. Original commit IDs, authors and
 upstream cherry-pick references remain in the patches.
 
 `manifest.json` pins each file's SHA-256 and the resulting Git source tree
-`ceccd6fa5dd34071abdb6a55f1174ae681f8fc8b`. A different source base, edited
+`b11c52ba2636efd23e9bd1535981ad380ddd647a`. A different source base, edited
 checkout, corrupt patch or mismatching result fails verification. The staged
 engine is published to `engines/darner` only after this check. Existing user
 engine installations are kept intact.
@@ -27,8 +27,14 @@ and exclusion of checkpoint-only or failed trials from performance scoring.
 Experimental streaming switches remain off by default; the recipe does not
 import delayed unmapping. Queued diagnostic capture also retains its readback
 copy and reports submission versus image-save timings; that experimental
-option remains off by default. The source recipe is recorded at `b1d5a073`;
+option remains off by default. The source recipe is recorded at `17d5e0a4`;
 it is not a promise of a completed, stutter-free gameplay test.
 
 Build/test outputs, game saves, captures, caches and executables are excluded.
 These source modifications retain Darner's GPL-3.0-or-later terms.
+
+The opt-in CNF-derived alias-pool experiment (`DARNER_ALIAS_ON_CARD=1`)
+is included but disabled by default. Its production module passed an isolated
+Windows page-commit/fault test, including untouched neighbours; gameplay
+performance and visual correctness remain unverified. Upstream provenance:
+`290430956a781a8521340d33f11494aa0a172151`.
