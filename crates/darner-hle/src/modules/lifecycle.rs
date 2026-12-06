@@ -795,6 +795,29 @@ fn fit_client_area(hwnd: HWND, width: i32, height: i32, limit: Option<(i32, i32)
 }
 
 /// Puts our procedure in front of the title's.
+/// The name the title's window shows on its bar and on the taskbar (X2Win's, with the GPU
+/// family this build is for), and the program's own icon (the first in its resources: X2Win's
+/// logo where the build had one, `apps/darner/build.rs`).
+pub(crate) const WINDOW_NAME: &str = "X2Win (NVIDIA)";
+
+/// Puts [`WINDOW_NAME`] and the program's icon on the title's top-level window.
+///
+/// # Safety
+/// `hwnd` is a window this thread created.
+unsafe fn brand(hwnd: HWND) {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    let name: Vec<u16> = WINDOW_NAME.encode_utf16().chain(Some(0)).collect();
+    // SAFETY: as the caller promises; the icon is the program's own resource, or none.
+    unsafe {
+        wm::SetWindowTextW(hwnd, name.as_ptr());
+        let icon = wm::LoadIconW(GetModuleHandleW(std::ptr::null()), std::ptr::without_provenance(1));
+        if !icon.is_null() {
+            wm::SendMessageW(hwnd, wm::WM_SETICON, wm::ICON_BIG as WPARAM, icon as LPARAM);
+            wm::SendMessageW(hwnd, wm::WM_SETICON, wm::ICON_SMALL as WPARAM, icon as LPARAM);
+        }
+    }
+}
+
 fn hook(hwnd: HWND, orig_w: i32, orig_h: i32) {
     if hwnd.is_null() {
         return;
@@ -805,6 +828,7 @@ fn hook(hwnd: HWND, orig_w: i32, orig_h: i32) {
         let on_screen_top_level = wm::GetParent(hwnd).is_null() && !offscreen();
         if on_screen_top_level {
             fit_client_area(hwnd, orig_w, orig_h, window_limit());
+            brand(hwnd);
         }
         let title = wm::GetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC);
         wm::SetPropW(hwnd, TITLE_PROC, title as *mut c_void);

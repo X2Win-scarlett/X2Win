@@ -22236,7 +22236,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
         CreateWindowExW(
             ex,
             CLASS,
-            w!("Darner"),
+            w!("X2Win (NVIDIA)"),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             at,
             at,

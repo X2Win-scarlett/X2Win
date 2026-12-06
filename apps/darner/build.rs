@@ -17,7 +17,7 @@
 //! there: loaded before `main`, it reads the 614 the static starts with, which
 //! is the version the `D3D12` folder holds.
 //!
-//! The program's icon (`darner.ico` beside this file, when there is one) goes in as a compiled
+//! The program's icon (`darner.ico` beside this file, or the file `DARNER_ICON` names, when there is one) goes in as a compiled
 //! resource file written here, so no resource compiler is needed. It is the icon of the file
 //! in Explorer and on the taskbar; a launcher that starts darner.exe shows its own.
 fn main() {
@@ -42,7 +42,12 @@ fn main() {
 /// RT_GROUP_ICON that lists them) and hands it to the linker.
 fn icon() {
     let dir = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
-    let file = std::path::Path::new(&dir).join("darner.ico");
+    // `DARNER_ICON`: another icon file in its place (X2Win's setup passes the one it makes from
+    // its own logo).
+    println!("cargo:rerun-if-env-changed=DARNER_ICON");
+    let file = std::env::var_os("DARNER_ICON")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::Path::new(&dir).join("darner.ico"));
     println!("cargo:rerun-if-changed={}", file.display());
     let Ok(ico) = std::fs::read(&file) else { return };
     let word = |at: usize| u16::from_le_bytes([ico[at], ico[at + 1]]) as usize;

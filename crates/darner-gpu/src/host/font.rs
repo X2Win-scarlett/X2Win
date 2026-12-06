@@ -22,24 +22,27 @@ pub(super) const UI: &str = "Bahnschrift";
 /// The colours of every box.
 pub(super) mod theme {
     use super::Rgb;
+    // X2Win's colours, the launcher's (launcher/src/ui.rs), so this build's boxes look like it.
     /// The box's background, its border, and the line between its parts.
-    pub const BG: Rgb = (17, 13, 28);
-    pub const BORDER: Rgb = (58, 43, 82);
-    pub const DIVIDER: Rgb = (42, 32, 61);
+    pub const BG: Rgb = (18, 12, 32);
+    pub const BORDER: Rgb = (60, 40, 90);
+    pub const DIVIDER: Rgb = (42, 30, 64);
     /// The bar behind the row picked, and behind a graph.
-    pub const ROW_HI: Rgb = (35, 26, 56);
-    pub const GRAPH_BG: Rgb = (24, 18, 40);
-    /// The two accents: the bar on top runs from one to the other.
-    pub const PINK: Rgb = (255, 79, 163);
-    pub const CYAN: Rgb = (92, 235, 255);
+    pub const ROW_HI: Rgb = (48, 30, 78);
+    pub const GRAPH_BG: Rgb = (22, 15, 38);
+    /// The two accents: the bar on top runs from one to the other (X2Win's pink into orange).
+    pub const PINK: Rgb = (255, 46, 147);
+    pub const ORANGE: Rgb = (255, 140, 66);
+    /// A cool accent for notes and links.
+    pub const CYAN: Rgb = (56, 220, 255);
     /// On and live; changed and notes; warnings.
     pub const MINT: Rgb = (92, 255, 184);
     pub const AMBER: Rgb = (255, 184, 92);
     pub const CORAL: Rgb = (255, 110, 140);
     /// Text, a label beside a value, and what matters less (hints, off, the link).
-    pub const TEXT: Rgb = (232, 226, 244);
-    pub const LABEL: Rgb = (198, 190, 218);
-    pub const MUTED: Rgb = (146, 136, 172);
+    pub const TEXT: Rgb = (244, 238, 255);
+    pub const LABEL: Rgb = (206, 196, 228);
+    pub const MUTED: Rgb = (170, 158, 196);
     /// The shadow under every text.
     pub const SHADOW: Rgb = (5, 3, 10);
 }

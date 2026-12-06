@@ -232,15 +232,18 @@ mod window {
     const fn rgb(r: u32, g: u32, b: u32) -> u32 {
         r | g << 8 | b << 16
     }
-    const BACK: u32 = rgb(13, 20, 15);
-    const TRACK: u32 = rgb(30, 42, 34);
-    const GREEN: u32 = rgb(84, 210, 58);
-    const GREEN_HOT: u32 = rgb(120, 232, 92);
-    const WHITE: u32 = rgb(240, 246, 241);
-    const SOFT: u32 = rgb(160, 182, 167);
-    const DIM: u32 = rgb(122, 142, 128);
-    const EDGE: u32 = rgb(70, 92, 76);
-    const INK: u32 = rgb(8, 22, 10);
+    // X2Win's colours, the launcher's (launcher/src/ui.rs): pink into orange on dark violet.
+    const BACK: u32 = rgb(18, 12, 32);
+    const TRACK: u32 = rgb(42, 30, 64);
+    const PINK: u32 = rgb(255, 46, 147);
+    const ORANGE: u32 = rgb(255, 140, 66);
+    const PINK_HOT: u32 = rgb(255, 92, 172);
+    const ORANGE_HOT: u32 = rgb(255, 170, 104);
+    const WHITE: u32 = rgb(244, 238, 255);
+    const SOFT: u32 = rgb(206, 196, 228);
+    const DIM: u32 = rgb(170, 158, 196);
+    const EDGE: u32 = rgb(60, 40, 90);
+    const INK: u32 = rgb(255, 255, 255);
 
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -281,6 +284,28 @@ mod window {
         }
     }
 
+    /// `r` filled with `from` running into `to` from left to right, in thin columns.
+    ///
+    /// # Safety
+    /// `dc` is a device context to draw into.
+    unsafe fn gradient(dc: HDC, r: &RECT, from: u32, to: u32) {
+        let width = r.right - r.left;
+        if width <= 0 {
+            return;
+        }
+        let mix = |a: u32, b: u32, shift: u32, t: i32| {
+            let (a, b) = ((a >> shift & 0xFF) as i32, (b >> shift & 0xFF) as i32);
+            ((a + (b - a) * t / 64) as u32) << shift
+        };
+        for i in 0..64 {
+            let (x0, x1) = (r.left + width * i / 64, r.left + width * (i + 1) / 64);
+            if x1 > x0 {
+                let colour = mix(from, to, 0, i) | mix(from, to, 8, i) | mix(from, to, 16, i);
+                unsafe { fill(dc, &RECT { left: x0, right: x1, ..*r }, colour) };
+            }
+        }
+    }
+
     /// # Safety
     /// `dc` is a device context to draw into.
     unsafe fn text(dc: HDC, what: &str, at: [i32; 4], size: i32, weight: i32, colour: u32, format: u32) {
@@ -305,8 +330,8 @@ mod window {
         let hover = HOVER.load(Ordering::Relaxed);
         unsafe {
             fill(dc, client, BACK);
-            // A green line along the top, the project's colour.
-            fill(dc, &RECT { left: 0, top: 0, right: client.right, bottom: scaled(3) }, GREEN);
+            // A line along the top in the project's colours.
+            gradient(dc, &RECT { left: 0, top: 0, right: client.right, bottom: scaled(3) }, PINK, ORANGE);
             SetBkMode(dc, 1);
             let right = SIZE.0 - MARGIN;
             text(dc, super::tr("preload.title"), [MARGIN, 20, right, 52], 24, 600, WHITE, DT_LEFT);
@@ -315,13 +340,17 @@ mod window {
             fill(dc, &bar, TRACK);
             if p.total > 0 {
                 let width = i64::from(bar.right - bar.left) * p.done.min(p.total) as i64 / p.total as i64;
-                fill(dc, &RECT { right: bar.left + width as i32, ..bar }, GREEN);
+                gradient(dc, &RECT { right: bar.left + width as i32, ..bar }, PINK, ORANGE);
             }
             text(dc, &count, [MARGIN, 114, right, 136], 15, 400, WHITE, DT_LEFT);
             text(dc, super::tr("preload.description"), [MARGIN, 150, right, 170], 13, 400, DIM, DT_LEFT);
             text(dc, super::tr("preload.play_now_description"), [MARGIN, 170, right, 190], 13, 400, DIM, DT_LEFT);
             let play = rect(PLAY);
-            fill(dc, &play, if hover == 1 { GREEN_HOT } else { GREEN });
+            if hover == 1 {
+                gradient(dc, &play, PINK_HOT, ORANGE_HOT);
+            } else {
+                gradient(dc, &play, PINK, ORANGE);
+            }
             text(dc, super::tr("preload.play_now"), PLAY, 15, 600, INK, DT_CENTER | DT_VCENTER);
             let quit = rect(QUIT);
             if hover == 2 {
@@ -426,7 +455,7 @@ mod window {
             AdjustWindowRect(&mut r, style, 0);
             let (w, h) = (r.right - r.left, r.bottom - r.top);
             let (x, y) = ((GetSystemMetrics(SM_CXSCREEN) - w) / 2, (GetSystemMetrics(SM_CYSCREEN) - h) / 2);
-            let title = wide("Darner");
+            let title = wide("X2Win (NVIDIA)");
             let hwnd = CreateWindowExW(
                 0,
                 class.as_ptr(),
