@@ -1197,6 +1197,52 @@ pub(crate) fn retire_resource(object: ID3D12Resource) {
         .push_back((started, Retired::Resource(object)));
 }
 
+/// A descriptor-release batch already owns these references. Publish them
+/// under one shard lock, retaining the most conservative sampled deadline.
+/// Off by default until measured (`DARNER_RETIRE_BATCH=1`, or diagnostic A/B).
+pub(crate) fn retire_resources(objects: Vec<ID3D12Resource>) {
+    if objects.len() < 2 || !crate::asked_for!("DARNER_RETIRE_BATCH") {
+        for object in objects { retire_resource(object); }
+        return;
+    }
+    let count = objects.len() as u64;
+    // STARTED + queued is sampled separately today and may go backwards as
+    // queued parts are joined. Never replace the batch with its last sample:
+    // that could release an earlier reference sooner than its sampled mark.
+    let started = retirement_batch_mark(objects.len(), || {
+        let queued = crate::queue::queued();
+        STARTED.load(Ordering::Acquire) + queued
+    });
+    if bury_lag() == 0 && started <= FINISHED.load(Ordering::Acquire) {
+        RETIREMENTS[0].fetch_add(count, Ordering::Relaxed);
+        drop(objects);
+        return;
+    }
+    RETIREMENTS[1].fetch_add(count, Ordering::Relaxed);
+    RETIRE_BATCHES[0].fetch_add(1, Ordering::Relaxed);
+    RETIRE_BATCHES[1].fetch_add(count, Ordering::Relaxed);
+    retired_shard().lock().unwrap_or_else(|e| e.into_inner())
+        .push_batch(started, objects.into_iter().map(Retired::Resource));
+}
+
+fn retirement_batch_mark(count: usize, mut mark: impl FnMut() -> u64) -> u64 {
+    (0..count).map(|_| mark()).max().unwrap_or(0)
+}
+
+static RETIRE_BATCHES: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
+fn retirement_batch_line(frames: f64) {
+    let batches = RETIRE_BATCHES[0].swap(0, Ordering::Relaxed);
+    let resources = RETIRE_BATCHES[1].swap(0, Ordering::Relaxed);
+    if batches != 0 {
+        tracing::info!(
+            "resource retirement batching per frame (DARNER_RETIRE_BATCH): {:.1} batches, {:.0} resources, {:.0} shard lock acquisitions avoided",
+            batches as f64 / frames, resources as f64 / frames,
+            resources.saturating_sub(batches) as f64 / frames
+        );
+    }
+}
+
 /// How many submissions later than it could (the last one that may use it
 /// has finished) an object let go is dropped, and a host list that has run
 /// is reset, about two frames: the device losses of the night of 2026-11-25
@@ -1260,6 +1306,10 @@ impl<T> RetirementQueue<T> {
             self.ordered = false;
         }
         self.entries.push_back(entry);
+    }
+
+    fn push_batch(&mut self, started: u64, objects: impl IntoIterator<Item = T>) {
+        for object in objects { self.push_back((started, object)); }
     }
 
     #[cfg(test)]
@@ -1414,7 +1464,7 @@ fn bury_shards(shards: &[Mutex<RetirementQueue<Retired>>], finished: u64) {
 
 #[cfg(test)]
 mod bury_tests {
-    use super::{RETIRED, Retired, RetirementBacklog, RetirementQueue, bury, bury_lag, bury_shards};
+    use super::{RETIRED, Retired, RetirementBacklog, RetirementQueue, bury, bury_lag, bury_shards, retirement_batch_mark};
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -1424,6 +1474,26 @@ mod bury_tests {
         fn drop(&mut self) {
             self.0.store(true, Ordering::Release);
         }
+    }
+
+    #[test]
+    fn a_retirement_batch_waits_for_the_largest_sample_even_when_marks_fall() {
+        let mut samples = [7, 12, 8].into_iter();
+        let mark = retirement_batch_mark(3, || samples.next().unwrap());
+        let dropped = Arc::new(AtomicBool::new(false));
+        let mut queue = RetirementQueue::new();
+        queue.push_batch(mark, (0..3).map(|_| Flag(dropped.clone())));
+        let mut ready = Vec::new();
+        queue.select_ready(8, &mut ready);
+        assert!(ready.is_empty());
+        assert_eq!(queue.len(), 3);
+        assert!(!dropped.load(Ordering::Acquire));
+        queue.select_ready(12, &mut ready);
+        assert_eq!(ready.len(), 3);
+        assert!(ready.iter().all(|(at, _)| *at == 12));
+        assert!(!dropped.load(Ordering::Acquire));
+        drop(ready);
+        assert!(dropped.load(Ordering::Acquire));
     }
 
     #[test]
@@ -19481,6 +19551,7 @@ impl Meter {
         crate::indirect::merge::line(frames);
         upq::line(frames);
         crate::shadow::exact_line(frames);
+        retirement_batch_line(frames);
         crate::shadow::class_line(frames);
         crate::descriptor::sync_line(frames);
         late_line(frames);
