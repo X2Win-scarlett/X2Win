@@ -1,0 +1,399 @@
+From b4ccefeed5a5bc2f291505a23b4da1d959991501 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 17:14:12 -0500
+Subject: [PATCH] X2Win look: our colours, name and icon on the menu, the game
+ window and the shader window
+
+The F1 menu and every box keep their layout and take X2Win's launcher palette
+(pink into orange on dark violet). The title's window and the shader
+preparation window are named "X2Win (NVIDIA)" and carry the program's icon;
+DARNER_ICON lets the build use X2Win's logo in place of darner.ico.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ apps/darner/build.rs                       |  9 +++-
+ apps/darner/src/preload_ui.rs              | 57 ++++++++++++++++------
+ crates/darner-gpu/src/host.rs              |  2 +-
+ crates/darner-gpu/src/host/font.rs         | 25 +++++-----
+ crates/darner-gpu/src/host/menu.rs         | 24 ++++-----
+ crates/darner-hle/src/modules/lifecycle.rs | 24 +++++++++
+ locales/en.json                            |  4 +-
+ locales/zh-CN.json                         |  2 +-
+ 8 files changed, 104 insertions(+), 43 deletions(-)
+
+diff --git a/apps/darner/build.rs b/apps/darner/build.rs
+index 5d3837da..7d88a108 100644
+--- a/apps/darner/build.rs
++++ b/apps/darner/build.rs
+@@ -17,7 +17,7 @@
+ //! there: loaded before `main`, it reads the 614 the static starts with, which
+ //! is the version the `D3D12` folder holds.
+ //!
+-//! The program's icon (`darner.ico` beside this file, when there is one) goes in as a compiled
++//! The program's icon (`darner.ico` beside this file, or the file `DARNER_ICON` names, when there is one) goes in as a compiled
+ //! resource file written here, so no resource compiler is needed. It is the icon of the file
+ //! in Explorer and on the taskbar; a launcher that starts darner.exe shows its own.
+ fn main() {
+@@ -42,7 +42,12 @@ fn main() {
+ /// RT_GROUP_ICON that lists them) and hands it to the linker.
+ fn icon() {
+     let dir = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");
+-    let file = std::path::Path::new(&dir).join("darner.ico");
++    // `DARNER_ICON`: another icon file in its place (X2Win's setup passes the one it makes from
++    // its own logo).
++    println!("cargo:rerun-if-env-changed=DARNER_ICON");
++    let file = std::env::var_os("DARNER_ICON")
++        .map(std::path::PathBuf::from)
++        .unwrap_or_else(|| std::path::Path::new(&dir).join("darner.ico"));
+     println!("cargo:rerun-if-changed={}", file.display());
+     let Ok(ico) = std::fs::read(&file) else { return };
+     let word = |at: usize| u16::from_le_bytes([ico[at], ico[at + 1]]) as usize;
+diff --git a/apps/darner/src/preload_ui.rs b/apps/darner/src/preload_ui.rs
+index 6d232ca8..271471be 100644
+--- a/apps/darner/src/preload_ui.rs
++++ b/apps/darner/src/preload_ui.rs
+@@ -232,15 +232,18 @@ mod window {
+     const fn rgb(r: u32, g: u32, b: u32) -> u32 {
+         r | g << 8 | b << 16
+     }
+-    const BACK: u32 = rgb(13, 20, 15);
+-    const TRACK: u32 = rgb(30, 42, 34);
+-    const GREEN: u32 = rgb(84, 210, 58);
+-    const GREEN_HOT: u32 = rgb(120, 232, 92);
+-    const WHITE: u32 = rgb(240, 246, 241);
+-    const SOFT: u32 = rgb(160, 182, 167);
+-    const DIM: u32 = rgb(122, 142, 128);
+-    const EDGE: u32 = rgb(70, 92, 76);
+-    const INK: u32 = rgb(8, 22, 10);
++    // X2Win's colours, the launcher's (launcher/src/ui.rs): pink into orange on dark violet.
++    const BACK: u32 = rgb(18, 12, 32);
++    const TRACK: u32 = rgb(42, 30, 64);
++    const PINK: u32 = rgb(255, 46, 147);
++    const ORANGE: u32 = rgb(255, 140, 66);
++    const PINK_HOT: u32 = rgb(255, 92, 172);
++    const ORANGE_HOT: u32 = rgb(255, 170, 104);
++    const WHITE: u32 = rgb(244, 238, 255);
++    const SOFT: u32 = rgb(206, 196, 228);
++    const DIM: u32 = rgb(170, 158, 196);
++    const EDGE: u32 = rgb(60, 40, 90);
++    const INK: u32 = rgb(255, 255, 255);
+ 
+     fn wide(text: &str) -> Vec<u16> {
+         text.encode_utf16().chain(std::iter::once(0)).collect()
+@@ -281,6 +284,28 @@ mod window {
+         }
+     }
+ 
++    /// `r` filled with `from` running into `to` from left to right, in thin columns.
++    ///
++    /// # Safety
++    /// `dc` is a device context to draw into.
++    unsafe fn gradient(dc: HDC, r: &RECT, from: u32, to: u32) {
++        let width = r.right - r.left;
++        if width <= 0 {
++            return;
++        }
++        let mix = |a: u32, b: u32, shift: u32, t: i32| {
++            let (a, b) = ((a >> shift & 0xFF) as i32, (b >> shift & 0xFF) as i32);
++            ((a + (b - a) * t / 64) as u32) << shift
++        };
++        for i in 0..64 {
++            let (x0, x1) = (r.left + width * i / 64, r.left + width * (i + 1) / 64);
++            if x1 > x0 {
++                let colour = mix(from, to, 0, i) | mix(from, to, 8, i) | mix(from, to, 16, i);
++                unsafe { fill(dc, &RECT { left: x0, right: x1, ..*r }, colour) };
++            }
++        }
++    }
++
+     /// # Safety
+     /// `dc` is a device context to draw into.
+     unsafe fn text(dc: HDC, what: &str, at: [i32; 4], size: i32, weight: i32, colour: u32, format: u32) {
+@@ -305,8 +330,8 @@ mod window {
+         let hover = HOVER.load(Ordering::Relaxed);
+         unsafe {
+             fill(dc, client, BACK);
+-            // A green line along the top, the project's colour.
+-            fill(dc, &RECT { left: 0, top: 0, right: client.right, bottom: scaled(3) }, GREEN);
++            // A line along the top in the project's colours.
++            gradient(dc, &RECT { left: 0, top: 0, right: client.right, bottom: scaled(3) }, PINK, ORANGE);
+             SetBkMode(dc, 1);
+             let right = SIZE.0 - MARGIN;
+             text(dc, super::tr("preload.title"), [MARGIN, 20, right, 52], 24, 600, WHITE, DT_LEFT);
+@@ -315,13 +340,17 @@ mod window {
+             fill(dc, &bar, TRACK);
+             if p.total > 0 {
+                 let width = i64::from(bar.right - bar.left) * p.done.min(p.total) as i64 / p.total as i64;
+-                fill(dc, &RECT { right: bar.left + width as i32, ..bar }, GREEN);
++                gradient(dc, &RECT { right: bar.left + width as i32, ..bar }, PINK, ORANGE);
+             }
+             text(dc, &count, [MARGIN, 114, right, 136], 15, 400, WHITE, DT_LEFT);
+             text(dc, super::tr("preload.description"), [MARGIN, 150, right, 170], 13, 400, DIM, DT_LEFT);
+             text(dc, super::tr("preload.play_now_description"), [MARGIN, 170, right, 190], 13, 400, DIM, DT_LEFT);
+             let play = rect(PLAY);
+-            fill(dc, &play, if hover == 1 { GREEN_HOT } else { GREEN });
++            if hover == 1 {
++                gradient(dc, &play, PINK_HOT, ORANGE_HOT);
++            } else {
++                gradient(dc, &play, PINK, ORANGE);
++            }
+             text(dc, super::tr("preload.play_now"), PLAY, 15, 600, INK, DT_CENTER | DT_VCENTER);
+             let quit = rect(QUIT);
+             if hover == 2 {
+@@ -426,7 +455,7 @@ mod window {
+             AdjustWindowRect(&mut r, style, 0);
+             let (w, h) = (r.right - r.left, r.bottom - r.top);
+             let (x, y) = ((GetSystemMetrics(SM_CXSCREEN) - w) / 2, (GetSystemMetrics(SM_CYSCREEN) - h) / 2);
+-            let title = wide("Darner");
++            let title = wide("X2Win (NVIDIA)");
+             let hwnd = CreateWindowExW(
+                 0,
+                 class.as_ptr(),
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index d1e683ba..5424d344 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -22236,7 +22236,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
+         CreateWindowExW(
+             ex,
+             CLASS,
+-            w!("Darner"),
++            w!("X2Win (NVIDIA)"),
+             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+             at,
+             at,
+diff --git a/crates/darner-gpu/src/host/font.rs b/crates/darner-gpu/src/host/font.rs
+index f064f62d..437630d6 100644
+--- a/crates/darner-gpu/src/host/font.rs
++++ b/crates/darner-gpu/src/host/font.rs
+@@ -22,24 +22,27 @@ pub(super) const UI: &str = "Bahnschrift";
+ /// The colours of every box.
+ pub(super) mod theme {
+     use super::Rgb;
++    // X2Win's colours, the launcher's (launcher/src/ui.rs), so this build's boxes look like it.
+     /// The box's background, its border, and the line between its parts.
+-    pub const BG: Rgb = (17, 13, 28);
+-    pub const BORDER: Rgb = (58, 43, 82);
+-    pub const DIVIDER: Rgb = (42, 32, 61);
++    pub const BG: Rgb = (18, 12, 32);
++    pub const BORDER: Rgb = (60, 40, 90);
++    pub const DIVIDER: Rgb = (42, 30, 64);
+     /// The bar behind the row picked, and behind a graph.
+-    pub const ROW_HI: Rgb = (35, 26, 56);
+-    pub const GRAPH_BG: Rgb = (24, 18, 40);
+-    /// The two accents: the bar on top runs from one to the other.
+-    pub const PINK: Rgb = (255, 79, 163);
+-    pub const CYAN: Rgb = (92, 235, 255);
++    pub const ROW_HI: Rgb = (48, 30, 78);
++    pub const GRAPH_BG: Rgb = (22, 15, 38);
++    /// The two accents: the bar on top runs from one to the other (X2Win's pink into orange).
++    pub const PINK: Rgb = (255, 46, 147);
++    pub const ORANGE: Rgb = (255, 140, 66);
++    /// A cool accent for notes and links.
++    pub const CYAN: Rgb = (56, 220, 255);
+     /// On and live; changed and notes; warnings.
+     pub const MINT: Rgb = (92, 255, 184);
+     pub const AMBER: Rgb = (255, 184, 92);
+     pub const CORAL: Rgb = (255, 110, 140);
+     /// Text, a label beside a value, and what matters less (hints, off, the link).
+-    pub const TEXT: Rgb = (232, 226, 244);
+-    pub const LABEL: Rgb = (198, 190, 218);
+-    pub const MUTED: Rgb = (146, 136, 172);
++    pub const TEXT: Rgb = (244, 238, 255);
++    pub const LABEL: Rgb = (206, 196, 228);
++    pub const MUTED: Rgb = (170, 158, 196);
+     /// The shadow under every text.
+     pub const SHADOW: Rgb = (5, 3, 10);
+ }
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index bec11b98..530cf62f 100644
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -2062,7 +2062,7 @@ fn render(view: &View, layout: &Layout) -> Option<Canvas> {
+ }
+ 
+ /// The box's picture, `view` drawn by `layout`, and where its parts are. Dark, with the
+-/// accents' gradient (pink running into cyan) along the top, on the tab and the button
++/// accents' gradient (pink running into orange) along the top, on the tab and the button
+ /// picked, on a switch that is on and behind the row picked.
+ fn render_hits(view: &View, layout: &Layout) -> Option<(Canvas, Hits)> {
+     let k = layout.k();
+@@ -2079,7 +2079,7 @@ fn render_hits(view: &View, layout: &Layout) -> Option<(Canvas, Hits)> {
+     c.clear(theme::BG);
+     c.shade((0.0, 0.0, p(w), p(h)), theme::BG, theme::ROW_HI, 1.0, 1.0);
+     c.stroke_border(border(layout.pct), layout.height, theme::BORDER);
+-    c.shade((0.0, 0.0, p(w), p(4.0)), theme::PINK, theme::CYAN, 1.0, 1.0);
++    c.shade((0.0, 0.0, p(w), p(4.0)), theme::PINK, theme::ORANGE, 1.0, 1.0);
+ 
+     // The title, and how the box closes.
+     c.text_mid(px(36.0), px(44.0), &nice(view.title), font(32.0, true), theme::TEXT, false);
+@@ -2105,7 +2105,7 @@ fn render_hits(view: &View, layout: &Layout) -> Option<(Canvas, Hits)> {
+             let tw = c.text_size(name, face).0;
+             let centre = px((x0 + x1) / 2.0) - tw / 2;
+             if i == tab {
+-                c.round_rect((p(x0 + 2.0), p(tab_top), p(x1 - 2.0), p(tab_bottom)), p(7.0), theme::PINK, theme::CYAN, 1.0, None);
++                c.round_rect((p(x0 + 2.0), p(tab_top), p(x1 - 2.0), p(tab_bottom)), p(7.0), theme::PINK, theme::ORANGE, 1.0, None);
+                 if focused {
+                     c.round_rect((p(x0 - 1.0), p(tab_top - 3.0), p(x1 + 1.0), p(tab_bottom + 3.0)), p(9.0), theme::TEXT, theme::TEXT, 1.0, Some(p(2.0)));
+                 }
+@@ -2121,7 +2121,7 @@ fn render_hits(view: &View, layout: &Layout) -> Option<(Canvas, Hits)> {
+     } else {
+         c.text_mid(px(36.0), tab_mid, &sentence(&view.help.replace("  ", ". ")), font(15.0, false), theme::MUTED, false);
+     }
+-    c.shade((p(LIST_LEFT), p(124.0), p(w - LIST_LEFT), p(124.0) + hair), theme::PINK, theme::CYAN, 0.8, 0.8);
++    c.shade((p(LIST_LEFT), p(124.0), p(w - LIST_LEFT), p(124.0) + hair), theme::PINK, theme::ORANGE, 0.8, 0.8);
+ 
+     // The list.
+     let row_face = |picked: bool| font(19.0, picked);
+@@ -2147,7 +2147,7 @@ fn render_hits(view: &View, layout: &Layout) -> Option<(Canvas, Hits)> {
+         let mid = px(top + ROW_H / 2.0);
+         slot += 1;
+         if picked {
+-            c.shade((p(LIST_LEFT), p(top + 1.0), p(LIST_RIGHT), p(top + ROW_H - 1.0)), theme::PINK, theme::CYAN, 0.5, 0.06);
++            c.shade((p(LIST_LEFT), p(top + 1.0), p(LIST_RIGHT), p(top + ROW_H - 1.0)), theme::PINK, theme::ORANGE, 0.5, 0.06);
+             c.shade((p(LIST_LEFT), p(top + 1.0), p(LIST_LEFT + 4.0), p(top + ROW_H - 1.0)), theme::PINK, theme::PINK, 1.0, 1.0);
+         } else {
+             c.shade((p(LIST_LEFT), p(top + ROW_H) - hair, p(LIST_RIGHT), p(top + ROW_H)), theme::BORDER, theme::BORDER, 0.9, 0.9);
+@@ -2163,7 +2163,7 @@ fn render_hits(view: &View, layout: &Layout) -> Option<(Canvas, Hits)> {
+                 let (x0, x1) = (right - 48.0, right);
+                 let (t0, t1) = (top + ROW_H / 2.0 - 12.0, top + ROW_H / 2.0 + 12.0);
+                 if *on {
+-                    c.round_rect((p(x0), p(t0), p(x1), p(t1)), p(12.0), theme::PINK, theme::CYAN, 1.0, None);
++                    c.round_rect((p(x0), p(t0), p(x1), p(t1)), p(12.0), theme::PINK, theme::ORANGE, 1.0, None);
+                     c.round_rect((p(x1 - 21.0), p(t0 + 3.0), p(x1 - 3.0), p(t1 - 3.0)), p(9.0), theme::TEXT, theme::TEXT, 1.0, None);
+                 } else {
+                     c.round_rect((p(x0), p(t0), p(x1), p(t1)), p(12.0), theme::MUTED, theme::MUTED, 0.2, None);
+@@ -2218,7 +2218,7 @@ fn render_hits(view: &View, layout: &Layout) -> Option<(Canvas, Hits)> {
+         c.round_rect((p(LIST_RIGHT + 6.0), p(top), p(LIST_RIGHT + 9.0), p(top + height)), p(1.5), theme::BORDER, theme::BORDER, 1.0, None);
+         let part = height * ROWS as f32 / total as f32;
+         let at = top + height * first as f32 / total as f32;
+-        c.round_rect((p(LIST_RIGHT + 5.0), p(at), p(LIST_RIGHT + 10.0), p(at + part)), p(2.5), theme::PINK, theme::CYAN, 1.0, None);
++        c.round_rect((p(LIST_RIGHT + 5.0), p(at), p(LIST_RIGHT + 10.0), p(at + part)), p(2.5), theme::PINK, theme::ORANGE, 1.0, None);
+     }
+ 
+     // The actions, as buttons under the list (a second line if they do not fit in one).
+@@ -2234,7 +2234,7 @@ fn render_hits(view: &View, layout: &Layout) -> Option<(Canvas, Hits)> {
+         let (x0, x1, y0, y1) = (x, x + bw, y, y + BUTTON_H);
+         let mid = px(y + BUTTON_H / 2.0);
+         if view.picked == Some(i) {
+-            c.round_rect((p(x0), p(y0), p(x1), p(y1)), p(BUTTON_H / 2.0), theme::PINK, theme::CYAN, 1.0, None);
++            c.round_rect((p(x0), p(y0), p(x1), p(y1)), p(BUTTON_H / 2.0), theme::PINK, theme::ORANGE, 1.0, None);
+             c.text_mid(px(x0 + 16.0), mid, &shown, face, theme::BG, false);
+         } else {
+             c.round_rect((p(x0), p(y0), p(x1), p(y1)), p(BUTTON_H / 2.0), *colour, *colour, 0.9, Some(p(1.5)));
+@@ -2263,7 +2263,7 @@ fn render_hits(view: &View, layout: &Layout) -> Option<(Canvas, Hits)> {
+         top += lh;
+     }
+     top += px(8.0);
+-    c.shade((left as f32, top as f32, right as f32, top as f32 + hair), theme::PINK, theme::CYAN, 0.9, 0.9);
++    c.shade((left as f32, top as f32, right as f32, top as f32 + hair), theme::PINK, theme::ORANGE, 0.9, 0.9);
+     top += px(14.0);
+     let body = font(17.0, false);
+     let about = view.about.iter().filter(|l| !l.is_empty()).map(|l| menu_text(l)).collect::<Vec<_>>().join(" ");
+@@ -2318,7 +2318,7 @@ fn render_pill(text: &str, layout: &Layout) -> Option<(Canvas, (u32, u32))> {
+     c.fill_rect(0, 0, width, height, theme::BORDER);
+     let line = border(layout.pct);
+     c.fill_rect(line, line, width - line, height - line, theme::BG);
+-    c.top_gradient_bar(width, bar, theme::PINK, theme::CYAN);
++    c.top_gradient_bar(width, bar, theme::PINK, theme::ORANGE);
+     let text = c.fitted(text, face, (width - 2 * pad) as i32);
+     c.text(pad as i32, (bar + s(5, lp)) as i32, text, face, theme::CYAN, shadow(layout.pct));
+     Some((c, (width, height)))
+@@ -5897,7 +5897,7 @@ mod tests {
+     }
+ 
+     /// The row picked lies on the accents' gradient with a pink mark at its left; the others
+-    /// do not. The gradient runs along the top, pink to cyan.
++    /// do not. The gradient runs along the top, pink to orange (X2Win's).
+     #[test]
+     fn the_row_picked_has_a_bar_and_the_gradient_runs_along_the_top() {
+         let mut menu = blank_menu();
+@@ -5914,7 +5914,7 @@ mod tests {
+             let other = render(&menu.view(), &l).expect("a picture");
+             assert_ne!(other.pixel(r[0] + 1, mid), theme::PINK, "{pct}%");
+             assert_eq!(picked.pixel(0, 0), theme::PINK);
+-            assert_eq!(picked.pixel(l.width - 2, 1), theme::CYAN, "{pct}%");
++            assert_eq!(picked.pixel(l.width - 2, 1), theme::ORANGE, "{pct}%");
+             assert_eq!(picked.pixel(0, l.height - 1), theme::BORDER);
+             // The tab shown is drawn on the gradient too.
+             let page = hits.tabs.iter().find(|(t, _)| *t == 0).map(|(_, r)| *r).expect("the first tab");
+diff --git a/crates/darner-hle/src/modules/lifecycle.rs b/crates/darner-hle/src/modules/lifecycle.rs
+index b10276a4..0e29cae0 100644
+--- a/crates/darner-hle/src/modules/lifecycle.rs
++++ b/crates/darner-hle/src/modules/lifecycle.rs
+@@ -795,6 +795,29 @@ fn fit_client_area(hwnd: HWND, width: i32, height: i32, limit: Option<(i32, i32)
+ }
+ 
+ /// Puts our procedure in front of the title's.
++/// The name the title's window shows on its bar and on the taskbar (X2Win's, with the GPU
++/// family this build is for), and the program's own icon (the first in its resources: X2Win's
++/// logo where the build had one, `apps/darner/build.rs`).
++pub(crate) const WINDOW_NAME: &str = "X2Win (NVIDIA)";
++
++/// Puts [`WINDOW_NAME`] and the program's icon on the title's top-level window.
++///
++/// # Safety
++/// `hwnd` is a window this thread created.
++unsafe fn brand(hwnd: HWND) {
++    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
++    let name: Vec<u16> = WINDOW_NAME.encode_utf16().chain(Some(0)).collect();
++    // SAFETY: as the caller promises; the icon is the program's own resource, or none.
++    unsafe {
++        wm::SetWindowTextW(hwnd, name.as_ptr());
++        let icon = wm::LoadIconW(GetModuleHandleW(std::ptr::null()), std::ptr::without_provenance(1));
++        if !icon.is_null() {
++            wm::SendMessageW(hwnd, wm::WM_SETICON, wm::ICON_BIG as WPARAM, icon as LPARAM);
++            wm::SendMessageW(hwnd, wm::WM_SETICON, wm::ICON_SMALL as WPARAM, icon as LPARAM);
++        }
++    }
++}
++
+ fn hook(hwnd: HWND, orig_w: i32, orig_h: i32) {
+     if hwnd.is_null() {
+         return;
+@@ -805,6 +828,7 @@ fn hook(hwnd: HWND, orig_w: i32, orig_h: i32) {
+         let on_screen_top_level = wm::GetParent(hwnd).is_null() && !offscreen();
+         if on_screen_top_level {
+             fit_client_area(hwnd, orig_w, orig_h, window_limit());
++            brand(hwnd);
+         }
+         let title = wm::GetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC);
+         wm::SetPropW(hwnd, TITLE_PROC, title as *mut c_void);
+diff --git a/locales/en.json b/locales/en.json
+index 75524b44..21a867c4 100644
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -141,7 +141,7 @@
+     "launcher.preload.translate_shaders": "Translating the game's shaders",
+     "launcher.preload.under_minute": "less than a minute left",
+     "launcher.preload.window_failed": "No progress window ({0}); the preload's progress is below.",
+-    "launcher.preload.window_title": "Darner: preloading shaders",
++    "launcher.preload.window_title": "X2Win (NVIDIA): preparing shaders",
+     "launcher.sdk.ada_host_file_missing": "The optional Ada MFG host is missing {0} in {1}",
+     "launcher.sdk.d3d12_fetch_failed": "Microsoft's Direct3D 12 runtime did not arrive: every shader would be refused. `{0} get-d3d12` tries again.",
+     "launcher.sdk.fsr3_fetch": "85 MB, once, with the FSR 4 upscaler). Frame generation needs them only on cards without DLSS frame generation, or with FSR 3 chosen in F1.",
+@@ -628,7 +628,7 @@
+     "menu.tab.picture": "PICTURE",
+     "menu.tab.stats": "STATS",
+     "menu.tab.tools": "TOOLS",
+-    "menu.title": "DARNER SETTINGS",
++    "menu.title": "X2WIN SETTINGS (NVIDIA)",
+     "menu.value.auto": "AUTO",
+     "menu.value.hidden": "HIDDEN",
+     "menu.value.none": "NONE",
+diff --git a/locales/zh-CN.json b/locales/zh-CN.json
+index 56256a0b..cead3b43 100644
+--- a/locales/zh-CN.json
++++ b/locales/zh-CN.json
+@@ -625,7 +625,7 @@
+     "menu.tab.picture": "画面",
+     "menu.tab.stats": "统计",
+     "menu.tab.tools": "工具",
+-    "menu.title": "Darner 设置",
++    "menu.title": "X2Win 设置 (NVIDIA)",
+     "menu.value.auto": "自动",
+     "menu.value.hidden": "隐藏",
+     "menu.value.none": "无",
+-- 
+2.55.0.windows.5
+
