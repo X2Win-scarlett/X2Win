@@ -1,0 +1,66 @@
+From 7559222353958a5a95fe6a1f54513f83df68707d Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 08:35:43 -0500
+Subject: [PATCH] Allow protected range-lock comparisons in diagnostic A/B runs
+
+Writers retain both lock kinds across phase changes. Verify existing readers stay protected in both transition directions; normal launches retain their cached setting.
+---
+ crates/darner-gpu/src/watch.rs | 38 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+diff --git a/crates/darner-gpu/src/watch.rs b/crates/darner-gpu/src/watch.rs
+index 7680d936..97f40751 100644
+--- a/crates/darner-gpu/src/watch.rs
++++ b/crates/darner-gpu/src/watch.rs
+@@ -5525,6 +5525,12 @@ static RANGES: rangelock::RangeLock = rangelock::RangeLock::new();
+ /// `DARNER_RANGE_LOCK=1`: reads of title memory in place hold only their
+ /// range ([`RANGES`]); off by default, every read holds [`MAPPING`].
+ pub(crate) fn range_lock() -> bool {
++    // Writers always hold both lock kinds (see RANGES). Readers already
++    // in flight therefore stay protected when a diagnostic phase changes.
++    #[cfg(all(windows, any(feature = "diagnostics", feature = "ab")))]
++    if let Some(on) = crate::switched("DARNER_RANGE_LOCK") {
++        return on;
++    }
+     use std::sync::atomic::Ordering::Relaxed;
+     // 0 not asked yet, 1 off, 2 on.
+     match RANGE_LOCK.load(Relaxed) {
+@@ -6560,6 +6566,38 @@ mod tests {
+     };
+     const MEM_WRITE_WATCH: u32 = 0x20_0000;
+ 
++    #[test]
++    fn readers_keep_their_protection_across_a_range_lock_mode_change() {
++        use std::sync::mpsc::{channel, RecvTimeoutError};
++        use std::time::Duration;
++        let _serial = one_view_test();
++        struct Restore(bool);
++        impl Drop for Restore {
++            fn drop(&mut self) { set_range_lock(self.0); }
++        }
++        let _restore = Restore(range_lock());
++        // These are lock coordinates only; no memory is read or remapped.
++        const AT: usize = 0x7f00_0000_0000;
++        for was in [false, true] {
++            set_range_lock(was);
++            let reading = title_memory_reading_of(AT, 4096);
++            set_range_lock(!was);
++            let (started, beginning) = channel();
++            let (done, arrived) = channel();
++            let writer = std::thread::spawn(move || {
++                started.send(()).unwrap();
++                let _changing = title_memory_remapping_of(&[(AT, 4096)]);
++                done.send(()).unwrap();
++            });
++            beginning.recv_timeout(Duration::from_secs(2)).unwrap();
++            let before_drop = arrived.recv_timeout(Duration::from_millis(30));
++            drop(reading);
++            assert!(matches!(before_drop, Err(RecvTimeoutError::Timeout)), "an old-mode reader was overtaken");
++            arrived.recv_timeout(Duration::from_secs(2)).unwrap();
++            writer.join().unwrap();
++        }
++    }
++
+     #[test]
+     fn ranges_asked_ahead_join_within_the_gap_alone() {
+         // Pieces 1 MiB apart: one asking at a gap of 8 MiB, two at 512 KiB (the first lies alone).

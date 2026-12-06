@@ -1,13 +1,13 @@
 # Reproducible Darner source fixes
 
 Setup fetches exact base `f3840d73d3504c30218debfbc8795b9225447317` from
-the maintained Darner source or its mirror, then applies these twenty-seven mail
-patches **only in a fresh staging checkout**. The `.txt` extension follows
+the maintained Darner source or its mirror, then applies the mail patches in
+`manifest.json` **only in a fresh staging checkout**. The `.txt` extension follows
 this repository's text-only asset policy. Original commit IDs, authors and
 upstream cherry-pick references remain in the patches.
 
 `manifest.json` pins each file's SHA-256 and the resulting Git source tree
-`b11c52ba2636efd23e9bd1535981ad380ddd647a`. A different source base, edited
+`1243e683235c62a8cf164048817670b2f1e089d6`. A different source base, edited
 checkout, corrupt patch or mismatching result fails verification. The staged
 engine is published to `engines/darner` only after this check. Existing user
 engine installations are kept intact.
@@ -27,7 +27,7 @@ and exclusion of checkpoint-only or failed trials from performance scoring.
 Experimental streaming switches remain off by default; the recipe does not
 import delayed unmapping. Queued diagnostic capture also retains its readback
 copy and reports submission versus image-save timings; that experimental
-option remains off by default. The source recipe is recorded at `17d5e0a4`;
+option remains off by default. The source recipe is recorded at `75592223`;
 it is not a promise of a completed, stutter-free gameplay test.
 
 Build/test outputs, game saves, captures, caches and executables are excluded.
@@ -38,3 +38,8 @@ is included but disabled by default. Its production module passed an isolated
 Windows page-commit/fault test, including untouched neighbours; gameplay
 performance and visual correctness remain unverified. Upstream provenance:
 `290430956a781a8521340d33f11494aa0a172151`.
+
+Diagnostic A/B runs may compare `DARNER_RANGE_LOCK` within one running
+scene. Both lock kinds remain held by writers; a transition test, six range-lock
+tests and the A/B phase test passed. This does not enable range locking in
+normal launches or establish an FPS improvement.
