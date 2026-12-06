@@ -20259,7 +20259,9 @@ impl Host {
             // read back at once (a saved or listed frame): then a list of
             // its own, one whose last flight has finished or a new one.
             #[cfg(feature = "diagnostics")]
-            let read_now = (crate::capture::wanted(frame) && !crate::capture::ahead()) || crate::capture::listed(frame);
+            let capture_wanted = crate::capture::wanted(frame);
+            #[cfg(feature = "diagnostics")]
+            let read_now = (capture_wanted && !crate::capture::ahead()) || crate::capture::listed(frame);
             #[cfg(not(feature = "diagnostics"))]
             let read_now = false;
             #[cfg(test)]
@@ -20402,10 +20404,12 @@ impl Host {
                 crate::barstat::rb(list, &pre);
                 { let _m = crate::marks::copy(list, "ours: present placed"); list.CopyResource(&back, texture); }
             }
-            // (`read_now`: asked once per frame; a `now` file landing between two asks
-            // must not send a read-back of a list that was sent ahead.)
+            // Keep the capture decision separate from the wait decision.
+            // With CAPTURE_AHEAD the copy is still recorded; only waiting
+            // and saving move to the saver thread. Ask once per frame: a
+            // `now` file arriving between two asks must not change this list.
             #[cfg(feature = "diagnostics")]
-            let capture = read_now
+            let capture = capture_wanted
                 .then(|| {
                     if composed {
                         crate::barstat::rb(list, &[transition(
@@ -20516,6 +20520,8 @@ impl Host {
                 video,
             );
             copy.close();
+            #[cfg(feature = "diagnostics")]
+            let capture_submit_started = capture.as_ref().map(|_| std::time::Instant::now());
             let flown = match slot {
                 Some(i) => {
                     let flown = self.execute_own(copy);
@@ -20527,6 +20533,11 @@ impl Host {
                     0
                 }
             };
+            #[cfg(feature = "diagnostics")]
+            if let Some(started) = capture_submit_started {
+                tracing::info!(frame, queued = slot.is_some(), execute_ms = started.elapsed().as_secs_f64() * 1000.0,
+                    "capture submission");
+            }
             if sampled_copied {
                 crate::sampled::sent(flown, frame);
             }

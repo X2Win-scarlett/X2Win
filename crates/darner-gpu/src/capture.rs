@@ -379,6 +379,7 @@ pub(crate) fn save_read_back(
     buffer: &ID3D12Resource,
     footprint: &D3D12_PLACED_SUBRESOURCE_FOOTPRINT,
 ) {
+    let began = Instant::now();
     let f = footprint.Footprint;
     let bgra = match f.Format {
         DXGI_FORMAT_R8G8B8A8_UNORM | DXGI_FORMAT_R8G8B8A8_UNORM_SRGB => false,
@@ -400,6 +401,7 @@ pub(crate) fn save_read_back(
         save(frame, f.Width, f.Height, f.RowPitch as usize, bgra, rows);
         buffer.Unmap(0, None);
     }
+    tracing::info!(frame, save_ms = began.elapsed().as_secs_f64() * 1000.0, "capture mapping and PNG save");
 }
 
 /// Saved frames go ahead with their present (`DARNER_CAPTURE_AHEAD=1`, off
