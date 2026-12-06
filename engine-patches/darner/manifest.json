@@ -1,7 +1,7 @@
 {
   "base_commit": "f3840d73d3504c30218debfbc8795b9225447317",
-  "result_tree": "ec032a862ca28221764b7505cfb4cddda494b660",
-  "source_commit": "5890df5666b48805fc82964524f37be50afc4ed1",
+  "result_tree": "476bec67d7b0af6d5c4933d4a78ef7ad31ee80d6",
+  "source_commit": "747913da09d1e16760d3e8f0fb2b079e45596f99",
   "patches": [
     {
       "file": "0001-Mouse-and-keyboard-driving-keys-from-bindings-driving..txt",
@@ -98,6 +98,10 @@
     {
       "file": "0024-Exclude-interrupted-control-trials-from-gameplay-perfo.txt",
       "sha256": "06ad7fe9720a7f452e2a5d32e4e85fd3ec0e4e175529595bd4d537d323ebd8fb"
+    },
+    {
+      "file": "0025-Keep-queued-diagnostic-captures-when-immediate-readbac.txt",
+      "sha256": "fa2ff0fcfd40cc146c93758195346430796d5e2861e31a88fe152ffae4049724"
     }
   ]
 }
