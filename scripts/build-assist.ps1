@@ -55,6 +55,11 @@ if (-not (Test-Path -LiteralPath $bridge)) {
     if ($LASTEXITCODE -ne 0) { throw 'Could not check out the reviewed source.' }
 }
 if ((git -C $bridge rev-parse HEAD) -ne $commit) { throw 'Unexpected compatibility source version.' }
+# Start every build from the reviewed commit, so an earlier run's edits never carry over.
+git -C $bridge -c core.autocrlf=false checkout --quiet --force $commit -- .
+if ($LASTEXITCODE -ne 0) { throw 'Could not reset the compatibility source.' }
+git -C $bridge clean -fdq
+if ($LASTEXITCODE -ne 0) { throw 'Could not clean the compatibility source.' }
 $core = [IO.File]::ReadAllText((Join-Path $Source 'src\core.cpp'))
 $old = 'if (_wcsnicmp(name, L"victory-image-", 14) != 0) continue;'
 $new = 'if (_wcsnicmp(name, L"victory-image-", 14) != 0 && _wcsnicmp(name, L"darner-image-", 13) != 0) continue;'
@@ -74,6 +79,19 @@ $cmake = [IO.File]::ReadAllText((Join-Path $Source 'CMakeLists.txt'))
 if (-not $cmake.Contains('GIT_TAG v1.3.3')) { throw 'Dependency changed; review needed.' }
 $cmake = $cmake.Replace('GIT_TAG v1.3.3', 'GIT_TAG 9fbd087432700d73fc571118d6a9697a36443d88')
 [IO.File]::WriteAllText((Join-Path $bridge 'CMakeLists.txt'), $cmake)
+# Find the game's TLS slot from the running image instead of assuming VIctory's slot 16 (Darner gets
+# another slot and zeroes _tls_index; see mod-patches/vicehook-runtime-tls.txt).
+$patchInfo = Get-Content -LiteralPath (Join-Path $root 'mod-patches\vicehook-runtime-tls.json') -Raw | ConvertFrom-Json
+if ($patchInfo.reviewed_source_commit -ne $commit) { throw 'TLS patch was reviewed against another ViceHook commit.' }
+$patchText = [IO.File]::ReadAllText((Join-Path $root 'mod-patches\vicehook-runtime-tls.txt')).Replace("`r`n", "`n")
+$patchBytes = (New-Object Text.UTF8Encoding $false).GetBytes($patchText)
+$sha = [Security.Cryptography.SHA256]::Create()
+try { $patchHash = -join ($sha.ComputeHash($patchBytes) | ForEach-Object { $_.ToString('x2') }) } finally { $sha.Dispose() }
+if ($patchHash -ne $patchInfo.patch_sha256) { throw 'TLS patch does not match its reviewed checksum.' }
+$patchFile = Join-Path $Work 'vicehook-runtime-tls.patch'
+[IO.File]::WriteAllBytes($patchFile, $patchBytes)
+git -C $bridge -c core.autocrlf=false apply --whitespace=nowarn $patchFile
+if ($LASTEXITCODE -ne 0) { throw 'TLS patch does not apply; review needed.' }
 $build = Join-Path $Work ('vicehook-darner-build-' + $commit.Substring(0,8))
 cmake -S $bridge -B $build -G 'Visual Studio 17 2022' -A x64
 if ($LASTEXITCODE -ne 0) { throw 'Could not configure ViceHook (Visual Studio C++ build tools are needed).' }
@@ -123,6 +141,6 @@ foreach ($notice in @('LICENSE','NOTICE.md')) {
 }
 Copy-Item -LiteralPath (Join-Path $Source 'data\LICENSE-nativedb') -Destination (Join-Path $ModsDir 'ViceHook-LICENSE-nativedb') -Force
 Copy-Item -LiteralPath (Join-Path $build '_deps\minhook-src\LICENSE.txt') -Destination (Join-Path $ModsDir 'MinHook-LICENSE.txt') -Force
-[IO.File]::WriteAllText((Join-Path $ModsDir 'X2Win-compatibility.txt'), "ViceHook $commit; X2Win adds darner-image lookup and refuses unknown game builds. MinHook pinned to 9fbd087432700d73fc571118d6a9697a36443d88. Source and rebuild instructions: mods/x2win-assist/README.md in X2Win.")
+[IO.File]::WriteAllText((Join-Path $ModsDir 'X2Win-compatibility.txt'), "ViceHook $commit; X2Win adds darner-image lookup, finds the game's TLS slot at run time, and refuses unknown game builds. MinHook pinned to 9fbd087432700d73fc571118d6a9697a36443d88. Source and rebuild instructions: mods/x2win-assist/README.md in X2Win.")
 Write-Host "Installed optional story-mode mods in $ModsDir. F4 opens ViceMenu; F10 toggles experimental engine assistance."
 Write-Host 'Engine assistance starts OFF. Set X2WIN_AUTO_ENGINE=1 before launching to opt in; hotwire completion is not verified.'

@@ -1,0 +1,359 @@
+diff --git a/src/console.cpp b/src/console.cpp
+index 950ee7e..f00d752 100644
+--- a/src/console.cpp
++++ b/src/console.cpp
+@@ -15,6 +15,7 @@
+ #include <vector>
+ 
+ #include "core.h"
++#include "runtime_tls.h"
+ #include "../sdk/inc/nativecaller.h"
+ 
+ extern "C" IMAGE_DOS_HEADER __ImageBase;
+@@ -406,8 +407,9 @@ void unpin(const std::vector<std::string>& t) {
+ // The calling script program, as the task builder (0x192D3C0) finds it: [[gs:0x58][0] + 0x1478]->vtbl[4]().
+ uint64_t currentProgram() {
+     __try {
+-        // VIctory moves the game's TLS slots 16 entries up: its thunk for the game's gs:[0x58] adds 0x80.
+-        auto block = *reinterpret_cast<uint8_t**>(__readgsqword(0x58) + 0x80);
++        // Resolve the loader-assigned index instead of assuming slot 16.
++        auto block = runtimeGameTlsBlock(gameBase());
++        if (!block) return 0;
+         auto ctx = *reinterpret_cast<uint8_t**>(block + 0x1478);
+         if (!ctx) return 0;
+         auto fn = (*reinterpret_cast<uint64_t* (***)(void*)>(ctx))[4];
+diff --git a/src/runtime_tls.h b/src/runtime_tls.h
+new file mode 100644
+index 0000000..8e23163
+--- /dev/null
++++ b/src/runtime_tls.h
+@@ -0,0 +1,151 @@
++#pragma once
++#include <windows.h>
++#include <intrin.h>
++#include <cstdint>
++#include <cstring>
++#include <cwchar>
++
++// Which slot of the thread's TLS array holds the title's static TLS block.
++//
++// An exe gets slot 0, so the title reads its block as `mov r64, gs:[0x58]` then `[r64]`. A runtime that maps
++// the title as a DLL gets another slot from the Windows loader and rewrites each of those loads as
++// `call thunk; nop4`, the thunk adding the slot's offset (Darner: `mov r, gs:[0x58]; lea r, [r + slot*8];
++// ret`; VIctory adds 0x80). Darner then sets the image's _tls_index to 0, because the title's CRT adds it to
++// the array pointer it already got from a thunk. So the rewritten call sites are the reliable source, and
++// _tls_index is only a fallback for an image the OS loaded itself.
++
++// _tls_index as the image's TLS directory points to it.
++inline bool imageTlsIndex(const uint8_t* base, DWORD* index) {
++    if (!base || !index) return false;
++    __try {
++        auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
++        if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0 || dos->e_lfanew > 0x100000) return false;
++        auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
++        if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
++            nt->FileHeader.SizeOfOptionalHeader < sizeof(IMAGE_OPTIONAL_HEADER64) ||
++            nt->OptionalHeader.NumberOfRvaAndSizes <= IMAGE_DIRECTORY_ENTRY_TLS) return false;
++        const auto size = nt->OptionalHeader.SizeOfImage;
++        const auto dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS];
++        if (size < sizeof(IMAGE_TLS_DIRECTORY64) || !dir.VirtualAddress || dir.Size < sizeof(IMAGE_TLS_DIRECTORY64) ||
++            dir.VirtualAddress > size - sizeof(IMAGE_TLS_DIRECTORY64)) return false;
++        auto tls = reinterpret_cast<const IMAGE_TLS_DIRECTORY64*>(base + dir.VirtualAddress);
++        auto at = static_cast<uintptr_t>(tls->AddressOfIndex), begin = reinterpret_cast<uintptr_t>(base);
++        if (at < begin || at - begin > size - sizeof(DWORD)) return false;
++        *index = *reinterpret_cast<const DWORD*>(at);
++        return *index < 4096;
++    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
++}
++
++// Code we may read: committed, executable, not a guard page.
++inline bool tlsReadableCode(const void* p, size_t n) {
++    MEMORY_BASIC_INFORMATION mbi;
++    if (!VirtualQuery(p, &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)))
++        return false;
++    if (!(mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)))
++        return false;
++    auto end = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
++    return reinterpret_cast<uintptr_t>(p) + n <= end;
++}
++
++// The slot one thunk selects: `mov r, gs:[0x58]`, then `lea r, [r + disp8/32]` or `add r, imm8/32` on the
++// same register, then `ret`.
++inline bool tlsSlotFromThunk(const uint8_t* t, DWORD* index) {
++    __try {
++        if (t[0] != 0x65 || (t[1] & 0xFB) != 0x48 || t[2] != 0x8B || (t[3] & 0xC7) != 0x04 || t[4] != 0x25 ||
++            t[5] != 0x58 || t[6] || t[7] || t[8]) return false;
++        const uint8_t hi = (t[1] >> 2) & 1, lo = (t[3] >> 3) & 7;
++        if (!hi && lo == 4) return false;  // rsp
++        const uint8_t* p = t + 9;
++        bool wide;
++        if (p[0] == (0x48 | hi << 2 | hi) && p[1] == 0x8D && (p[2] & 0x3F) == (lo << 3 | lo) &&
++            (p[2] >> 6 == 1 || p[2] >> 6 == 2)) {
++            wide = p[2] >> 6 == 2;
++            p += 3;
++            if (lo == 4 && *p++ != 0x24) return false;
++        } else if (p[0] == (0x48 | hi) && (p[1] == 0x83 || p[1] == 0x81) && p[2] == (0xC0 | lo)) {
++            wide = p[1] == 0x81;
++            p += 3;
++        } else if (!hi && !lo && p[0] == 0x48 && p[1] == 0x05) {  // add rax, imm32
++            wide = true;
++            p += 2;
++        } else {
++            return false;
++        }
++        int64_t disp;
++        if (wide) {
++            int32_t d;
++            memcpy(&d, p, 4);
++            disp = d, p += 4;
++        } else {
++            disp = static_cast<int8_t>(*p++);
++        }
++        if (*p != 0xC3 || disp <= 0 || disp % 8 || disp / 8 >= 4096) return false;
++        *index = static_cast<DWORD>(disp / 8);
++        return true;
++    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
++}
++
++// The slot from the first rewritten load (`E8 rel32 0F 1F 40 00`) in the image's code whose target is a thunk.
++inline bool tlsSlotFromCallSites(const uint8_t* base, DWORD* index) {
++    if (!base || !index) return false;
++    __try {
++        auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
++        if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0 || dos->e_lfanew > 0x100000) return false;
++        auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
++        if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) return false;
++        const auto size = nt->OptionalHeader.SizeOfImage;
++        auto sec = IMAGE_FIRST_SECTION(nt);
++        for (WORD s = 0; s < nt->FileHeader.NumberOfSections && s < 96; s++) {
++            if (!(sec[s].Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
++            const DWORD rva = sec[s].VirtualAddress, len = sec[s].Misc.VirtualSize;
++            if (rva >= size || len > size - rva) continue;
++            const uint8_t* code = base + rva;
++            for (DWORD i = 0; i + 9 <= len; i++) {
++                if (code[i] != 0xE8 || code[i + 5] != 0x0F || code[i + 6] != 0x1F || code[i + 7] != 0x40 ||
++                    code[i + 8] != 0x00) continue;
++                int32_t rel;
++                memcpy(&rel, code + i + 1, 4);
++                const uint8_t* target = code + i + 5 + rel;
++                const bool inImage = target >= base && target + 32 <= base + size;
++                if (!inImage && !tlsReadableCode(target, 32)) continue;
++                if (tlsSlotFromThunk(target, index)) return true;
++            }
++        }
++    } __except (EXCEPTION_EXECUTE_HANDLER) {}
++    return false;
++}
++
++// VIctory names the title's mapping victory-image-<hash>.dll.
++inline bool tlsVictoryImage(const uint8_t* base) {
++    wchar_t path[MAX_PATH];
++    DWORD n = GetModuleFileNameW(reinterpret_cast<HMODULE>(const_cast<uint8_t*>(base)), path, MAX_PATH);
++    if (!n || n >= MAX_PATH) return false;
++    const wchar_t* name = wcsrchr(path, L'\\');
++    name = name ? name + 1 : path;
++    return _wcsnicmp(name, L"victory-image-", 14) == 0;
++}
++
++// The title's slot: a thunk the runtime wrote, else _tls_index, else VIctory's known slot 16.
++inline bool runtimeGameTlsIndex(const uint8_t* base, DWORD* index) {
++    if (!base || !index) return false;
++    if (tlsSlotFromCallSites(base, index)) return true;
++    if (!imageTlsIndex(base, index)) return false;
++    if (*index == 0 && tlsVictoryImage(base)) *index = 16;
++    return true;
++}
++
++// The title's TLS block for the calling thread. The slot is found once per image (the scan reads the code).
++inline uint8_t* runtimeGameTlsBlock(const uint8_t* base) {
++    static const uint8_t* volatile s_base = nullptr;
++    static volatile LONG s_index = -1;
++    if (base != s_base) {
++        DWORD index;
++        if (!runtimeGameTlsIndex(base, &index)) return nullptr;
++        s_index = static_cast<LONG>(index);
++        s_base = base;
++    }
++    __try {
++        auto slots = reinterpret_cast<uint8_t**>(__readgsqword(0x58));
++        return slots ? slots[s_index] : nullptr;
++    } __except (EXCEPTION_EXECUTE_HANDLER) { return nullptr; }
++}
+diff --git a/src/spawn.cpp b/src/spawn.cpp
+index 5176cb2..2917bcb 100644
+--- a/src/spawn.cpp
++++ b/src/spawn.cpp
+@@ -9,6 +9,7 @@
+ #include <cstring>
+ 
+ #include "core.h"
++#include "runtime_tls.h"
+ #include "../sdk/inc/main.h"
+ 
+ namespace {
+@@ -42,9 +43,8 @@ bool rd(uint64_t p, void* out, size_t n) {
+     }
+ }
+ 
+-// The game's TLS block for this thread. VIctory moves the game's TLS slots 16 entries up: its thunk for the
+-// game's gs:[0x58] adds 0x80.
+-uint8_t* gameBlock() { return *reinterpret_cast<uint8_t**>(__readgsqword(0x58) + 0x80); }
++// Resolve the loader-assigned TLS index from the running image.
++uint8_t* gameBlock() { return runtimeGameTlsBlock(gameBase()); }
+ 
+ // The calling script program, as the task builder (0x192D3C0) finds it: [block + 0x1478]->vtbl[4]().
+ uint64_t currentProgram() {
+diff --git a/tests/selftest.cpp b/tests/selftest.cpp
+index b95754d..db5f18f 100644
+--- a/tests/selftest.cpp
++++ b/tests/selftest.cpp
+@@ -3,6 +3,8 @@
+ //   selftest.exe <path>\game_scarlett_master.exe   also the native scan against a game dump (maps
+ //                                                  the exe as an image, binds natives by id as in game)
+ #include "../src/core.cpp"
++#include "../src/runtime_tls.h"
++__declspec(thread) static int tlsSentinel = 17;
+ 
+ namespace {
+ 
+@@ -19,6 +21,132 @@ uint64_t f32(float f) {
+     return b;
+ }
+ 
++// Darner's thunk for `reg`, as darner-loader's tls.rs writes it: mov r, gs:[0x58]; lea r, [r + slot*8]; ret.
++std::vector<uint8_t> darnerThunk(uint8_t reg, uint32_t slot) {
++    const uint8_t r = reg >> 3, low = reg & 7;
++    std::vector<uint8_t> code = {0x65, uint8_t(0x48 | r << 2), 0x8B, uint8_t(low << 3 | 4), 0x25, 0x58, 0, 0, 0,
++                                 uint8_t(0x48 | r << 2 | r), 0x8D, uint8_t(0x80 | low << 3 | low)};
++    if (low == 4) code.push_back(0x24);
++    const uint32_t disp = slot * 8;
++    for (int i = 0; i < 4; i++) code.push_back(uint8_t(disp >> (8 * i)));
++    code.push_back(0xC3);
++    return code;
++}
++
++// A title image of two pages (one code section at 0x1000) whose _tls_index Darner has set to 0, then two
++// more pages: an executable one outside the image for thunks, and an inaccessible one.
++struct ThunkImage {
++    uint8_t* mem;
++    ThunkImage() {
++        mem = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x4000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
++        auto dos = reinterpret_cast<IMAGE_DOS_HEADER*>(mem);
++        dos->e_magic = IMAGE_DOS_SIGNATURE; dos->e_lfanew = 0x80;
++        auto nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(mem + 0x80);
++        nt->Signature = IMAGE_NT_SIGNATURE; nt->FileHeader.SizeOfOptionalHeader = sizeof(IMAGE_OPTIONAL_HEADER64);
++        nt->FileHeader.NumberOfSections = 1;
++        nt->OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC; nt->OptionalHeader.SizeOfImage = 0x2000;
++        nt->OptionalHeader.NumberOfRvaAndSizes = IMAGE_NUMBEROF_DIRECTORY_ENTRIES;
++        auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS];
++        dir.VirtualAddress = 0x300; dir.Size = sizeof(IMAGE_TLS_DIRECTORY64);
++        reinterpret_cast<IMAGE_TLS_DIRECTORY64*>(mem + 0x300)->AddressOfIndex = reinterpret_cast<ULONGLONG>(mem + 0x500);
++        auto sec = IMAGE_FIRST_SECTION(nt);
++        memcpy(sec->Name, ".text", 6);
++        sec->VirtualAddress = 0x1000; sec->Misc.VirtualSize = 0x100;
++        sec->Characteristics = IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_CNT_CODE;
++        memset(mem + 0x1000, 0xCC, 0x1000);
++        DWORD old;
++        VirtualProtect(mem + 0x3000, 0x1000, PAGE_NOACCESS, &old);
++    }
++    ~ThunkImage() { VirtualFree(mem, 0, MEM_RELEASE); }
++    // A rewritten load at code offset `at` (`call target; nop4`).
++    void call(uint32_t at, const uint8_t* target) {
++        uint8_t* site = mem + 0x1000 + at;
++        int32_t rel = int32_t(target - (site + 5));
++        site[0] = 0xE8; memcpy(site + 1, &rel, 4);
++        const uint8_t nop4[] = {0x0F, 0x1F, 0x40, 0x00};
++        memcpy(site + 5, nop4, 4);
++    }
++    void put(uint8_t* at, const std::vector<uint8_t>& code) { memcpy(at, code.data(), code.size()); }
++    DWORD& tlsIndex() { return *reinterpret_cast<DWORD*>(mem + 0x500); }
++};
++
++void thunkSlotTests() {
++    DWORD index = 99;
++    {
++        ThunkImage img;
++        img.put(img.mem + 0x2000, darnerThunk(0, 35));
++        img.call(0x10, img.mem + 0x2000);
++        expect(runtimeGameTlsIndex(img.mem, &index) && index == 35, "Darner thunk outside the image gives slot 35 though _tls_index is 0");
++        img.tlsIndex() = 3;
++        expect(runtimeGameTlsIndex(img.mem, &index) && index == 35, "the thunk wins over _tls_index");
++    }
++    {
++        ThunkImage img;
++        img.put(img.mem + 0x2000, darnerThunk(12, 7));
++        img.call(0x20, img.mem + 0x2000);
++        expect(runtimeGameTlsIndex(img.mem, &index) && index == 7, "Darner r12 thunk (SIB form) gives slot 7");
++    }
++    {
++        ThunkImage img;
++        img.put(img.mem + 0x1800, darnerThunk(13, 2));
++        img.call(0x30, img.mem + 0x1800);
++        expect(runtimeGameTlsIndex(img.mem, &index) && index == 2, "Darner r13 thunk inside the image gives slot 2");
++    }
++    {
++        ThunkImage img;
++        img.call(0x08, img.mem + 0x3000);  // unreadable target: skipped, no fault
++        img.put(img.mem + 0x2000, {0x65, 0x48, 0x8B, 0x0C, 0x25, 0x58, 0, 0, 0, 0x48, 0x81, 0xC1, 0x80, 0, 0, 0, 0xC3});
++        img.call(0x40, img.mem + 0x2000);
++        expect(runtimeGameTlsIndex(img.mem, &index) && index == 16, "add rcx, 0x80 thunk gives slot 16 after an unreadable call");
++    }
++    {
++        ThunkImage img;
++        img.put(img.mem + 0x2000, {0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0, 0, 0, 0x48, 0x05, 0x80, 0, 0, 0, 0xC3});
++        img.call(0x40, img.mem + 0x2000);
++        expect(runtimeGameTlsIndex(img.mem, &index) && index == 16, "add rax, 0x80 thunk gives slot 16");
++    }
++    {
++        ThunkImage img;
++        auto broken = darnerThunk(0, 35);
++        broken.back() = 0x90;  // no ret
++        img.put(img.mem + 0x2000, broken);
++        img.call(0x10, img.mem + 0x2000);
++        img.tlsIndex() = 4;
++        expect(runtimeGameTlsIndex(img.mem, &index) && index == 4, "a call into something else falls back to _tls_index");
++        img.tlsIndex() = 0;
++        expect(runtimeGameTlsIndex(img.mem, &index) && index == 0, "no thunk and _tls_index 0 gives slot 0 (an exe)");
++    }
++}
++
++void tlsIndexTests() {
++    std::vector<uint8_t> image(4096);
++    auto dos = reinterpret_cast<IMAGE_DOS_HEADER*>(image.data());
++    dos->e_magic = IMAGE_DOS_SIGNATURE; dos->e_lfanew = 0x80;
++    auto nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(image.data() + 0x80);
++    nt->Signature = IMAGE_NT_SIGNATURE; nt->FileHeader.SizeOfOptionalHeader = sizeof(IMAGE_OPTIONAL_HEADER64);
++    nt->OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC; nt->OptionalHeader.SizeOfImage = 4096;
++    nt->OptionalHeader.NumberOfRvaAndSizes = IMAGE_NUMBEROF_DIRECTORY_ENTRIES;
++    auto& dir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS];
++    dir.VirtualAddress = 0x300; dir.Size = sizeof(IMAGE_TLS_DIRECTORY64);
++    auto tls = reinterpret_cast<IMAGE_TLS_DIRECTORY64*>(image.data() + 0x300);
++    tls->AddressOfIndex = reinterpret_cast<ULONGLONG>(image.data() + 0x500);
++    auto slot = reinterpret_cast<DWORD*>(image.data() + 0x500);
++    DWORD index = 0;
++    *slot = 35; expect(runtimeGameTlsIndex(image.data(), &index) && index == 35, "TLS index 35 follows image metadata");
++    *slot = 16; expect(runtimeGameTlsIndex(image.data(), &index) && index == 16, "TLS index 16 remains supported");
++    tls->AddressOfIndex = 1; expect(!runtimeGameTlsIndex(image.data(), &index), "invalid TLS index pointer is refused");
++    dir.VirtualAddress = 4090; expect(!runtimeGameTlsIndex(image.data(), &index), "out-of-image TLS directory is refused");
++    expect(!runtimeGameTlsIndex(nullptr, &index), "missing TLS image is refused");
++    auto own = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
++    auto block = runtimeGameTlsBlock(own);
++    auto ownNt = reinterpret_cast<IMAGE_NT_HEADERS64*>(own + reinterpret_cast<IMAGE_DOS_HEADER*>(own)->e_lfanew);
++    auto ownTls = reinterpret_cast<IMAGE_TLS_DIRECTORY64*>(own + ownNt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS].VirtualAddress);
++    auto from = reinterpret_cast<uintptr_t>(block), address = reinterpret_cast<uintptr_t>(&tlsSentinel);
++    auto length = ownTls->EndAddressOfRawData - ownTls->StartAddressOfRawData + ownTls->SizeOfZeroFill;
++    expect(block && address >= from && address - from < length && tlsSentinel == 17, "real thread TLS block contains its sentinel");
++    thunkSlotTests();
++}
++
+ void parserTests() {
+     indexTable();
+     auto look = [](const std::string& w, char t, uint64_t out[2]) {
+@@ -116,6 +244,7 @@ void tracerTests() {
+ }  // namespace
+ 
+ int wmain(int argc, wchar_t** argv) {
++    tlsIndexTests();
+     parserTests();
+     tracerTests();
+     if (argc >= 2) {

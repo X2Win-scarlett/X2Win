@@ -1,0 +1,16 @@
+{
+  "reviewed_source_commit": "1328ab43e09f8193a941a4909dd22ff9f5b419ee",
+  "scope": "Runtime static TLS slot for the Darner-compatible ViceHook adapter: read it from the loader's rewritten gs:[0x58] thunks (Darner zeroes _tls_index), else _tls_index, else VIctory's slot 16",
+  "patch_sha256": "147928c8c68e4ca604948364377aa2caab11d65d2ccb3d7eeb7ca6899ef92c55",
+  "patch_sha256_note": "of the patch with LF line endings",
+  "normalized_result_sha256": {
+    "src/runtime_tls.h": "ef10f01411a5788f299ef83eb3e441880c3bd57abd7d1d971fa93fbf1405a85d",
+    "src/spawn.cpp": "f94ab727a0284938118a534e0aec463086b78936f8fbe694af93d13a064dd0e1",
+    "src/console.cpp": "2e50f23ddc5f955ac6efa3f790286b0a4524d2386f61e9a1c19914613b1d9586",
+    "tests/selftest.cpp": "f3c87179528e76f2aca453bd8a6706ea00033d6eecb44b4b4eb23945eda28454"
+  },
+  "offline_checks": "selftest: 48 checks pass, 14 of them TLS (thunk forms built byte for byte as darner-loader/src/tls.rs writes them); native scan against the 1.0.2.1 exe passes; reloadtest passes",
+  "live_spawn_verified": false,
+  "normal_profile_modified": false,
+  "contains_game_files": false
+}

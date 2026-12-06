@@ -6,6 +6,10 @@ Story mode, Xbox Series v1.0.2.1 only. No game content is included.
 The build recipe adds recognition of Darner's renamed `darner-image-*`
 modules, refuses unknown title timestamps before hooking, and pins MinHook
 to commit `9fbd087432700d73fc571118d6a9697a36443d88` (v1.3.3).
+It also applies `mod-patches/vicehook-runtime-tls.txt`: ViceHook finds the
+game's thread-local block from the slot the runtime actually uses (read from
+Darner's rewritten `gs:[0x58]` loads, since Darner sets `_tls_index` to 0),
+instead of VIctory's fixed slot 16. Checked offline only so far.
 These changes are generated in a separate build source tree; the original
 review checkout stays intact.
 
