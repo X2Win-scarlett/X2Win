@@ -1,0 +1,326 @@
+From f6e215e7cc47e4d29361ef7a24a7999964a26d01 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 15:13:30 -0500
+Subject: [PATCH 22/24] Distinguish strict RAM budgets from guarded
+ system-pressure diagnostics
+
+---
+ docs/fork-performance-review.md      | 18 +++++
+ scripts/bench-memory.ps1             | 98 ++++++++++++++++++++++++++++
+ scripts/bench.ps1                    | 56 +++++++++++++---
+ scripts/tests/bench-memory.Tests.ps1 | 51 +++++++++++++++
+ 4 files changed, 214 insertions(+), 9 deletions(-)
+ create mode 100644 scripts/bench-memory.ps1
+ create mode 100644 scripts/tests/bench-memory.Tests.ps1
+
+diff --git a/docs/fork-performance-review.md b/docs/fork-performance-review.md
+index 9318297d..3043cfc1 100644
+--- a/docs/fork-performance-review.md
++++ b/docs/fork-performance-review.md
+@@ -223,3 +223,21 @@ switches disabled. With native views (`DARNER_SOFT_VIEWS=0`) and both switches
+ enabled, all 49 checks passed and the benchmark remained ignored. This is
+ mapping evidence only, not an in-game hitch or FPS result. Commands used the
+ locked `fast` profile with diagnostics and one test thread.
++
++The next guarded startup used both batching switches and stopped at the
++selected 2.5 GB RAM budget before verified gameplay. Passive Windows samples
++reached 2,343 MiB available RAM and 17,766 MiB available commit, with no sample
++signalling `LowMemoryResourceNotification`. No game crash or FPS improvement
++was established. These observations show that the chosen benchmark budget
++ended this run; they do not prove that paging is harmless or that the game's
++freezes are fixed.
++
++For checkpoint diagnostics the harness now offers explicit
++`-MemoryGuard system`: a Windows low-memory warning, less than 1 GB available
++RAM, less than 4 GB available commit, less than 4 GB free on a required write
++drive, or unavailable readings all stop the owned run. Strict mode remains
++the default and retains `-MinFreeRamGB`. The selected mode and reserve appear
++in the report; `safety.csv` records the pressure readings. Neither mode changes
++frame-time scoring or the requirement for inspected player-control evidence.
++The native query is documented by
++[Microsoft](https://learn.microsoft.com/en-us/windows/win32/api/memoryapi/nf-memoryapi-querymemoryresourcenotification).
+diff --git a/scripts/bench-memory.ps1 b/scripts/bench-memory.ps1
+new file mode 100644
+index 00000000..702e96ac
+--- /dev/null
++++ b/scripts/bench-memory.ps1
+@@ -0,0 +1,98 @@
++# Resource guards for owned benchmark runs. Strict mode retains the caller's
++# RAM floor. System mode is opt-in: Windows' low-memory signal plus fixed
++# reserves, rather than silently treating a budget cutoff as a game crash.
++function Get-BenchMemoryStop {
++    param(
++        [ValidateSet('strict','system')][string]$Mode,
++        [double]$FreeRamGB,
++        [double]$StrictFloorGB,
++        [Nullable[double]]$FreeCommitGB,
++        [Nullable[double]]$FreeDiskGB,
++        [Nullable[bool]]$WindowsLow
++    )
++    if ($Mode -notin @('strict', 'system')) { return 'resource guard: no valid guard mode was selected' }
++    if ($null -eq $FreeCommitGB -or $null -eq $FreeDiskGB -or $null -eq $WindowsLow) {
++        return 'resource guard: a required pressure reading is unavailable'
++    }
++    foreach ($value in @($FreeRamGB, $FreeCommitGB, $FreeDiskGB, $StrictFloorGB)) {
++        if ([double]::IsNaN($value) -or [double]::IsInfinity($value) -or $value -lt 0) {
++            return 'resource guard: an invalid pressure reading was refused'
++        }
++    }
++    if ($Mode -eq 'strict' -and $StrictFloorGB -lt 2) { return 'resource guard: invalid strict RAM floor' }
++    if ($WindowsLow) { return 'resource guard: Windows signalled low physical memory' }
++    if ($FreeCommitGB -lt 4) { return 'commit guard: less than 4 GB available commit' }
++    if ($FreeDiskGB -lt 4) { return 'disk guard: less than 4 GB free on a required drive' }
++    $floor = if ($Mode -eq 'system') { 1.0 } else { $StrictFloorGB }
++    if ($FreeRamGB -lt $floor) {
++        return ('RAM guard: {0:0.00} GB available (< {1:0.00} GB, {2} mode)' -f $FreeRamGB, $floor, $Mode)
++    }
++    return $null
++}
++
++function New-BenchMemoryProbe {
++    if (-not ('DarnerBenchMemoryProbe' -as [type])) {
++        Add-Type -TypeDefinition @'
++using System;
++using System.ComponentModel;
++using System.Runtime.InteropServices;
++public sealed class DarnerBenchMemoryProbe : IDisposable {
++    [StructLayout(LayoutKind.Sequential)]
++    public struct Status {
++        public uint Length, Load;
++        public ulong TotalPhysical, AvailablePhysical, TotalCommit, AvailableCommit;
++        public ulong TotalVirtual, AvailableVirtual, AvailableExtendedVirtual;
++    }
++    public sealed class Reading {
++        public ulong AvailablePhysical, AvailableCommit;
++        public bool WindowsLow;
++    }
++    [DllImport("kernel32.dll", SetLastError=true)]
++    private static extern IntPtr CreateMemoryResourceNotification(int kind);
++    [DllImport("kernel32.dll", SetLastError=true)]
++    [return: MarshalAs(UnmanagedType.Bool)]
++    private static extern bool QueryMemoryResourceNotification(IntPtr handle,
++        [MarshalAs(UnmanagedType.Bool)] out bool state);
++    [DllImport("kernel32.dll", SetLastError=true)]
++    [return: MarshalAs(UnmanagedType.Bool)]
++    private static extern bool GlobalMemoryStatusEx(ref Status status);
++    [DllImport("kernel32.dll", SetLastError=true)]
++    [return: MarshalAs(UnmanagedType.Bool)]
++    private static extern bool CloseHandle(IntPtr handle);
++    private IntPtr handle;
++    public DarnerBenchMemoryProbe() {
++        handle = CreateMemoryResourceNotification(0);
++        if (handle == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
++    }
++    public Reading Read() {
++        if (handle == IntPtr.Zero) throw new ObjectDisposedException("memory probe");
++        bool low;
++        if (!QueryMemoryResourceNotification(handle, out low))
++            throw new Win32Exception(Marshal.GetLastWin32Error());
++        Status status = new Status();
++        status.Length = (uint)Marshal.SizeOf(typeof(Status));
++        if (!GlobalMemoryStatusEx(ref status)) throw new Win32Exception(Marshal.GetLastWin32Error());
++        return new Reading { AvailablePhysical = status.AvailablePhysical,
++            AvailableCommit = status.AvailableCommit, WindowsLow = low };
++    }
++    public void Dispose() {
++        IntPtr old = System.Threading.Interlocked.Exchange(ref handle, IntPtr.Zero);
++        if (old != IntPtr.Zero) CloseHandle(old);
++        GC.SuppressFinalize(this);
++    }
++    ~DarnerBenchMemoryProbe() { Dispose(); }
++}
++'@
++    }
++    New-Object DarnerBenchMemoryProbe
++}
++
++function Get-BenchDiskFreeGB([IO.DriveInfo[]]$Drives) {
++    if (-not $Drives.Count) { throw 'No benchmark drives could be checked.' }
++    $least = [double]::PositiveInfinity
++    foreach ($drive in $Drives) {
++        if (-not $drive.IsReady) { throw "Benchmark drive unavailable: $($drive.Name)" }
++        $least = [math]::Min($least, $drive.AvailableFreeSpace / 1GB)
++    }
++    $least
++}
+diff --git a/scripts/bench.ps1 b/scripts/bench.ps1
+index 07596ebf..58fc23d6 100644
+--- a/scripts/bench.ps1
++++ b/scripts/bench.ps1
+@@ -56,6 +56,14 @@ data_dir, or -Seed) is copied for the run, so the run's autosaves never reach
+ it and two runs load the same checkpoint. The shader and pipeline caches are
+ shared: the first run of a build translates and compiles, later runs measure.
+ 
++Resource limits are explicit. The default -MemoryGuard strict retains
++-MinFreeRamGB (6 GB by default). The opt-in diagnostic -MemoryGuard system
++uses Windows' low-memory notification plus a fixed 1 GB available-RAM reserve.
++Both modes also stop below 4 GB available commit or 4 GB free on any required
++write drive, and stop on missing resource telemetry. safety.csv records every
++guard reading. A budget stop is an incomplete experiment, not a game crash;
++system mode is not a claim of smoothness under memory pressure.
++
+ Until the world starts (a 5-second frame line with 500 draws or more) the
+ script looks at a captured frame every two seconds and presses what that
+ screen needs: Down to "Next" on the legal notices, A on each unticked box of
+@@ -150,7 +158,10 @@ param(
+     # Seconds between samples of the load (processor, memory, card) in
+     # samples.csv (0: none). The card's columns need nvidia-smi.
+     [int]$SampleEvery = 2,
+-    # Stop the run if Windows has less than this much physical RAM available.
++    # Strict retains the requested RAM floor. System is an explicit diagnostic
++    # choice: Windows' warning, 1 GB RAM, 4 GB commit and 4 GB disk reserves.
++    [ValidateSet('strict', 'system')][string]$MemoryGuard = 'strict',
++    # Strict-mode physical RAM floor (system mode uses its fixed reserve).
+     [ValidateRange(2, 64)][double]$MinFreeRamGB = 6,
+     # The data folder runs start from (default: the configured data_dir).
+     [string]$Seed,
+@@ -173,6 +184,7 @@ param(
+ $ErrorActionPreference = 'Stop'
+ $root = Split-Path -Parent $PSScriptRoot
+ . (Join-Path $PSScriptRoot 'bench-gameplay.ps1')
++. (Join-Path $PSScriptRoot 'bench-memory.ps1')
+ $darner = Join-Path $root 'target\diag\darner.exe'
+ if ($Runtime) { $darner = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Runtime) }
+ $invariant = [Globalization.CultureInfo]::InvariantCulture
+@@ -662,6 +674,10 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
+         $c = $facts.config
+         $md.Add('- setup: ray tracing ' + $c.ray_tracing + ', DLSS ' + $c.dlss + ', frame generation ' + $c.frame_generation +
+             ', pipeline book ' + $c.pipeline_book + '; fps and frame times are frames the title renders (not generated ones)')
++        if ($c.memory_guard) {
++            $md.Add('- resource guard: ' + $c.memory_guard + '; RAM reserve ' + $c.ram_reserve_gb +
++                ' GB, commit reserve 4 GB, disk reserve 4 GB; Windows low-memory signal also stops the run (safety.csv)')
++        }
+     }
+     $md.Add('- first 3D scene after ' + $summary.world_after_s + ' s; window ' + $summary.window + ': ' + $window.Count + ' frame lines')
+     $md.Add('- verified gameplay: ' + $summary.gameplay_verified + $(if ($verified) { ' (' + $verified.stage + ')' }))
+@@ -868,6 +884,8 @@ $config = [ordered]@{
+     frame_generation = $FrameGen
+     pipeline_book    = $PipelineBook
+     flicker_detect   = $(if ($Flicker) { 'on' } else { 'off' })
++    memory_guard     = $MemoryGuard
++    ram_reserve_gb   = $(if ($MemoryGuard -eq 'system') { 1.0 } else { $MinFreeRamGB })
+     route            = $(if (-not $Route) { $null } elseif (Test-Path -LiteralPath $Route -PathType Leaf) { "$(Split-Path -Leaf $Route) ($routeHash)" } else { "inline ($routeHash)" })
+ }
+ 
+@@ -1084,10 +1102,11 @@ Write-Host ('setup:      ' + (($config.Keys | ForEach-Object { "$_=$($config[$_]
+ Write-Host ('switches:   ' + (($Switches.Keys | Sort-Object | ForEach-Object { "$_=$($Switches[$_])" }) -join ' '))
+ $launched = Get-Date
+ $runtimeIdentity = [ordered]@{ sha256 = (Get-FileHash -LiteralPath $darner -Algorithm SHA256).Hash; file = $darner }
+-$freeBeforeStart = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
+-if ($freeBeforeStart -lt $MinFreeRamGB) {
+-    throw ('Not starting the game test: Windows has {0:0.0} GB free RAM, below the {1:0.0} GB safety floor.' -f $freeBeforeStart, $MinFreeRamGB)
+-}
++$probe = $null
++$safetyLog = $null
++$guardDrives = @(@($root, $Out, $cacheDir, $runData, [IO.Path]::GetTempPath()) |
++    ForEach-Object { [IO.Path]::GetPathRoot($_) } | Sort-Object -Unique |
++    ForEach-Object { [IO.DriveInfo]::new($_) })
+ $proc = $null
+ $ownedPids = [Collections.Generic.HashSet[int]]::new()
+ function Get-BenchProcesses {
+@@ -1165,6 +1184,16 @@ function Add-Sample($title) {
+ }
+ if ($SampleEvery -gt 0) { Set-Content -Encoding ASCII -LiteralPath $samplesPath -Value $sampleHead }
+ try {
++    $probe = New-BenchMemoryProbe
++    $health = $probe.Read()
++    $diskFree = Get-BenchDiskFreeGB $guardDrives
++    $reason = Get-BenchMemoryStop -Mode $MemoryGuard -FreeRamGB ($health.AvailablePhysical / 1GB) `
++        -StrictFloorGB $MinFreeRamGB -FreeCommitGB ($health.AvailableCommit / 1GB) `
++        -FreeDiskGB $diskFree -WindowsLow $health.WindowsLow
++    if ($reason) { throw "Not starting the game test: $reason" }
++    $safetyLog = [IO.StreamWriter]::new([IO.File]::Open((Join-Path $Out 'safety.csv'), 'CreateNew', 'Write', 'ReadWrite'))
++    $safetyLog.AutoFlush = $true
++    $safetyLog.WriteLine('at_utc,free_ram_mb,free_commit_mb,minimum_drive_free_mb,windows_low_memory,guard_mode')
+     foreach ($k in $set.Keys) {
+         $saved[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
+         [Environment]::SetEnvironmentVariable($k, $set[$k], 'Process')
+@@ -1185,11 +1214,18 @@ try {
+         Watch-Log
+         $t = ((Get-Date) - $launched).TotalSeconds
+         if ($proc.HasExited) { $exit = $proc.ExitCode; break }
+-        if ($t - $lastRamCheck -ge 1) {
+-            $freeRamNow = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
++        if ($t - $lastRamCheck -ge 0.5) {
++            $health = $probe.Read()
++            $diskFree = Get-BenchDiskFreeGB $guardDrives
++            $safetyLog.WriteLine(('{0},{1},{2},{3},{4},{5}' -f [DateTime]::UtcNow.ToString('o'),
++                [math]::Floor($health.AvailablePhysical / 1MB), [math]::Floor($health.AvailableCommit / 1MB),
++                [math]::Floor($diskFree * 1024), $health.WindowsLow.ToString().ToLowerInvariant(), $MemoryGuard))
+             $lastRamCheck = $t
+-            if ($freeRamNow -lt $MinFreeRamGB) {
+-                $exit = ('stopped by RAM guard: {0:0.0} GB available (< {1:0.0} GB)' -f $freeRamNow, $MinFreeRamGB)
++            $reason = Get-BenchMemoryStop -Mode $MemoryGuard -FreeRamGB ($health.AvailablePhysical / 1GB) `
++                -StrictFloorGB $MinFreeRamGB -FreeCommitGB ($health.AvailableCommit / 1GB) `
++                -FreeDiskGB $diskFree -WindowsLow $health.WindowsLow
++            if ($reason) {
++                $exit = "stopped by $reason"
+                 Write-Warning $exit
+                 break
+             }
+@@ -1247,6 +1283,8 @@ try {
+     } catch {
+         Write-Warning "stopping the title: $_"
+     } finally {
++        if ($safetyLog) { $safetyLog.Dispose() }
++        if ($probe) { $probe.Dispose() }
+         foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') }
+     }
+ }
+diff --git a/scripts/tests/bench-memory.Tests.ps1 b/scripts/tests/bench-memory.Tests.ps1
+new file mode 100644
+index 00000000..0d714d75
+--- /dev/null
++++ b/scripts/tests/bench-memory.Tests.ps1
+@@ -0,0 +1,51 @@
++# Policy and native-query checks only; no game, memory pressure or disk filling.
++$ErrorActionPreference = 'Stop'
++. (Join-Path $PSScriptRoot '..\bench-memory.ps1')
++$checks = 0
++function Check($condition, $message) {
++    if (-not $condition) { throw $message }
++    $script:checks++
++    Write-Host "PASS: $message"
++}
++$base = @{ Mode='strict'; FreeRamGB=8.0; StrictFloorGB=6.0; FreeCommitGB=20.0; FreeDiskGB=20.0; WindowsLow=$false }
++Check ($null -eq (Get-BenchMemoryStop @base)) 'Healthy strict run is allowed'
++$base.FreeRamGB=5.9
++Check ((Get-BenchMemoryStop @base) -like 'RAM guard:*') 'Strict mode retains the original requested floor'
++$base.StrictFloorGB=0
++Check ((Get-BenchMemoryStop @base) -like '*invalid strict*') 'An invalid strict floor cannot silently disable its reserve'
++$base.StrictFloorGB=6
++$base.Mode='system'; $base.FreeRamGB=2.3
++Check ($null -eq (Get-BenchMemoryStop @base)) 'System mode distinguishes a budget cutoff from pressure'
++$base.FreeRamGB=0.99
++Check ((Get-BenchMemoryStop @base) -like 'RAM guard:*') 'System mode never removes the 1 GB hard reserve'
++$base.FreeRamGB=8; $base.WindowsLow=$true
++Check ((Get-BenchMemoryStop @base) -like '*Windows signalled*') 'Windows low memory stops either mode regardless of free-RAM number'
++$base.WindowsLow=$false; $base.FreeCommitGB=3.9
++Check ((Get-BenchMemoryStop @base) -like 'commit guard:*') 'Commit exhaustion is guarded separately from RAM'
++$base.FreeCommitGB=20; $base.FreeDiskGB=3.9
++Check ((Get-BenchMemoryStop @base) -like 'disk guard:*') 'Disk reserve cannot be bypassed by healthy memory'
++$base.FreeDiskGB=20; $base.WindowsLow=$null
++Check ((Get-BenchMemoryStop @base) -like '*unavailable*') 'Missing Windows signal fails closed'
++$base.WindowsLow=$false; $base.FreeRamGB=[double]::NaN
++Check ((Get-BenchMemoryStop @base) -like '*invalid*') 'NaN cannot turn off the guard'
++$base.FreeRamGB=8; $base.FreeCommitGB=[double]::PositiveInfinity
++Check ((Get-BenchMemoryStop @base) -like '*invalid*') 'Invalid commit telemetry fails closed'
++$base.FreeCommitGB=20; $base.FreeDiskGB=-1
++Check ((Get-BenchMemoryStop @base) -like '*invalid*') 'Invalid disk telemetry fails closed'
++$base.FreeRamGB=1; $base.FreeCommitGB=4; $base.FreeDiskGB=4
++Check ($null -eq (Get-BenchMemoryStop @base)) 'Exact documented system reserves are accepted'
++$probe = New-BenchMemoryProbe
++try {
++    $read = $probe.Read()
++    Check ($read.AvailablePhysical -ge 0 -and $read.AvailableCommit -ge 0 -and $read.WindowsLow -is [bool]) 'Windows supplies native totals and a real boolean warning'
++} finally { $probe.Dispose() }
++$probe.Dispose()
++$closedRefused=$false
++try { $null=$probe.Read() } catch { $closedRefused=$true }
++Check $closedRefused 'Disposed probes cannot return a false healthy reading'
++$disk = Get-BenchDiskFreeGB @([IO.DriveInfo]::new([IO.Path]::GetPathRoot($PSScriptRoot)))
++Check ($disk -ge 0 -and -not [double]::IsInfinity($disk)) 'Local drive free space can be read without writing files'
++$emptyRefused=$false
++try { $null=Get-BenchDiskFreeGB @() } catch { $emptyRefused=$true }
++Check $emptyRefused 'An unavailable drive inventory fails closed'
++Write-Host "$checks resource-guard checks passed"

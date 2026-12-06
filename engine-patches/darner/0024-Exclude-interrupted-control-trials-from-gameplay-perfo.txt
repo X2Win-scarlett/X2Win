@@ -1,0 +1,235 @@
+From 5890df5666b48805fc82964524f37be50afc4ed1 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 19:02:47 -0500
+Subject: [PATCH 24/24] Exclude interrupted control trials from gameplay
+ performance scoring
+
+---
+ docs/boat-validation.md                | 58 ++++++++++++++++++++++++++
+ scripts/bench-gameplay.ps1             | 30 ++++++++++++-
+ scripts/bench.ps1                      | 21 ++++++++--
+ scripts/tests/bench-gameplay.Tests.ps1 | 29 +++++++++++++
+ 4 files changed, 134 insertions(+), 4 deletions(-)
+ create mode 100644 docs/boat-validation.md
+
+diff --git a/docs/boat-validation.md b/docs/boat-validation.md
+new file mode 100644
+index 00000000..7ec7aa69
+--- /dev/null
++++ b/docs/boat-validation.md
+@@ -0,0 +1,58 @@
++# Boat control and memory diagnostics, 2026-12-05
++
++This is a checkpoint-preparation experiment, not a passing performance run.
++The original save data was copied for the test and was never overwritten.
++The run reached the boat mission, and before/after captures verified boat
++movement and steering. Package collection was not completed: the final capture
++showed a failure state for the collection objective. Saving was disabled during the mission,
++and the copied save files did not advance. There is no verified reloadable boat
++checkpoint yet. Camera clipping or malformed geometry was also visible, so
++correct visuals remain unproven.
++
++Test: `20261205-181722-boat-checkpoint-menu-clean`, RTX 5070 Ti Laptop,
++Series S, DLSS performance, 30 FPS cap, frame generation off. Executable
++identity is recorded in the run's external summary. Firefox stayed open;
++Discord was closed. The system-pressure diagnostic guard remained enabled.
++No low-memory signal or crash ended this run; its time limit ended it.
++
++The experiment used the existing opt-in `DARNER_RAM_TRIM=whole`, a 12288 MiB
++free-memory trigger and a 16384 MiB working-set trigger. There were 24 cleanup
++calls lasting 40 to 2033 ms. **Call duration is not displayed frame duration:**
++the calls run on a background thread. In a window from one second before each
++call's start to three seconds after its end, the largest logged present gap
++was 266.2 ms. The largest gap in the entire run was 10453.5 ms during early
++scene progression, outside those call windows. This observational comparison
++does not establish causality, including delayed page-fault effects. Removing
++cleanup alone is not established as the fix for the freezes.
++
++The interval after the control marker included manual menus, map navigation
++and mission failure. Its raw FPS/smoothness telemetry must not be presented
++as a controlled gameplay result. `measurement-qualification.json` excludes
++the interval; the regenerated summary has no FPS score and cannot pass.
++Raw logs, captures, timings and copied data stay outside the repository.
++
++## Benchmark qualification
++
++Control evidence and performance qualification serve different purposes:
++
++- The dated two-frame control marker anchors the run's bounded lifetime.
++- Optional `measurement_valid=false` in that marker excludes performance
++  scoring without erasing its timestamp or abruptly ending a controlled run.
++- A run-local `measurement-qualification.json` can also exclude an interval,
++  including after mission failure. Its `measurement_valid` must be a JSON
++  boolean. Missing, malformed or unreadable qualification fails closed.
++- Legacy runs with no qualification record keep their prior scoring behavior;
++  absence of control evidence still cannot produce a gameplay score.
++
++Windows PowerShell regression checks exercise the actual report writer,
++including valid gameplay, cinematic exclusion, checkpoint-only control,
++mission-failure disqualification, malformed records and unchanged timers.
++
++## Still required
++
++Obtain a real boat checkpoint and reload it, automate the same active route
++for both candidates, exclude pauses/menus/failure screens, check geometry,
++and compare base FPS plus long frame gaps with frame generation disabled.
++Do not promote experimental cleanup or streaming switches to launcher defaults
++on the basis of this run. The user requirement remains 30+ real FPS without
++freezes or graphical glitches.
+diff --git a/scripts/bench-gameplay.ps1 b/scripts/bench-gameplay.ps1
+index 24aa21bb..6abe40fd 100644
+--- a/scripts/bench-gameplay.ps1
++++ b/scripts/bench-gameplay.ps1
+@@ -15,6 +15,34 @@ function Get-GameplayMarker([string]$Path, [datetime]$NotBefore) {
+             $item = Get-Item -LiteralPath $frame
+             if ($item.Extension -ne '.png' -or $item.LastWriteTimeUtc -gt $at -or $item.LastWriteTimeUtc -lt $NotBefore.ToUniversalTime()) { return $null }
+         }
+-        return [pscustomobject]@{ at = $at; stage = $marker.stage; evidence = $evidence }
++        # Control evidence also anchors the driver's lifetime. Disqualifying a
++        # measurement must not erase that anchor and abruptly stop an owned run.
++        $valid = $true
++        if ($marker.PSObject.Properties['measurement_valid']) {
++            $valid = $marker.measurement_valid -is [bool] -and $marker.measurement_valid
++        }
++        return [pscustomobject]@{ at = $at; stage = $marker.stage; evidence = $evidence; measurement_valid = $valid }
+     } catch { return $null } # An atomic writer may not have published its record yet.
+ }
++
++# A control test may later enter menus, fail a mission, or show broken
++# geometry. Preserve raw telemetry, but never score its interval as a clean
++# performance test. A separate record lets the driver invalidate a completed
++# run without changing control timestamps or the run's resource guards.
++function Get-GameplayQualification([string]$Dir, $Marker) {
++    if ($Marker -and -not $Marker.measurement_valid) {
++        return [pscustomobject]@{ valid=$false; reason='control marker excludes this interval from performance scoring' }
++    }
++    $path = Join-Path $Dir 'measurement-qualification.json'
++    if (-not (Test-Path -LiteralPath $path)) {
++        return [pscustomobject]@{ valid=$true; reason=$null }
++    }
++    try {
++        $record = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
++        $valid = $record.measurement_valid -is [bool] -and $record.measurement_valid
++        $reason = if ($record.reason) { [string]$record.reason } else { 'measurement explicitly excluded or qualification is invalid' }
++        return [pscustomobject]@{ valid=$valid; reason=$reason }
++    } catch {
++        return [pscustomobject]@{ valid=$false; reason='measurement qualification is unreadable; no performance scores' }
++    }
++}
+diff --git a/scripts/bench.ps1 b/scripts/bench.ps1
+index 9d89d462..e26b3007 100644
+--- a/scripts/bench.ps1
++++ b/scripts/bench.ps1
+@@ -9,6 +9,10 @@ Draw counts identify a 3D scene, which can be a cutscene. They do NOT verify
+ player control. For gameplay tests pass -GameplayMarker <json>, and publish
+ that record only after inspecting before/after control screenshots. Without
+ it the report explicitly labels gameplay unverified.
++Control evidence alone does not qualify an entire interval: a driver's
++measurement-qualification.json with measurement_valid=false excludes it from
++scoring (menus, failed missions, checkpoint preparation or broken visuals).
++Raw telemetry remains intact and the control anchor still bounds run time.
+ 
+ .DESCRIPTION
+ Each run gets a folder of its own (default: <cache_dir's parent>\bench\<time>-<label>)
+@@ -471,7 +475,9 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
+     $frameTimes = [double[]]@()
+     $load = [ordered]@{}
+     $verified = Get-GameplayMarker $facts.gameplay_marker $(if ($first) { $first } else { [datetime]::MinValue })
++    $qualification = Get-GameplayQualification $dir $verified
+     $anchor = if ($facts.gameplay_marker) { if ($verified) { $verified.at } } elseif ($world) { $world.at }
++    if (-not $qualification.valid) { $anchor = $null }
+     if ($anchor) {
+         $from = $anchor.AddSeconds($Warmup)
+         $to = $from.AddSeconds($Seconds)
+@@ -520,6 +526,8 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
+         } else {
+             $completeWindow = $true
+         }
++    } elseif (-not $qualification.valid) {
++        $notes.Add('measurement excluded: ' + $qualification.reason + '; raw telemetry retained; no performance scores')
+     } else {
+         $notes.Add($(if ($facts.gameplay_marker) { 'gameplay was not verified: no valid control-evidence marker; no gameplay scores' }
+             else { 'no 3D scene anchor (no frame line with 500 draws or more)' }))
+@@ -636,12 +644,16 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
+         exit            = $facts.exit
+         gameplay_marker = $facts.gameplay_marker
+         gameplay_verified = [bool]$verified
++        measurement_valid = $qualification.valid
++        measurement_exclusion = if (-not $qualification.valid) { $qualification.reason } else { $null }
+         gameplay_stage = if ($verified) { $verified.stage } else { $null }
+         gameplay_at = if ($verified) { $verified.at.ToString('o') } else { $null }
+         complete_window = $completeWindow -and "$($facts.exit)" -in @('stopped by the script', '0')
+         peak_private_gb = $facts.peak_private_gb
+         world_after_s   = if ($world -and $first) { [math]::Round(($world.at - $first).TotalSeconds) } else { $null }
+-        window          = "$Warmup-$($Warmup + $Seconds) s after " + $(if ($facts.gameplay_marker) { 'verified gameplay' } else { 'the first 3D frame (may be a cutscene)' })
++        window          = if (-not $qualification.valid) { 'excluded from performance scoring' } else {
++            "$Warmup-$($Warmup + $Seconds) s after " + $(if ($facts.gameplay_marker) { 'verified gameplay' } else { 'the first 3D frame (may be a cutscene)' })
++        }
+         lines           = $window.Count
+         median          = $median
+         mean            = $mean
+@@ -684,6 +696,7 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
+     }
+     $md.Add('- first 3D scene after ' + $summary.world_after_s + ' s; window ' + $summary.window + ': ' + $window.Count + ' frame lines')
+     $md.Add('- verified gameplay: ' + $summary.gameplay_verified + $(if ($verified) { ' (' + $verified.stage + ')' }))
++    $md.Add('- measurement eligible: ' + $summary.measurement_valid + $(if (-not $qualification.valid) { ' (' + $qualification.reason + ')' }))
+     $md.Add('- shaders not translated: ' + $untranslated.Count + '; host pipelines refused: ' + $refused.Count +
+         '; crashes.log lines: ' + $summary.crashes + '; exit: ' + $facts.exit + '; peak private memory: ' + $facts.peak_private_gb + ' GB')
+     $md.Add('')
+@@ -701,7 +714,8 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
+                 (Format-Number $fgOn) + ' presents on, ' + (Format-Number $fgOff) + ' off, ' + (Format-Number $fgShown) + ' frames shown by it')
+         }
+     } else {
+-        $md.Add('- p99 frame time: - (no frame times in the log; the frame log is on by default in diagnostics builds)')
++        $md.Add($(if (-not $qualification.valid) { '- p99 frame time: excluded from performance scoring; raw telemetry retained' }
++            else { '- p99 frame time: - (no frame times in the log; the frame log is on by default in diagnostics builds)' }))
+     }
+     if ($smooth) {
+         $md.Add('- smoothness: ' + (Format-Number $smooth.pauses_per_min) + ' pauses (gaps over 150 ms) a minute, ' +
+@@ -721,7 +735,8 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
+                 (Format-Number $_.s) + ': ' + (Format-Number $_.ms) + ' (' + $_.kind + ')' }) -join ', '))
+         }
+     } else {
+-        $md.Add('- smoothness: - (no smoothness lines; diagnostics builds write them unless DARNER_SMOOTHNESS=0)')
++        $md.Add($(if (-not $qualification.valid) { '- smoothness: excluded from performance scoring; raw telemetry retained' }
++            else { '- smoothness: - (no smoothness lines; diagnostics builds write them unless DARNER_SMOOTHNESS=0)' }))
+     }
+     if ($flicker) {
+         $md.Add('- flicker: ' + (Format-Number $flicker.flicker_per_min) + ' A-B-A events a minute, ' +
+diff --git a/scripts/tests/bench-gameplay.Tests.ps1 b/scripts/tests/bench-gameplay.Tests.ps1
+index 32ed5aeb..7feb2b23 100644
+--- a/scripts/tests/bench-gameplay.Tests.ps1
++++ b/scripts/tests/bench-gameplay.Tests.ps1
+@@ -56,3 +56,32 @@ Check ($scored.lines -eq 3 -and $scored.mean.fps -eq 20 -and $scored.gameplay_ve
+ Check ($LASTEXITCODE -eq 1) 'An unverified run cannot report a completed gameplay window'
+ $scored = Get-Content (Join-Path $dir 'summary.json') -Raw | ConvertFrom-Json
+ Check ($scored.lines -eq 0 -and $null -eq $scored.mean.fps -and -not $scored.gameplay_verified) 'No fallback to cinematic scores when verification is missing'
++
++# Valid controls must not turn checkpoint work or a mission-failure screen
++# into a performance pass, and invalidation must retain the timer anchor.
++$marker.measurement_valid=$false; Publish $marker
++$read = Get-GameplayMarker $path $before.AddDays(-1)
++Check ($read -and -not $read.measurement_valid -and $read.at -eq $base.AddSeconds(10)) 'Excluding scoring preserves the original control and timer anchor'
++& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $bench -From $dir -Warmup 0 -Seconds 10 | Out-Null
++$scored = Get-Content (Join-Path $dir 'summary.json') -Raw | ConvertFrom-Json
++Check ($LASTEXITCODE -eq 1 -and $scored.gameplay_verified -and -not $scored.measurement_valid -and $scored.lines -eq 0 -and $null -eq $scored.mean.fps) 'Checkpoint-only control evidence cannot produce FPS scores'
++
++$marker.Remove('measurement_valid'); Publish $marker
++$read = Get-GameplayMarker $path $before.AddDays(-1)
++$qualification = Join-Path $dir 'measurement-qualification.json'
++foreach ($record in @(
++    @{measurement_valid=$false; reason='mission failed after opening menus'},
++    @{measurement_valid='false'; reason='wrong type'},
++    @{reason='missing validity'}
++)) {
++    [IO.File]::WriteAllText($qualification, ($record | ConvertTo-Json))
++    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $bench -From $dir -Warmup 0 -Seconds 10 | Out-Null
++    $scored = Get-Content (Join-Path $dir 'summary.json') -Raw | ConvertFrom-Json
++    Check ($LASTEXITCODE -eq 1 -and $scored.gameplay_verified -and -not $scored.complete_window -and -not $scored.measurement_valid -and $null -eq $scored.mean.fps) ('Disqualified or malformed record has no performance pass: ' + $record.reason)
++}
++[IO.File]::WriteAllText($qualification, '{')
++Check (-not (Get-GameplayQualification $dir $read).valid) 'Unreadable qualification fails closed'
++[IO.File]::WriteAllText($qualification, '{"measurement_valid":true}')
++& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $bench -From $dir -Warmup 0 -Seconds 10 | Out-Null
++$scored = Get-Content (Join-Path $dir 'summary.json') -Raw | ConvertFrom-Json
++Check ($LASTEXITCODE -eq 0 -and $scored.measurement_valid -and $scored.mean.fps -eq 20) 'Explicitly eligible valid gameplay still scores the original interval'

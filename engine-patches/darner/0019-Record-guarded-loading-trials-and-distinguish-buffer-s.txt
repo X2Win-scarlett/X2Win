@@ -1,0 +1,51 @@
+From fa7a061f6d245faa069e6f4a026f086c611c2ba3 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 14:52:19 -0500
+Subject: [PATCH 19/24] Record guarded loading trials and distinguish buffer
+ spans from physical RAM
+
+---
+ docs/fork-performance-review.md | 33 +++++++++++++++++++++++++++++++++
+ 1 file changed, 33 insertions(+)
+
+diff --git a/docs/fork-performance-review.md b/docs/fork-performance-review.md
+index e8d6c0e5..8b65d6d6 100644
+--- a/docs/fork-performance-review.md
++++ b/docs/fork-performance-review.md
+@@ -179,3 +179,36 @@ An upstream fix for the optional soft RAM trimmer was selected for testing:
+ address-space scans. That mode was off in the measured runs, so this defect
+ is not presented as their diagnosed cause. Any trial of soft trimming must
+ record the setting, retained headroom and subsequent frame times.
++
++## Loading headroom and streaming follow-up (2026-12-05)
++
++The first soft-trim list used a process-relative zero timestamp as though a
++scan had already occurred. The local fix uses an absent timestamp until the
++first permitted scan; six scheduling regressions and the diagnostics build
++passed. Existing pipeline/quiet-time gates still apply. The later loading
++run reclaimed no memory before its RAM guard, so this is not a demonstrated
++fix for the reported freezes.
++
++Upstream no-mirror correctness fixes `04a41e3a` and `07ad1ddb` were retained
++with provenance. All five landing tests passed, including both discarded-
++mirror regressions. The optional mode remains off by default. A copied-save
++trial with it enabled stopped below the 2.5 GB free-RAM guard before player
++control, as did a trial using five-second allocator retention. Neither is a
++verified performance win. Their executable SHA-256 was
++`EB3D91D1F18EACC34AC14D1F206313BCF68EF769F8D4F4F2C061F08C27AA5769`.
++
++The allocation census changes the diagnosis: the buffer-span counter is not
++reclaimable physical RAM. Near the latter stop it reported 16,599 MiB private,
++12,640 MiB working set, and 7,730 MiB of write-combined host-address mappings
++(much of which maps the GPU's own memory). File-backed CPU mirrors accounted
++for 792 MiB. Large private-byte growth alongside list creation therefore
++cannot by itself be attributed to command allocators. Census runs deliberately
++inspect the address space and are not scored for frame-time performance.
++
++The next source trial reuses the first two commits of upstream
++[PR #605](https://git.gtahub.st/TrustNo1/Darner/pulls/605): bounded scatter
++groups and contiguous mapping notifications. The delayed-unmapping third
++commit is excluded: it temporarily leaves unmapped addresses readable.
++Upstream's measured frame-time gains used all three together, so they do not
++prove the effect of these two alone or performance on this laptop. Local
++mapping regression and gameplay checks are still required before promotion.

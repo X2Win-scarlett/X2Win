@@ -1,0 +1,183 @@
+From 78dff9fb582bf143e3909c3c9af84074151c437b Mon Sep 17 00:00:00 2001
+From: HQasper <HQasper@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 09:47:32 +0100
+Subject: [PATCH 18/24] Streaming: a mapping group's notes to the GPU side in
+ runs (trial, off)
+
+DARNER_MAP_NOTES_JOINED=1: change() (the side-by-side path of the title's
+scatter calls, DARNER_SCATTER_GROUPS or DARNER_MAP_THREADS) tells the GPU
+side that its pages are unmapped, mapped anew and what they show once per
+run of neighbouring addresses (and of a section's consecutive pages for
+what they show) instead of a page at a time. Each telling takes the
+guards' lock and others; run st1-prof had the guards' lock 7.8% and the
+changes' notes 6.6% of the title's streaming thread.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+(cherry picked from commit 08fcf03ce6d26ac5a38810fd0733eaad44d4124f)
+---
+ README.md                             |   1 +
+ crates/darner-hle/src/modules/xmem.rs | 101 +++++++++++++++++++++++++-
+ 2 files changed, 99 insertions(+), 3 deletions(-)
+
+diff --git a/README.md b/README.md
+index fa2e6711..63ee5c7a 100644
+--- a/README.md
++++ b/README.md
+@@ -795,6 +795,7 @@ For logs and tests:
+ | `DARNER_PRELUDE_POOL` | 0, 1 (0 = off) | 1 (on) | *Advanced.* The small setup lists that run before drawing lists are shared from a pool and given back after use, instead of each list keeping its own for good (over 1,100 were alive in a 25-minute run, each about 2.9 MB of driver memory). | Uses less RAM. |
+ | `DARNER_REMAP_SAME` | 0 = off | on (not set) | *Advanced.* A memory mapping that already shows the right pages at the right addresses is left alone instead of being made again. | On saves CPU; not measured. |
+ | `DARNER_SCATTER_GROUPS` | 1 = on | off (not set) | *Advanced.* When the game maps many memory pages in one call while it streams, they are changed in groups of 64 under one lock, with the Windows calls on several threads, instead of one page at a time. Only while `DARNER_SOFT_VIEWS` is copies or off. A trial against the stutter when the game streams. | Not measured yet. |
++| `DARNER_MAP_NOTES_JOINED` | 1 = on | off (not set) | *Advanced.* When the game maps many memory pages side by side (`DARNER_SCATTER_GROUPS`, `DARNER_MAP_THREADS`), the graphics side is told of the change once for each run of neighbouring pages instead of once per page. A trial against the stutter when the game streams. | Not measured yet. |
+ | `DARNER_RESIDENCY_HIGH` | 1 = on | off (not set) | *Advanced.* Gives the card memory used every frame (buffers, render targets, depth) the highest priority to stay on the card when video memory runs out, so plain textures are moved to PC memory first. Measured worse than DARNER_RESIDENCY_PRIORITY on an 8 GB card. | Not measured as a gain; some runs stepped into 40% slower frames. |
+ | `DARNER_RESIDENCY_PRIORITY` | 1 = on | off (not set) | *Advanced.* When the card runs out of video memory, Windows moves textures to PC memory before render targets and other memory the card writes every frame. Can help a lot on 8 GB cards with plenty of RAM; on a 16 GB RAM laptop a tester got a crash (device removed) with it on. | Faster on 8 GB cards past their memory budget (3.4 to 14.9 fps in one test); risky with little RAM. |
+ | `DARNER_RESIDENT_LATER` | 1 = on | off (not set) | *Advanced.* New card memory is made ready in the background and only waited for when something is about to use it, instead of right where it is created. | Not measured. |
+diff --git a/crates/darner-hle/src/modules/xmem.rs b/crates/darner-hle/src/modules/xmem.rs
+index 88b59e90..4fa82668 100644
+--- a/crates/darner-hle/src/modules/xmem.rs
++++ b/crates/darner-hle/src/modules/xmem.rs
+@@ -3428,6 +3428,11 @@ impl Op {
+ /// With [`PHYSICAL`] and the change of mapping (`title_memory_remapping`)
+ /// held.
+ fn change(physical: &mut Physical, mut ops: Vec<Op>) -> bool {
++    let joined = notes_joined();
++    // What the GPU side is told is unmapped, then mapped ([`notes_joined`]).
++    let mut unmapping: Vec<(usize, usize)> = Vec::new();
++    let mut remapped: Vec<(usize, usize)> = Vec::new();
++    let mut views: Vec<(usize, usize, u64)> = Vec::new();
+     for op in &mut ops {
+         let there = physical
+             .views
+@@ -3441,7 +3446,11 @@ fn change(physical: &mut Physical, mut ops: Vec<Op>) -> bool {
+                     shown_mut().forget(op.at, size, &slice);
+                 }
+                 real_gone(op.at);
+-                darner_gpu::title_memory_unmapping(op.at, PAGE);
++                if joined {
++                    unmapping.push((op.at, PAGE));
++                } else {
++                    darner_gpu::title_memory_unmapping(op.at, PAGE);
++                }
+                 physical.holes.remove(&op.at);
+                 if unlazy(op.at) {
+                     // Only in our books: its own placeholder is there.
+@@ -3473,6 +3482,10 @@ fn change(physical: &mut Physical, mut ops: Vec<Op>) -> bool {
+             op.own = true;
+         }
+     }
++    // Before any page goes, as each was told before.
++    for (at, len) in joined_ranges(unmapping) {
++        darner_gpu::title_memory_unmapping(at, len);
++    }
+     let done = pool::all(ops);
+     let mut ok = true;
+     for (op, done) in done {
+@@ -3480,8 +3493,13 @@ fn change(physical: &mut Physical, mut ops: Vec<Op>) -> bool {
+             Some(slice) if done => {
+                 // As in `map`.
+                 shown_mut().note(op.at, PAGE, &slice);
+-                darner_gpu::title_memory_remapped(op.at, PAGE);
+-                darner_gpu::title_memory_view(op.at, PAGE, slice.section.handle as usize, (slice.index * PAGE) as u64);
++                if joined {
++                    remapped.push((op.at, PAGE));
++                    views.push((op.at, slice.section.handle as usize, (slice.index * PAGE) as u64));
++                } else {
++                    darner_gpu::title_memory_remapped(op.at, PAGE);
++                    darner_gpu::title_memory_view(op.at, PAGE, slice.section.handle as usize, (slice.index * PAGE) as u64);
++                }
+                 real_noted(op.at, PAGE, &slice);
+                 darner_gpu::stream_retire::record_mapped(
+                     op.at,
+@@ -3498,9 +3516,61 @@ fn change(physical: &mut Physical, mut ops: Vec<Op>) -> bool {
+             _ => ok &= done,
+         }
+     }
++    for (at, len) in joined_ranges(remapped) {
++        darner_gpu::title_memory_remapped(at, len);
++    }
++    for (at, len, section, offset) in joined_views(views) {
++        darner_gpu::title_memory_view(at, len, section, offset);
++    }
+     ok
+ }
+ 
++/// Whether [`change`] tells the GPU side of a group's pages in runs of
++/// neighbouring addresses, once each, rather than a page at a time
++/// (`DARNER_MAP_NOTES_JOINED=1`; off by default: a page at a time, as
++/// before): that they are unmapped (before any of them goes, as before),
++/// that they are mapped anew and what they show (after all of them are
++/// there; what they show in one run of a section's consecutive pages).
++///
++/// Why: each telling takes the guards' lock and others (the texture
++/// records, the in-place tables), and a scatter call's pages lie side by
++/// side as a rule; run st1-prof had the guards' lock 7.8% and the changes'
++/// notes 6.6% of the title's streaming thread, a page at a time.
++fn notes_joined() -> bool {
++    static ON: LazyLock<bool> =
++        LazyLock::new(|| std::env::var_os("DARNER_MAP_NOTES_JOINED").is_some_and(|v| v == "1"));
++    *ON
++}
++
++/// `ranges` (`(at, len)`), in address order, neighbours and overlaps
++/// joined.
++fn joined_ranges(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
++    ranges.sort_unstable();
++    let mut out: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
++    for (at, len) in ranges {
++        match out.last_mut() {
++            Some((first, n)) if at <= *first + *n => *n = (*n).max(at + len - *first),
++            _ => out.push((at, len)),
++        }
++    }
++    out
++}
++
++/// Pages that show `(at, section, offset)` each, in address order, joined
++/// where neighbouring addresses show a section's neighbouring pages:
++/// `(at, len, section, offset)`.
++fn joined_views(mut pages: Vec<(usize, usize, u64)>) -> Vec<(usize, usize, usize, u64)> {
++    pages.sort_unstable();
++    let mut out: Vec<(usize, usize, usize, u64)> = Vec::with_capacity(pages.len());
++    for (at, section, offset) in pages {
++        match out.last_mut() {
++            Some((first, len, s, o)) if *first + *len == at && *s == section && *o + *len as u64 == offset => *len += PAGE,
++            _ => out.push((at, PAGE, section, offset)),
++        }
++    }
++    out
++}
++
+ /// The threads that do the system calls of [`change`].
+ mod pool {
+     use std::collections::VecDeque;
+@@ -5734,6 +5804,31 @@ mod tests {
+         assert_eq!(XMemIsToolsMemAvailable(), 0);
+     }
+ 
++    /// The GPU side is told of a group's pages in runs ([`notes_joined`]):
++    /// neighbouring addresses join, and what they show joins only where it
++    /// is a section's neighbouring pages.
++    #[test]
++    fn neighbouring_pages_are_told_in_runs() {
++        let p = PAGE;
++        assert_eq!(joined_ranges(vec![(3 * p, p), (p, p), (2 * p, p), (6 * p, p)]), vec![(p, 3 * p), (6 * p, p)]);
++        assert_eq!(joined_ranges(vec![(p, 2 * p), (2 * p, p)]), vec![(p, 2 * p)]);
++        assert!(joined_ranges(Vec::new()).is_empty());
++        let (s, t) = (0x100, 0x200);
++        let views = vec![
++            (2 * p, s, 5 * p as u64),
++            (p, s, 4 * p as u64),
++            // The next address, another section.
++            (3 * p, t, 6 * p as u64),
++            // The next address, the same section, not its next page.
++            (4 * p, t, 9 * p as u64),
++            (5 * p, t, 10 * p as u64),
++        ];
++        assert_eq!(
++            joined_views(views),
++            vec![(p, 2 * p, s, 4 * p as u64), (3 * p, p, t, 6 * p as u64), (4 * p, 2 * p, t, 9 * p as u64)]
++        );
++    }
++
+     /// A remap that cannot be served (a page number not in the table, as one
+     /// a list kept after `XMemFreePhysicalPages`) changes nothing: the
+     /// buffer goes on showing what it showed, readable. A page-mapping copy

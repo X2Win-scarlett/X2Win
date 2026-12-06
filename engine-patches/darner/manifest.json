@@ -1,7 +1,7 @@
 {
   "base_commit": "f3840d73d3504c30218debfbc8795b9225447317",
-  "result_tree": "aa98a7abf807b00db5ad962f292fbe127f7c5e3a",
-  "source_commit": "bfeff06b44f377a38b2de0fb2487d690dcb9bc1a",
+  "result_tree": "ec032a862ca28221764b7505cfb4cddda494b660",
+  "source_commit": "5890df5666b48805fc82964524f37be50afc4ed1",
   "patches": [
     {
       "file": "0001-Mouse-and-keyboard-driving-keys-from-bindings-driving..txt",
@@ -66,6 +66,38 @@
     {
       "file": "0016-Keep-discarded-buffer-mirrors-out-of-all-refresh-paths.txt",
       "sha256": "5cd5fd40b0e71f5a7e76d53df25ec7beb7329cdbb770dd970ab0502112d1d821"
+    },
+    {
+      "file": "0017-Streaming-the-title-s-scatter-calls-in-groups-with-sof.txt",
+      "sha256": "c6d77eaead111585146765901ac5c644ac34b350833238043839e85ba54df157"
+    },
+    {
+      "file": "0018-Streaming-a-mapping-group-s-notes-to-the-GPU-side-in-r.txt",
+      "sha256": "7ae8255b8f5f808a4c013981f2c04b95f111a3582a962effe5fb1f9fa3784a23"
+    },
+    {
+      "file": "0019-Record-guarded-loading-trials-and-distinguish-buffer-s.txt",
+      "sha256": "d94aa5272d054e399c644fe4d199c2c83ff1df71bf1a4e768ad87b18bef51894"
+    },
+    {
+      "file": "0020-Record-mapping-regression-coverage-and-copied-alias-te.txt",
+      "sha256": "36cfd18264de20c3223ba7652798d707a24c951e08b7b8408a2978091807e8fe"
+    },
+    {
+      "file": "0021-Pass-the-copied-key-state-closure-directly-to-binding-.txt",
+      "sha256": "304e9a0bf68a9d9cf4fac9ffe463b5baab612febffffbca522bfc2334f0583e3"
+    },
+    {
+      "file": "0022-Distinguish-strict-RAM-budgets-from-guarded-system-pre.txt",
+      "sha256": "38d0fb20ac8406e198e977b88f588bd0c08448e7f8b7acd4e66adfc2efcd424d"
+    },
+    {
+      "file": "0023-Allow-guarded-startup-preparation-before-automated-men.txt",
+      "sha256": "9dcb29ba5bf188e65d9567e79259d69e68aa51d0fdbeb3fa84556493d8b27144"
+    },
+    {
+      "file": "0024-Exclude-interrupted-control-trials-from-gameplay-perfo.txt",
+      "sha256": "06ad7fe9720a7f452e2a5d32e4e85fd3ec0e4e175529595bd4d537d323ebd8fb"
     }
   ]
 }

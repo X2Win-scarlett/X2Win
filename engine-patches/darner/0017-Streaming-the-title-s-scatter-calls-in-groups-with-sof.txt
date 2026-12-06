@@ -1,0 +1,73 @@
+From 8ec4ef815c9c6fb17ffdf039e314312e51eadd2d Mon Sep 17 00:00:00 2001
+From: HQasper <HQasper@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 09:38:26 +0100
+Subject: [PATCH 17/24] Streaming: the title's scatter calls in groups with
+ soft copies (trial, off)
+
+DARNER_SCATTER_GROUPS=1: with DARNER_SOFT_VIEWS=copies (play's default)
+side_by_side() is 1, so XMemMapPhysicalPagesScatter went a page at a time
+through XMemMapPhysicalPages, both locks and the GPU side's notes for
+each page. With the switch, while the title's own views are the host's
+(SOFT_VIEWS copies or off, no LAZY_VIEWS), a scatter call of more than
+one page goes through scatter(): 64 pages under the locks at once, their
+system calls side by side.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+(cherry picked from commit 182b228ce26351ae6830fe25a32c4e3370488cd5)
+---
+ README.md                             |  1 +
+ crates/darner-hle/src/modules/xmem.rs | 22 +++++++++++++++++++++-
+ 2 files changed, 22 insertions(+), 1 deletion(-)
+
+diff --git a/README.md b/README.md
+index 8f320d76..fa2e6711 100644
+--- a/README.md
++++ b/README.md
+@@ -794,6 +794,7 @@ For logs and tests:
+ | `DARNER_POOL_FULLEST` | 0, 1 (0 = off) | 1 (on) | *Advanced.* New textures are placed in the fullest memory block with room, so sparse blocks empty out and are given back. 0 uses the first block with room, as before. | Uses less VRAM: blocks held 9.3 GB with up to 1.9 GB free before. |
+ | `DARNER_PRELUDE_POOL` | 0, 1 (0 = off) | 1 (on) | *Advanced.* The small setup lists that run before drawing lists are shared from a pool and given back after use, instead of each list keeping its own for good (over 1,100 were alive in a 25-minute run, each about 2.9 MB of driver memory). | Uses less RAM. |
+ | `DARNER_REMAP_SAME` | 0 = off | on (not set) | *Advanced.* A memory mapping that already shows the right pages at the right addresses is left alone instead of being made again. | On saves CPU; not measured. |
++| `DARNER_SCATTER_GROUPS` | 1 = on | off (not set) | *Advanced.* When the game maps many memory pages in one call while it streams, they are changed in groups of 64 under one lock, with the Windows calls on several threads, instead of one page at a time. Only while `DARNER_SOFT_VIEWS` is copies or off. A trial against the stutter when the game streams. | Not measured yet. |
+ | `DARNER_RESIDENCY_HIGH` | 1 = on | off (not set) | *Advanced.* Gives the card memory used every frame (buffers, render targets, depth) the highest priority to stay on the card when video memory runs out, so plain textures are moved to PC memory first. Measured worse than DARNER_RESIDENCY_PRIORITY on an 8 GB card. | Not measured as a gain; some runs stepped into 40% slower frames. |
+ | `DARNER_RESIDENCY_PRIORITY` | 1 = on | off (not set) | *Advanced.* When the card runs out of video memory, Windows moves textures to PC memory before render targets and other memory the card writes every frame. Can help a lot on 8 GB cards with plenty of RAM; on a 16 GB RAM laptop a tester got a crash (device removed) with it on. | Faster on 8 GB cards past their memory budget (3.4 to 14.9 fps in one test); risky with little RAM. |
+ | `DARNER_RESIDENT_LATER` | 1 = on | off (not set) | *Advanced.* New card memory is made ready in the background and only waited for when something is about to use it, instead of right where it is created. | Not measured. |
+diff --git a/crates/darner-hle/src/modules/xmem.rs b/crates/darner-hle/src/modules/xmem.rs
+index e902b08e..88b59e90 100644
+--- a/crates/darner-hle/src/modules/xmem.rs
++++ b/crates/darner-hle/src/modules/xmem.rs
+@@ -2704,7 +2704,7 @@ pub extern "system" fn XMemMapPhysicalPagesScatter(
+ 
+ /// [`XMemMapPhysicalPagesScatter`], within `darner_gpu::title_memory_freed_gathered`.
+ fn scatter_pages(addresses: *const *mut c_void, n: usize, pages: *const usize) -> BOOL {
+-    if side_by_side() > 1 && n > 1 {
++    if (side_by_side() > 1 || scatter_groups()) && n > 1 {
+         // Read before any lock is taken, as in `XMemMapPhysicalPages`.
+         let wanted: Vec<(usize, usize)> = (0..n)
+             // SAFETY: the title passes `n` addresses and, unless null, `n` pages.
+@@ -3265,6 +3265,26 @@ fn scatter(wanted: &[(usize, usize)]) -> bool {
+ /// Pages changed under the locks at once.
+ const GROUP: usize = 64;
+ 
++/// Whether a scatter call of the title's changes its pages in groups
++/// ([`scatter`]: [`GROUP`] pages under the locks at once, their system
++/// calls side by side) while the views of the page-mapping copies alone are
++/// kept in the books (`DARNER_SCATTER_GROUPS=1`; off by default: then a
++/// page at a time, through [`XMemMapPhysicalPages`], as before).
++///
++/// Why: `DARNER_SOFT_VIEWS=copies` is play's default, and with any views
++/// kept in the books [`side_by_side`] is 1, so the title's scatter calls,
++/// whose own views are the host's, went a page at a time, each page taking
++/// and giving back both locks and telling the GPU side of its change
++/// alone (run st1-prof: the title's streaming thread half its time in
++/// these calls, the frames waiting for it). Not with the title's own views
++/// in the books (`pool`, `1`), which are noted one after the other.
++fn scatter_groups() -> bool {
++    static ON: LazyLock<bool> = LazyLock::new(|| {
++        std::env::var_os("DARNER_SCATTER_GROUPS").is_some_and(|v| v == "1") && soft_views() & SOFT_POOL == 0 && !lazy_views()
++    });
++    *ON
++}
++
+ /// How many threads map a group of pages side by side (`DARNER_MAP_THREADS`;
+ /// 8 unless set; 1: the caller alone, a page after the other; `auto`: 1 while
+ /// mapping takes little of the time, [`WIDE`] while the title streams as fast

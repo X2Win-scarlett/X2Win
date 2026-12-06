@@ -1,0 +1,29 @@
+From 9afb6acec89c255411c44bc6328020bf0a4d1ea4 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 14:56:21 -0500
+Subject: [PATCH 20/24] Record mapping regression coverage and copied-alias
+ test limitation
+
+---
+ docs/fork-performance-review.md | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/docs/fork-performance-review.md b/docs/fork-performance-review.md
+index 8b65d6d6..9318297d 100644
+--- a/docs/fork-performance-review.md
++++ b/docs/fork-performance-review.md
+@@ -212,3 +212,14 @@ commit is excluded: it temporarily leaves unmapped addresses readable.
+ Upstream's measured frame-time gains used all three together, so they do not
+ prove the effect of these two alone or performance on this laptop. Local
+ mapping regression and gameplay checks are still required before promotion.
++
++Initial local checks of the batching code: the 200-page scatter regression
++passed with `DARNER_SOFT_VIEWS=copies`, `DARNER_SCATTER_GROUPS=1` and
++`DARNER_MAP_NOTES_JOINED=1`. The full xmem module in that configuration gave
++48 passes, one failure and one ignored benchmark: the protection-preservation
++test expects a real host alias, which copied-view mode does not create. The
++same test failed at the same `VirtualProtect` assertion with both batching
++switches disabled. With native views (`DARNER_SOFT_VIEWS=0`) and both switches
++enabled, all 49 checks passed and the benchmark remained ignored. This is
++mapping evidence only, not an in-game hitch or FPS result. Commands used the
++locked `fast` profile with diagnostics and one test thread.
