@@ -14,6 +14,9 @@ function Read-Lines($lines){[IO.File]::WriteAllLines($path,[string[]]$lines);@(R
 function Receipt($records){Get-BenchPadReceipt -Records $records -Start $start -HoldSeconds 3 -Control rt -Value 1}
 $good=@((Line .05 published 2 1),(Line .06 consumed 2 1),(Line 3.05 published 3 0),(Line 3.06 consumed 3 0))
 $r=Read-Lines $good
+$writer=[IO.File]::Open($path,'Open','Write','ReadWrite')
+try { Check (@(Read-BenchPadTrace $path).Count -eq 4) 'An actively written shared log can be inspected without interrupting the game' }
+finally { $writer.Dispose() }
 $e=Receipt $r
 if (-not ($e.press_consumed -and $e.release_consumed -and [math]::Abs($e.held_ms-3000)-lt 1)) {
     Write-Host ($e|ConvertTo-Json -Compress)

@@ -1,7 +1,8 @@
 # Input receipt evidence only. A published/read pad is not proof of player
 # movement, a completed mission, correct visuals or a passing FPS result.
 function Read-BenchPadTrace([string]$Path) {
-    $reader = [IO.StreamReader]::new($Path)
+    $stream = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
+    $reader = [IO.StreamReader]::new($stream)
     try {
         while ($null -ne ($line = $reader.ReadLine())) {
             if (-not $line.Contains('benchmark pad reading')) { continue }
