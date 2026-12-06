@@ -34,6 +34,14 @@ puts **X2Win Launcher** on your desktop.
   saved settings, without the menu: for Steam, the taskbar or a desktop shortcut.
 - **SETUP & UPDATE** gets the newest version and rebuilds; **OPEN LOGS** opens the
   log folder when something goes wrong.
+- Opening the launcher plays the X2Win logo animation with its sound; closing it
+  plays the same animation backwards (`Intro=0` in launcher.ini leaves both out).
+
+<img src="docs/images/launcher-loading.png" alt="The loading window shown while the game starts" width="440">
+
+- While the game starts, a small loading window shows the logo, a spinner and a
+  progress bar, and closes once the game's own window is up. The launcher waits
+  minimized and comes back when the game ends.
 
 ### Two engines, picked for your graphics card
 
@@ -52,8 +60,11 @@ puts **X2Win Launcher** on your desktop.
 - **AMD, Intel and other cards:** X2Win's own engine:
   [Belobug's AMD version](https://github.com/Belobug/VIctory-Belobug-AMD),
   heavily changed (see [What X2Win changes in its engine](#what-x2win-changes-in-its-engine)).
-- **Settings > Engine** chooses one yourself. Both engines use the same saves,
-  and the saves are copied aside each time the engine changes.
+- **Settings > Engine** chooses one yourself. Where the old VIctory-NVIDIA is still
+  built in `engines\victory-nvidia`, it is offered there too; it was taken down,
+  so setup cannot download it any more.
+- All engines use the same saves, and the saves are copied aside each time the
+  engine changes.
 
 ### Settings
 
@@ -66,6 +77,15 @@ puts **X2Win Launcher** on your desktop.
 - With X2Win's own engine: graphics quality, console profile (Series X or S),
   brightness, output resolution, FSR, ray tracing, the graphics card, shader
   workers, keyboard and mouse, and the renderer patches.
+
+### Controls
+
+![Controls: GTA V's keys, rebindable](docs/images/launcher-controls.png)
+
+- **CONTROLS** sets the keyboard and mouse like GTA V on PC, for both engines:
+  click a key, then press the new key or mouse button. On foot and driving have
+  their own keys; getting in or out of a vehicle (F) switches between them, and
+  F4 switches them back if they get out of step.
 
 ### Add to Steam, pin to the taskbar
 
