@@ -56,3 +56,32 @@ Check ($scored.lines -eq 3 -and $scored.mean.fps -eq 20 -and $scored.gameplay_ve
 Check ($LASTEXITCODE -eq 1) 'An unverified run cannot report a completed gameplay window'
 $scored = Get-Content (Join-Path $dir 'summary.json') -Raw | ConvertFrom-Json
 Check ($scored.lines -eq 0 -and $null -eq $scored.mean.fps -and -not $scored.gameplay_verified) 'No fallback to cinematic scores when verification is missing'
+
+# Valid controls must not turn checkpoint work or a mission-failure screen
+# into a performance pass, and invalidation must retain the timer anchor.
+$marker.measurement_valid=$false; Publish $marker
+$read = Get-GameplayMarker $path $before.AddDays(-1)
+Check ($read -and -not $read.measurement_valid -and $read.at -eq $base.AddSeconds(10)) 'Excluding scoring preserves the original control and timer anchor'
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $bench -From $dir -Warmup 0 -Seconds 10 | Out-Null
+$scored = Get-Content (Join-Path $dir 'summary.json') -Raw | ConvertFrom-Json
+Check ($LASTEXITCODE -eq 1 -and $scored.gameplay_verified -and -not $scored.measurement_valid -and $scored.lines -eq 0 -and $null -eq $scored.mean.fps) 'Checkpoint-only control evidence cannot produce FPS scores'
+
+$marker.Remove('measurement_valid'); Publish $marker
+$read = Get-GameplayMarker $path $before.AddDays(-1)
+$qualification = Join-Path $dir 'measurement-qualification.json'
+foreach ($record in @(
+    @{measurement_valid=$false; reason='mission failed after opening menus'},
+    @{measurement_valid='false'; reason='wrong type'},
+    @{reason='missing validity'}
+)) {
+    [IO.File]::WriteAllText($qualification, ($record | ConvertTo-Json))
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $bench -From $dir -Warmup 0 -Seconds 10 | Out-Null
+    $scored = Get-Content (Join-Path $dir 'summary.json') -Raw | ConvertFrom-Json
+    Check ($LASTEXITCODE -eq 1 -and $scored.gameplay_verified -and -not $scored.complete_window -and -not $scored.measurement_valid -and $null -eq $scored.mean.fps) ('Disqualified or malformed record has no performance pass: ' + $record.reason)
+}
+[IO.File]::WriteAllText($qualification, '{')
+Check (-not (Get-GameplayQualification $dir $read).valid) 'Unreadable qualification fails closed'
+[IO.File]::WriteAllText($qualification, '{"measurement_valid":true}')
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $bench -From $dir -Warmup 0 -Seconds 10 | Out-Null
+$scored = Get-Content (Join-Path $dir 'summary.json') -Raw | ConvertFrom-Json
+Check ($LASTEXITCODE -eq 0 -and $scored.measurement_valid -and $scored.mean.fps -eq 20) 'Explicitly eligible valid gameplay still scores the original interval'

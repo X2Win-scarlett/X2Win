@@ -9,6 +9,10 @@ Draw counts identify a 3D scene, which can be a cutscene. They do NOT verify
 player control. For gameplay tests pass -GameplayMarker <json>, and publish
 that record only after inspecting before/after control screenshots. Without
 it the report explicitly labels gameplay unverified.
+Control evidence alone does not qualify an entire interval: a driver's
+measurement-qualification.json with measurement_valid=false excludes it from
+scoring (menus, failed missions, checkpoint preparation or broken visuals).
+Raw telemetry remains intact and the control anchor still bounds run time.
 
 .DESCRIPTION
 Each run gets a folder of its own (default: <cache_dir's parent>\bench\<time>-<label>)
@@ -471,7 +475,9 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
     $frameTimes = [double[]]@()
     $load = [ordered]@{}
     $verified = Get-GameplayMarker $facts.gameplay_marker $(if ($first) { $first } else { [datetime]::MinValue })
+    $qualification = Get-GameplayQualification $dir $verified
     $anchor = if ($facts.gameplay_marker) { if ($verified) { $verified.at } } elseif ($world) { $world.at }
+    if (-not $qualification.valid) { $anchor = $null }
     if ($anchor) {
         $from = $anchor.AddSeconds($Warmup)
         $to = $from.AddSeconds($Seconds)
@@ -520,6 +526,8 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
         } else {
             $completeWindow = $true
         }
+    } elseif (-not $qualification.valid) {
+        $notes.Add('measurement excluded: ' + $qualification.reason + '; raw telemetry retained; no performance scores')
     } else {
         $notes.Add($(if ($facts.gameplay_marker) { 'gameplay was not verified: no valid control-evidence marker; no gameplay scores' }
             else { 'no 3D scene anchor (no frame line with 500 draws or more)' }))
@@ -636,12 +644,16 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
         exit            = $facts.exit
         gameplay_marker = $facts.gameplay_marker
         gameplay_verified = [bool]$verified
+        measurement_valid = $qualification.valid
+        measurement_exclusion = if (-not $qualification.valid) { $qualification.reason } else { $null }
         gameplay_stage = if ($verified) { $verified.stage } else { $null }
         gameplay_at = if ($verified) { $verified.at.ToString('o') } else { $null }
         complete_window = $completeWindow -and "$($facts.exit)" -in @('stopped by the script', '0')
         peak_private_gb = $facts.peak_private_gb
         world_after_s   = if ($world -and $first) { [math]::Round(($world.at - $first).TotalSeconds) } else { $null }
-        window          = "$Warmup-$($Warmup + $Seconds) s after " + $(if ($facts.gameplay_marker) { 'verified gameplay' } else { 'the first 3D frame (may be a cutscene)' })
+        window          = if (-not $qualification.valid) { 'excluded from performance scoring' } else {
+            "$Warmup-$($Warmup + $Seconds) s after " + $(if ($facts.gameplay_marker) { 'verified gameplay' } else { 'the first 3D frame (may be a cutscene)' })
+        }
         lines           = $window.Count
         median          = $median
         mean            = $mean
@@ -684,6 +696,7 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
     }
     $md.Add('- first 3D scene after ' + $summary.world_after_s + ' s; window ' + $summary.window + ': ' + $window.Count + ' frame lines')
     $md.Add('- verified gameplay: ' + $summary.gameplay_verified + $(if ($verified) { ' (' + $verified.stage + ')' }))
+    $md.Add('- measurement eligible: ' + $summary.measurement_valid + $(if (-not $qualification.valid) { ' (' + $qualification.reason + ')' }))
     $md.Add('- shaders not translated: ' + $untranslated.Count + '; host pipelines refused: ' + $refused.Count +
         '; crashes.log lines: ' + $summary.crashes + '; exit: ' + $facts.exit + '; peak private memory: ' + $facts.peak_private_gb + ' GB')
     $md.Add('')
@@ -701,7 +714,8 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
                 (Format-Number $fgOn) + ' presents on, ' + (Format-Number $fgOff) + ' off, ' + (Format-Number $fgShown) + ' frames shown by it')
         }
     } else {
-        $md.Add('- p99 frame time: - (no frame times in the log; the frame log is on by default in diagnostics builds)')
+        $md.Add($(if (-not $qualification.valid) { '- p99 frame time: excluded from performance scoring; raw telemetry retained' }
+            else { '- p99 frame time: - (no frame times in the log; the frame log is on by default in diagnostics builds)' }))
     }
     if ($smooth) {
         $md.Add('- smoothness: ' + (Format-Number $smooth.pauses_per_min) + ' pauses (gaps over 150 ms) a minute, ' +
@@ -721,7 +735,8 @@ function Write-Summary([string]$dir, [hashtable]$facts) {
                 (Format-Number $_.s) + ': ' + (Format-Number $_.ms) + ' (' + $_.kind + ')' }) -join ', '))
         }
     } else {
-        $md.Add('- smoothness: - (no smoothness lines; diagnostics builds write them unless DARNER_SMOOTHNESS=0)')
+        $md.Add($(if (-not $qualification.valid) { '- smoothness: excluded from performance scoring; raw telemetry retained' }
+            else { '- smoothness: - (no smoothness lines; diagnostics builds write them unless DARNER_SMOOTHNESS=0)' }))
     }
     if ($flicker) {
         $md.Add('- flicker: ' + (Format-Number $flicker.flicker_per_min) + ' A-B-A events a minute, ' +
