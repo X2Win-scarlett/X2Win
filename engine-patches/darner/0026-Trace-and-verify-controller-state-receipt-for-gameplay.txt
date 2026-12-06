@@ -1,0 +1,264 @@
+From 27c53731ce7ffbb0dc13d6dcdc68b7190a99411c Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 23:29:31 -0500
+Subject: [PATCH 26/27] Trace and verify controller-state receipt for gameplay
+ benchmarks
+
+---
+ crates/darner-hle/src/modules/gameinput.rs | 30 ++++++++
+ docs/input-receipt-validation.md           | 25 ++++++
+ scripts/bench-input.ps1                    | 90 ++++++++++++++++++++++
+ scripts/tests/bench-input.Tests.ps1        | 60 +++++++++++++++
+ 4 files changed, 205 insertions(+)
+ create mode 100644 docs/input-receipt-validation.md
+ create mode 100644 scripts/bench-input.ps1
+ create mode 100644 scripts/tests/bench-input.Tests.ps1
+
+diff --git a/crates/darner-hle/src/modules/gameinput.rs b/crates/darner-hle/src/modules/gameinput.rs
+index a045307d..2a6a0f74 100644
+--- a/crates/darner-hle/src/modules/gameinput.rs
++++ b/crates/darner-hle/src/modules/gameinput.rs
+@@ -193,6 +193,22 @@ struct PadState {
+     right_y: f32,
+ }
+ 
++/// Opt-in benchmark diagnostics: pad states only, never typed keyboard text.
++fn input_trace_on() -> bool {
++    static ON: LazyLock<bool> = LazyLock::new(||
++        std::env::var_os("DARNER_INPUT_TRACE").is_some_and(|v| v == "1"));
++    *ON
++}
++
++fn trace_pad(phase: &str, device: usize, sequence: u64, input_us: u64, pad: &PadState) {
++    tracing::info!(
++        phase, device, sequence, input_us,
++        buttons = pad.buttons, lt = pad.left_trigger, rt = pad.right_trigger,
++        lx = pad.left_x, ly = pad.left_y, rx = pad.right_x, ry = pad.right_y,
++        "benchmark pad reading"
++    );
++}
++
+ /// The pads' readings written to a file, and played back from one, for test
+ /// runs nobody sits at: `DARNER_INPUT_RECORD=<file>` writes every change of
+ /// a pad's reading with the milliseconds since the first poll;
+@@ -1210,6 +1226,12 @@ impl State {
+             && (!was || slot.history.back().is_none_or(|r| r.value != value))
+         {
+             slot.sequence += 1;
++            // A benchmark driver must distinguish a command it appended
++            // from the controller reading the title can actually consume.
++            // Only changed pad states are traced, never keyboard contents.
++            if input_trace_on() && let Value::Pad(pad) = &value {
++                trace_pad("published", index, slot.sequence, now, pad);
++            }
+             if slot.history.len() == HISTORY {
+                 slot.history.pop_front();
+             }
+@@ -1975,6 +1997,14 @@ extern "system" fn gamepad_state(this: *const Reading, out: *mut PadState) -> bo
+             // SAFETY: checked non-null.
+             unsafe { out.write(*state) };
+             PAD_DELIVERED_TS.fetch_max(r.timestamp, Ordering::Relaxed);
++            if input_trace_on() {
++                static SEEN: [AtomicU64; DEVICES] = [const { AtomicU64::new(0) }; DEVICES];
++                // SAFETY: a reading holds one of our hub's permanently allocated devices.
++                let index = unsafe { (*r.device).index };
++                if SEEN[index].swap(r.sequence, Ordering::Relaxed) != r.sequence {
++                    trace_pad("consumed", index, r.sequence, r.timestamp, state);
++                }
++            }
+             true
+         }
+         _ => false,
+diff --git a/docs/input-receipt-validation.md b/docs/input-receipt-validation.md
+new file mode 100644
+index 00000000..bc9b0e37
+--- /dev/null
++++ b/docs/input-receipt-validation.md
+@@ -0,0 +1,25 @@
++# Benchmark input receipt
++
++`DARNER_INPUT_TRACE=1` logs changed controller readings when published to
++GameInput history and when the title requests their gamepad state. It is off
++by default and does not record typed keyboard text. Repeated reads of the
++same sequence are suppressed; historical reads can still appear.
++
++`scripts/bench-input.ps1` matches both phases by device, sequence, native
++timestamp and controller values. It checks a commanded press and a subsequent
++neutral release, including the requested hold duration. Published state alone,
++a different device, a stale reading or malformed telemetry cannot prove receipt.
++Receipt does not prove movement: visual player-control evidence is still
++required before a gameplay benchmark may be scored.
++
++Validation: 109 GameInput checks passed with 3 ignored, using the locked fast
++profile and GPU diagnostics. The 17 synthetic receipt checks passed in both
++Windows PowerShell 5.1 and PowerShell 7, including decimal-comma locale handling.
++The diagnostic executable built successfully. Early live startup logs show
++matching publication and consumption records. Active driving, combat, indoor
++and chase routes have not yet been validated with this trace.
++
++The user's later save was copied to a separate checkpoint folder and every
++one of its 56 files was verified by SHA-256. Test runs copy that checkpoint
++again; no benchmark writes to the original save or its backup. All logs,
++captures, manifests and save copies remain outside the source repository.
+diff --git a/scripts/bench-input.ps1 b/scripts/bench-input.ps1
+new file mode 100644
+index 00000000..fe37f52b
+--- /dev/null
++++ b/scripts/bench-input.ps1
+@@ -0,0 +1,90 @@
++# Input receipt evidence only. A published/read pad is not proof of player
++# movement, a completed mission, correct visuals or a passing FPS result.
++function Read-BenchPadTrace([string]$Path) {
++    $reader = [IO.StreamReader]::new($Path)
++    try {
++        while ($null -ne ($line = $reader.ReadLine())) {
++            if (-not $line.Contains('benchmark pad reading')) { continue }
++            try {
++                $line = $line -replace "$([char]27)\[[0-9;]*m", ''
++                $fields = @{}
++                foreach ($m in [regex]::Matches($line, '\b(\w+)=(?:"([^"]*)"|(\S+))')) {
++                    $fields[$m.Groups[1].Value] = if ($m.Groups[2].Success) { $m.Groups[2].Value } else { $m.Groups[3].Value }
++                }
++                if ($fields.phase -notin @('published', 'consumed')) { continue }
++                foreach ($name in @('device','sequence','input_us','buttons','lt','rt','lx','ly','rx','ry')) {
++                    if (-not $fields.ContainsKey($name)) { throw 'Incomplete pad record' }
++                }
++                $row = [ordered]@{
++                    at = [DateTimeOffset]::Parse(($line -split '\s+', 2)[0], [Globalization.CultureInfo]::InvariantCulture)
++                    phase = $fields.phase; device = [int]$fields.device
++                    sequence = [uint64]$fields.sequence; input_us = [uint64]$fields.input_us; buttons = [uint32]$fields.buttons
++                }
++                if ($row.device -lt 0 -or $row.device -gt 4) { throw 'Not a pad device' }
++                foreach ($axis in @('lt','rt','lx','ly','rx','ry')) {
++                    $v = [double]::Parse($fields[$axis], [Globalization.CultureInfo]::InvariantCulture)
++                    if ([double]::IsNaN($v) -or [double]::IsInfinity($v) -or [math]::Abs($v) -gt 1) { throw 'Invalid axis' }
++                    if ($axis -in @('lt','rt') -and $v -lt 0) { throw 'Invalid trigger' }
++                    $row[$axis] = $v
++                }
++                [pscustomobject]$row
++            } catch { Write-Verbose $_.Exception.Message; continue } # Invalid telemetry cannot prove receipt.
++        }
++    } finally { $reader.Dispose() }
++}
++
++function Test-BenchPadReceiptMatch($Published, $Consumed) {
++    if ($Published.phase -ne 'published' -or $Consumed.phase -ne 'consumed' -or
++        $Published.device -ne $Consumed.device -or $Published.sequence -ne $Consumed.sequence -or
++        $Published.input_us -ne $Consumed.input_us -or $Published.buttons -ne $Consumed.buttons -or
++        $Consumed.at -lt $Published.at) { return $false }
++    foreach ($axis in @('lt','rt','lx','ly','rx','ry')) {
++        if ([math]::Abs($Published.$axis - $Consumed.$axis) -gt 0.000001) { return $false }
++    }
++    return $true
++}
++
++function Get-BenchPadReceipt {
++    param(
++        [object[]]$Records, [DateTimeOffset]$Start,
++        [ValidateRange(0.2,60)][double]$HoldSeconds,
++        [ValidateSet('lt','rt','lx','ly','rx','ry','buttons')][string]$Control,
++        [double]$Value
++    )
++    if ([double]::IsNaN($Value) -or [double]::IsInfinity($Value) -or $Value -eq 0 -or
++        ($Control -ne 'buttons' -and [math]::Abs($Value) -gt 1) -or
++        ($Control -eq 'buttons' -and ($Value -lt 1 -or $Value -gt 16383 -or $Value -ne [math]::Floor($Value)))) {
++        throw 'Expected input must be a nonzero axis in [-1,1] or a gamepad button mask'
++    }
++    $end = $Start.AddSeconds($HoldSeconds)
++    $tolerance = [math]::Min(0.05, [math]::Abs($Value) / 4)
++    $press = $null; $release = $null
++    $published = @($Records | Where-Object phase -eq 'published' | Sort-Object at)
++    $consumed = @($Records | Where-Object phase -eq 'consumed' | Sort-Object at)
++    foreach ($p in $published) {
++        if ($p.at -lt $Start -or $p.at -gt $end) { continue }
++        $on = if ($Control -eq 'buttons') { ($p.buttons -band [uint32]$Value) -eq [uint32]$Value }
++            else { [math]::Abs($p.$Control - $Value) -le $tolerance }
++        if (-not $on) { continue }
++        $press = $consumed | Where-Object { $_.at -le $end.AddSeconds(0.5) -and (Test-BenchPadReceiptMatch $p $_) } | Select-Object -First 1
++        if ($press) { break }
++    }
++    if ($press) {
++        foreach ($p in $published) {
++            if ($p.device -ne $press.device -or $p.at -lt $end.AddSeconds(-0.1) -or $p.at -gt $end.AddSeconds(2)) { continue }
++            $off = if ($Control -eq 'buttons') { ($p.buttons -band [uint32]$Value) -eq 0 }
++                else { [math]::Abs($p.$Control) -le $tolerance }
++            if (-not $off) { continue }
++            $release = $consumed | Where-Object {
++                $_.at -ge $press.at.AddSeconds($HoldSeconds - 0.2) -and $_.at -le $end.AddSeconds(2) -and (Test-BenchPadReceiptMatch $p $_)
++            } | Select-Object -First 1
++            if ($release) { break }
++        }
++    }
++    [pscustomobject]@{
++        control=$Control; expected=$Value; press_consumed=[bool]$press; release_consumed=[bool]$release
++        press_delay_ms=if ($press) { ($press.at - $Start).TotalMilliseconds } else { $null }
++        held_ms=if ($release) { ($release.at - $press.at).TotalMilliseconds } else { $null }
++        visual_control_verified=$false
++    }
++}
+diff --git a/scripts/tests/bench-input.Tests.ps1 b/scripts/tests/bench-input.Tests.ps1
+new file mode 100644
+index 00000000..e8672df6
+--- /dev/null
++++ b/scripts/tests/bench-input.Tests.ps1
+@@ -0,0 +1,60 @@
++# Synthetic controller telemetry; no title, GPU or physical input needed.
++$ErrorActionPreference='Stop'
++. (Join-Path $PSScriptRoot '..\bench-input.ps1')
++$dir=Join-Path ([IO.Path]::GetTempPath()) ('darner-input-test-'+[guid]::NewGuid().ToString('N'))
++New-Item -ItemType Directory -Path $dir|Out-Null
++$path=Join-Path $dir 'trace.txt'
++$start=[DateTimeOffset]::UtcNow.AddMinutes(-1)
++function Check($ok,$text){if(-not $ok){throw $text};Write-Host "PASS: $text"}
++function Line($seconds,$phase,$sequence,$rt,$buttons=0,$device=4){
++    $at=$start.AddSeconds($seconds).ToString('o',[Globalization.CultureInfo]::InvariantCulture)
++    "$at INFO darner_hle::modules::gameinput: benchmark pad reading phase=`"$phase`" device=$device sequence=$sequence input_us=$($sequence*1000) buttons=$buttons lt=0 rt=$rt lx=0 ly=0 rx=0 ry=0"
++}
++function Read-Lines($lines){[IO.File]::WriteAllLines($path,[string[]]$lines);@(Read-BenchPadTrace $path)}
++function Receipt($records){Get-BenchPadReceipt -Records $records -Start $start -HoldSeconds 3 -Control rt -Value 1}
++$good=@((Line .05 published 2 1),(Line .06 consumed 2 1),(Line 3.05 published 3 0),(Line 3.06 consumed 3 0))
++$r=Read-Lines $good
++$e=Receipt $r
++if (-not ($e.press_consumed -and $e.release_consumed -and [math]::Abs($e.held_ms-3000)-lt 1)) {
++    Write-Host ($e|ConvertTo-Json -Compress)
++    Write-Host ('start='+$start.ToString('o')+'; rows='+$r.Count)
++    $r|ForEach-Object { Write-Host ($_|ConvertTo-Json -Compress) }
++}
++Check ($e.press_consumed -and $e.release_consumed -and [math]::Abs($e.held_ms-3000)-lt 1) 'Matched published/read press and release prove the requested hold'
++Check (-not $e.visual_control_verified) 'API receipt never certifies player movement or gameplay performance'
++$e=Receipt (Read-Lines @($good[0],$good[2]))
++Check (-not $e.press_consumed -and -not $e.release_consumed) 'Published states without title reads do not prove receipt'
++$e=Receipt (Read-Lines @($good[0],(Line .06 consumed 9 1),$good[2],$good[3]))
++Check (-not $e.press_consumed) 'A different sequence is not the commanded reading'
++$e=Receipt (Read-Lines @($good[0],(Line .06 consumed 2 .5),$good[2],$good[3]))
++Check (-not $e.press_consumed) 'Changed axis bytes cannot stand in for the published reading'
++$e=Receipt (Read-Lines @($good[0],(Line .06 consumed 2 1 0 0),$good[2],$good[3]))
++Check (-not $e.press_consumed) 'A different physical device cannot prove fallback-pad receipt'
++$e=Receipt (Read-Lines @((Line -1 published 2 1),(Line -.9 consumed 2 1),$good[2],$good[3]))
++Check (-not $e.press_consumed) 'A held input from before the command is excluded'
++$e=Receipt (Read-Lines @($good[0],$good[1],(Line 1 published 3 0),(Line 1.01 consumed 3 0)))
++Check ($e.press_consumed -and -not $e.release_consumed) 'An early release cannot prove the requested hold duration'
++$e=Receipt (Read-Lines @($good[0],$good[1],$good[2]))
++Check ($e.press_consumed -and -not $e.release_consumed) 'An unread neutral state does not prove release'
++$e=Receipt (Read-Lines @($good[0],(Line 3.4 consumed 2 1),$good[2],$good[3]))
++Check ($e.press_consumed -and -not $e.release_consumed) 'A delayed historical read cannot fabricate three seconds held'
++$e=Receipt (Read-Lines @(($good[0] -replace 'input_us=2000','input_us=1999'),$good[1],$good[2],$good[3]))
++Check (-not $e.press_consumed) 'The native input timestamp must also match'
++$invalid=@((Line 0 published 1 NaN),(Line 0 published 1 Infinity),(Line 0 published 1 2),(Line 0 published 1 -1),
++    (Line 0 published 1 0 0 5),($good[0]-replace ' sequence=2',''),($good[0]-replace 'buttons=0','buttons=4294967296'),'partial benchmark pad reading')
++Check ((Read-Lines $invalid).Count -eq 0) 'Nonfinite axes, invalid triggers/devices, overflow and partial records fail closed'
++$button=Read-Lines @((Line .05 published 2 0 20),(Line .06 consumed 2 0 20),(Line 3.05 published 3 0 16),(Line 3.06 consumed 3 0 16))
++$e=Get-BenchPadReceipt -Records $button -Start $start -HoldSeconds 3 -Control buttons -Value 4
++Check ($e.press_consumed -and $e.release_consumed) 'Button receipt respects the requested bit while other buttons remain held'
++$small=Read-Lines @((Line .05 published 2 .01),(Line .06 consumed 2 .01),(Line 3.05 published 3 0),(Line 3.06 consumed 3 0))
++$e=Get-BenchPadReceipt -Records $small -Start $start -HoldSeconds 3 -Control rt -Value .01
++Check ($e.press_consumed -and $e.release_consumed) 'Small analog commands remain distinguishable from neutral'
++$e=Get-BenchPadReceipt -Records $r -Start $start -HoldSeconds 3 -Control rt -Value .01
++Check (-not $e.press_consumed) 'A full trigger does not satisfy a small analog command'
++$ansi=@($good|ForEach-Object {"$([char]27)[32m$_$([char]27)[0m"})
++Check ((Receipt (Read-Lines $ansi)).release_consumed) 'Terminal colors cannot hide valid receipt records'
++$old=[Threading.Thread]::CurrentThread.CurrentCulture
++try{
++    [Threading.Thread]::CurrentThread.CurrentCulture=[Globalization.CultureInfo]::GetCultureInfo('fr-FR')
++    Check ((Receipt (Read-Lines $good)).release_consumed) 'Receipt parsing is independent of decimal-comma locale'
++}finally{[Threading.Thread]::CurrentThread.CurrentCulture=$old}

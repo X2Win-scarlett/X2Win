@@ -1,0 +1,39 @@
+From b1d5a0736beb3231d26034d771370c231321578d Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 23:32:07 -0500
+Subject: [PATCH 27/27] Read controller traces while the running game still
+ writes its log
+
+---
+ scripts/bench-input.ps1             | 3 ++-
+ scripts/tests/bench-input.Tests.ps1 | 3 +++
+ 2 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/scripts/bench-input.ps1 b/scripts/bench-input.ps1
+index fe37f52b..f55ae9de 100644
+--- a/scripts/bench-input.ps1
++++ b/scripts/bench-input.ps1
+@@ -1,7 +1,8 @@
+ # Input receipt evidence only. A published/read pad is not proof of player
+ # movement, a completed mission, correct visuals or a passing FPS result.
+ function Read-BenchPadTrace([string]$Path) {
+-    $reader = [IO.StreamReader]::new($Path)
++    $stream = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
++    $reader = [IO.StreamReader]::new($stream)
+     try {
+         while ($null -ne ($line = $reader.ReadLine())) {
+             if (-not $line.Contains('benchmark pad reading')) { continue }
+diff --git a/scripts/tests/bench-input.Tests.ps1 b/scripts/tests/bench-input.Tests.ps1
+index e8672df6..b23a6c1e 100644
+--- a/scripts/tests/bench-input.Tests.ps1
++++ b/scripts/tests/bench-input.Tests.ps1
+@@ -14,6 +14,9 @@ function Read-Lines($lines){[IO.File]::WriteAllLines($path,[string[]]$lines);@(R
+ function Receipt($records){Get-BenchPadReceipt -Records $records -Start $start -HoldSeconds 3 -Control rt -Value 1}
+ $good=@((Line .05 published 2 1),(Line .06 consumed 2 1),(Line 3.05 published 3 0),(Line 3.06 consumed 3 0))
+ $r=Read-Lines $good
++$writer=[IO.File]::Open($path,'Open','Write','ReadWrite')
++try { Check (@(Read-BenchPadTrace $path).Count -eq 4) 'An actively written shared log can be inspected without interrupting the game' }
++finally { $writer.Dispose() }
+ $e=Receipt $r
+ if (-not ($e.press_consumed -and $e.release_consumed -and [math]::Abs($e.held_ms-3000)-lt 1)) {
+     Write-Host ($e|ConvertTo-Json -Compress)

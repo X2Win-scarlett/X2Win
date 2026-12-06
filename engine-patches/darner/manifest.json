@@ -1,7 +1,7 @@
 {
   "base_commit": "f3840d73d3504c30218debfbc8795b9225447317",
-  "result_tree": "476bec67d7b0af6d5c4933d4a78ef7ad31ee80d6",
-  "source_commit": "747913da09d1e16760d3e8f0fb2b079e45596f99",
+  "result_tree": "ceccd6fa5dd34071abdb6a55f1174ae681f8fc8b",
+  "source_commit": "b1d5a0736beb3231d26034d771370c231321578d",
   "patches": [
     {
       "file": "0001-Mouse-and-keyboard-driving-keys-from-bindings-driving..txt",
@@ -102,6 +102,14 @@
     {
       "file": "0025-Keep-queued-diagnostic-captures-when-immediate-readbac.txt",
       "sha256": "fa2ff0fcfd40cc146c93758195346430796d5e2861e31a88fe152ffae4049724"
+    },
+    {
+      "file": "0026-Trace-and-verify-controller-state-receipt-for-gameplay.txt",
+      "sha256": "ce0378c2a3733b3c7707a28d74037849600fb75cf50ba5092fae4442e0d3e4c0"
+    },
+    {
+      "file": "0027-Read-controller-traces-while-the-running-game-still-wr.txt",
+      "sha256": "1364ae2ea9acae46e2c1936ca496d29d9d48a89a831d930261b9e646a91a79b1"
     }
   ]
 }
