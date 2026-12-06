@@ -1,0 +1,150 @@
+From aa53ba83bf75207a0a1194e0614ea248cf42f2ab Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 09:18:11 -0500
+Subject: [PATCH] Batch descriptor resource retirements behind a conservative
+ shared deadline
+
+Opt in with DARNER_RETIRE_BATCH=1 or a diagnostic A/B phase. Preserve the maximum per-resource retirement sample and existing lag; reduce shard mutex acquisitions without releasing any reference before its sampled deadline.
+---
+ crates/darner-gpu/src/descriptor/host.rs |  8 +--
+ crates/darner-gpu/src/host.rs            | 73 +++++++++++++++++++++++-
+ 2 files changed, 74 insertions(+), 7 deletions(-)
+
+diff --git a/crates/darner-gpu/src/descriptor/host.rs b/crates/darner-gpu/src/descriptor/host.rs
+index ca33ae43..57bcdf67 100644
+--- a/crates/darner-gpu/src/descriptor/host.rs
++++ b/crates/darner-gpu/src/descriptor/host.rs
+@@ -5911,9 +5911,7 @@ impl HostHeap {
+         }
+         // Use the normal submission retirement path with the slot locks
+         // and allocator lock released.
+-        for resource in retired {
+-            crate::host::retire_resource(resource);
+-        }
++        crate::host::retire_resources(retired);
+     }
+ 
+     /// Takes the resources the taken dynamic slots `at..at + n` keep into
+@@ -5990,9 +5988,7 @@ impl HostHeap {
+             }
+             self.free.store(slots.free(), std::sync::atomic::Ordering::Relaxed);
+         }
+-        for resource in retired {
+-            crate::host::retire_resource(resource);
+-        }
++        crate::host::retire_resources(retired);
+     }
+ 
+     /// Number of currently free dynamic slots (for tests).
+diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
+index dc3fc84e..d1e683ba 100644
+--- a/crates/darner-gpu/src/host.rs
++++ b/crates/darner-gpu/src/host.rs
+@@ -1197,6 +1197,52 @@ pub(crate) fn retire_resource(object: ID3D12Resource) {
+         .push_back((started, Retired::Resource(object)));
+ }
+ 
++/// A descriptor-release batch already owns these references. Publish them
++/// under one shard lock, retaining the most conservative sampled deadline.
++/// Off by default until measured (`DARNER_RETIRE_BATCH=1`, or diagnostic A/B).
++pub(crate) fn retire_resources(objects: Vec<ID3D12Resource>) {
++    if objects.len() < 2 || !crate::asked_for!("DARNER_RETIRE_BATCH") {
++        for object in objects { retire_resource(object); }
++        return;
++    }
++    let count = objects.len() as u64;
++    // STARTED + queued is sampled separately today and may go backwards as
++    // queued parts are joined. Never replace the batch with its last sample:
++    // that could release an earlier reference sooner than its sampled mark.
++    let started = retirement_batch_mark(objects.len(), || {
++        let queued = crate::queue::queued();
++        STARTED.load(Ordering::Acquire) + queued
++    });
++    if bury_lag() == 0 && started <= FINISHED.load(Ordering::Acquire) {
++        RETIREMENTS[0].fetch_add(count, Ordering::Relaxed);
++        drop(objects);
++        return;
++    }
++    RETIREMENTS[1].fetch_add(count, Ordering::Relaxed);
++    RETIRE_BATCHES[0].fetch_add(1, Ordering::Relaxed);
++    RETIRE_BATCHES[1].fetch_add(count, Ordering::Relaxed);
++    retired_shard().lock().unwrap_or_else(|e| e.into_inner())
++        .push_batch(started, objects.into_iter().map(Retired::Resource));
++}
++
++fn retirement_batch_mark(count: usize, mut mark: impl FnMut() -> u64) -> u64 {
++    (0..count).map(|_| mark()).max().unwrap_or(0)
++}
++
++static RETIRE_BATCHES: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
++
++fn retirement_batch_line(frames: f64) {
++    let batches = RETIRE_BATCHES[0].swap(0, Ordering::Relaxed);
++    let resources = RETIRE_BATCHES[1].swap(0, Ordering::Relaxed);
++    if batches != 0 {
++        tracing::info!(
++            "resource retirement batching per frame (DARNER_RETIRE_BATCH): {:.1} batches, {:.0} resources, {:.0} shard lock acquisitions avoided",
++            batches as f64 / frames, resources as f64 / frames,
++            resources.saturating_sub(batches) as f64 / frames
++        );
++    }
++}
++
+ /// How many submissions later than it could (the last one that may use it
+ /// has finished) an object let go is dropped, and a host list that has run
+ /// is reset, about two frames: the device losses of the night of 2026-11-25
+@@ -1262,6 +1308,10 @@ impl<T> RetirementQueue<T> {
+         self.entries.push_back(entry);
+     }
+ 
++    fn push_batch(&mut self, started: u64, objects: impl IntoIterator<Item = T>) {
++        for object in objects { self.push_back((started, object)); }
++    }
++
+     #[cfg(test)]
+     fn len(&self) -> usize {
+         self.entries.len()
+@@ -1414,7 +1464,7 @@ fn bury_shards(shards: &[Mutex<RetirementQueue<Retired>>], finished: u64) {
+ 
+ #[cfg(test)]
+ mod bury_tests {
+-    use super::{RETIRED, Retired, RetirementBacklog, RetirementQueue, bury, bury_lag, bury_shards};
++    use super::{RETIRED, Retired, RetirementBacklog, RetirementQueue, bury, bury_lag, bury_shards, retirement_batch_mark};
+     use std::collections::VecDeque;
+     use std::sync::{Arc, Mutex};
+     use std::sync::atomic::{AtomicBool, Ordering};
+@@ -1426,6 +1476,26 @@ mod bury_tests {
+         }
+     }
+ 
++    #[test]
++    fn a_retirement_batch_waits_for_the_largest_sample_even_when_marks_fall() {
++        let mut samples = [7, 12, 8].into_iter();
++        let mark = retirement_batch_mark(3, || samples.next().unwrap());
++        let dropped = Arc::new(AtomicBool::new(false));
++        let mut queue = RetirementQueue::new();
++        queue.push_batch(mark, (0..3).map(|_| Flag(dropped.clone())));
++        let mut ready = Vec::new();
++        queue.select_ready(8, &mut ready);
++        assert!(ready.is_empty());
++        assert_eq!(queue.len(), 3);
++        assert!(!dropped.load(Ordering::Acquire));
++        queue.select_ready(12, &mut ready);
++        assert_eq!(ready.len(), 3);
++        assert!(ready.iter().all(|(at, _)| *at == 12));
++        assert!(!dropped.load(Ordering::Acquire));
++        drop(ready);
++        assert!(dropped.load(Ordering::Acquire));
++    }
++
+     #[test]
+     fn retirement_order_counts_ready_entries_hidden_behind_the_head() {
+         let retired = VecDeque::from([(120, ()), (100, ()), (105, ()), (109, ())]);
+@@ -19481,6 +19551,7 @@ impl Meter {
+         crate::indirect::merge::line(frames);
+         upq::line(frames);
+         crate::shadow::exact_line(frames);
++        retirement_batch_line(frames);
+         crate::shadow::class_line(frames);
+         crate::descriptor::sync_line(frames);
+         late_line(frames);
