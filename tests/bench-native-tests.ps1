@@ -16,6 +16,13 @@ Check 'fault stops even without end marker' ($begin+'native faulted (0xC0000005)
 Check 'missing result cannot qualify' ($begin+$end) 'invalid' $false
 Check 'old fault does not poison current command' ('old faulted'+$begin+$answer+$end) 'complete' $true
 Check 'forged number cannot qualify' ($begin+$answer.Replace('= 2','= 22')+$end) 'invalid' $false
+$started=Get-Date
+$record=[pscustomobject]@{Name='darner.exe';ProcessId=123;CreationDate=$started;CommandLine='darner.exe play game.exe --set "DARNER_KEYS_FILE=C:\trial\keys.txt" --set "DARNER_CAPTURE=C:\trial\frames"'}
+if (-not (Test-BenchNativeOwnerRecord $record 123 $started 'C:\trial')) { throw 'Actual play command shape was refused' }
+if (Test-BenchNativeOwnerRecord $record 123 $started 'C:\different') { throw 'Different run was accepted' }
+if (Test-BenchNativeOwnerRecord $record 123 ($started.AddSeconds(1)) 'C:\trial') { throw 'Reused process identity was accepted' }
+$decoded=@{creation_time=$started.ToString('o')} | ConvertTo-Json | ConvertFrom-Json
+if (-not (Test-BenchNativeOwnerRecord $record 123 ([datetime]$decoded.creation_time) 'C:\trial')) { throw 'JSON date precision was lost' }
 $temp=Join-Path ([IO.Path]::GetTempPath()) ('x2win-native-owner-' + [guid]::NewGuid().ToString('N'))
 $run=Join-Path $temp 'run'
 $profile=Join-Path $temp 'profile'
@@ -33,4 +40,4 @@ try {
     Remove-Item -LiteralPath (Join-Path $run 'native-session.json') -ErrorAction SilentlyContinue
     foreach($directory in @($mods,$profile,$run,$temp)){Remove-Item -LiteralPath $directory -ErrorAction SilentlyContinue}
 }
-Write-Output '9 native receipt and ownership checks passed; live integration is a separate test.'
+Write-Output '13 native receipt and ownership checks passed; live integration is a separate test.'

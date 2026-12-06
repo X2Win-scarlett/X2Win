@@ -1,5 +1,13 @@
 # Native commands are confined to an explicitly owned, isolated benchmark.
 # A changed wanted-level value does not prove police engagement or a passing FPS test.
+function Test-BenchNativeOwnerRecord {
+    param($Process, [int]$NativeId, [datetime]$Started, [string]$RunPath)
+    [bool]($Process -and $Process.Name -eq 'darner.exe' -and $Process.ProcessId -eq $NativeId -and
+        $Process.CreationDate -eq $Started -and $Process.CommandLine -and
+        $Process.CommandLine.Contains('DARNER_KEYS_FILE=' + $RunPath + '\keys.txt') -and
+        $Process.CommandLine.Contains('DARNER_CAPTURE=' + $RunPath + '\frames'))
+}
+
 function Get-BenchWantedReceipt {
     param([string]$Text, [string]$Nonce, [ValidateRange(0,5)][int]$Level)
     if ($Nonce -notmatch '^x2win-wanted-[a-f0-9]{32}$') { throw 'Invalid command nonce' }
@@ -31,11 +39,12 @@ function Invoke-BenchWantedLevel {
     $session = Get-Content -LiteralPath (Join-Path $runPath 'native-session.json') -Raw -ErrorAction Stop | ConvertFrom-Json
     if ($session.mod_path -ne $modPath -or $session.isolated -ne $true) { throw 'No matching isolated mod session' }
     $nativeId = [int]$session.native_pid
-    $started = [datetime]::Parse($session.creation_time)
+    # PowerShell 7 may already decode ISO JSON dates as DateTime. Parsing its
+    # display string again loses fractional seconds and rejects the same process.
+    $started = [datetime]$session.creation_time
     function Confirm-BenchNativeOwner {
         $p = Get-CimInstance Win32_Process -Filter "ProcessId=$nativeId" -ErrorAction Stop
-        if (-not $p -or $p.Name -ne 'darner.exe' -or $p.CreationDate -ne $started -or
-            -not $p.CommandLine.Contains($runPath + '\data')) { throw 'Owned game ended or changed' }
+        if (-not (Test-BenchNativeOwnerRecord $p $nativeId $started $runPath)) { throw 'Owned game ended or changed' }
     }
     Confirm-BenchNativeOwner
     $nonce = 'x2win-wanted-' + [guid]::NewGuid().ToString('N')
