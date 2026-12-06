@@ -1,0 +1,48 @@
+From 2c96a4702d576fbc7e481cebc9906d0c489b18ed Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 09:42:26 -0500
+Subject: [PATCH] Measure fast memory publication in diagnostic phases
+
+Keep the normal default off and retain both lock-based and mirrored notes. Allow an in-run comparison of the existing fast-publication path. Tolerate an exited launcher when sampling private memory; system safety guards are unchanged.
+---
+ crates/darner-gpu/src/watch.rs | 7 +++++++
+ scripts/bench.ps1              | 5 ++++-
+ 2 files changed, 11 insertions(+), 1 deletion(-)
+
+diff --git a/crates/darner-gpu/src/watch.rs b/crates/darner-gpu/src/watch.rs
+index 97f40751..c45b4a28 100644
+--- a/crates/darner-gpu/src/watch.rs
++++ b/crates/darner-gpu/src/watch.rs
+@@ -2844,6 +2844,13 @@ static HELD_BITS: Bits = Bits::new();
+ /// already-published words and `guard()` uses word-level `absent & !held`
+ /// (`DARNER_FAST_PUBLISH=1`; off until a run checks that no title write is missed).
+ fn fast_publish() -> bool {
++    // The clean/held mirrors are maintained in both modes. Changing a
++    // diagnostic phase only selects which reader consumes those notes;
++    // it never changes protection, fault handling, or the notes themselves.
++    #[cfg(all(windows, any(feature = "diagnostics", feature = "ab")))]
++    if let Some(on) = crate::switched("DARNER_FAST_PUBLISH") {
++        return on;
++    }
+     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+     *ON.get_or_init(|| crate::switch::on("DARNER_FAST_PUBLISH"))
+ }
+diff --git a/scripts/bench.ps1 b/scripts/bench.ps1
+index e26b3007..122388f8 100644
+--- a/scripts/bench.ps1
++++ b/scripts/bench.ps1
+@@ -1251,7 +1251,10 @@ try {
+         }
+         # The title runs in a child process: the largest process owned by this run.
+         $title = Get-BenchProcesses | Sort-Object PrivateMemorySize64 -Descending | Select-Object -First 1
+-        $mem = if ($title) { $title.PrivateMemorySize64 } else { 0 }
++        # The launcher can exit between discovery and this sample while its
++        # title child starts. Missing one private-memory sample must not abort
++        # the run; the independent system memory guard above still applies.
++        $mem = if ($title) { try { $title.PrivateMemorySize64 } catch { 0 } } else { 0 }
+         if ($mem -gt $peak) { $peak = $mem }
+         if ($SampleEvery -gt 0 -and $t - $lastSample -ge $SampleEvery) { Add-Sample $title; $lastSample = $t }
+         if (-not $worldAt) {
+-- 
+2.55.0.windows.5
+

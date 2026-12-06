@@ -1,7 +1,7 @@
 {
   "base_commit": "f3840d73d3504c30218debfbc8795b9225447317",
-  "result_tree": "69b49408dd0699ae3f97d091e93c281688e5f2c1",
-  "source_commit": "aa53ba83bf75207a0a1194e0614ea248cf42f2ab",
+  "result_tree": "1cdd38d0d7b94c7a5f8b9a97fe17b84903a659c4",
+  "source_commit": "2c96a4702d576fbc7e481cebc9906d0c489b18ed",
   "patches": [
     {
       "file": "0001-Mouse-and-keyboard-driving-keys-from-bindings-driving..txt",
@@ -122,6 +122,10 @@
     {
       "file": "0030-Batch-descriptor-resource-retirements-behind-a-conservative-deadline.txt",
       "sha256": "988db8103be1610182ee767896600cc897fbf1f15e57f2599d3b06b93624cfb5"
+    },
+    {
+      "sha256": "dc97ae32d884f7530f494da7b14f0df30a0534476d4097e6fbdb9b733c67c700",
+      "file": "0031-Measure-fast-memory-publication-in-diagnostic-phases.txt"
     }
   ]
 }

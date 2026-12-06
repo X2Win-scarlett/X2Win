@@ -27,7 +27,7 @@ and exclusion of checkpoint-only or failed trials from performance scoring.
 Experimental streaming switches remain off by default; the recipe does not
 import delayed unmapping. Queued diagnostic capture also retains its readback
 copy and reports submission versus image-save timings; that experimental
-option remains off by default. The source recipe is recorded at `aa53ba83`;
+option remains off by default. The source recipe is recorded at `2c96a470`;
 it is not a promise of a completed, stutter-free gameplay test.
 
 Build/test outputs, game saves, captures, caches and executables are excluded.
@@ -47,5 +47,19 @@ normal launches or establish an FPS improvement.
 Resource-retirement batching (`DARNER_RETIRE_BATCH=1`) is an off-by-default
 performance experiment. It publishes a descriptor batch under one shard lock
 and retains the maximum sampled deadline without reducing the existing lag.
-Eleven retirement tests and two descriptor-release tests passed; a live FPS
-benefit remains unverified.
+Eleven retirement tests and two descriptor-release tests passed. A local
+on-foot comparison measured 43.588 ms off versus 42.994 ms on, but no consistent
+tail-latency improvement; this is not a freeze fix and remains disabled.
+
+Diagnostic phases can also compare the existing `DARNER_FAST_PUBLISH` path
+against locked publication. Both modes maintain the same clean/held mirrors;
+normal launches retain the existing off-by-default setting. This enables
+measurement, not a claim of improved game performance. The benchmark also
+tolerates a disappearing launcher during a private-memory sample while
+retaining its separate system-memory and disk safety guards.
+In one local on-foot A/B run, comparable phases measured 38.971 ms off versus
+38.867 ms on; mean phase p99 was worse when enabled. This is not a useful
+freeze fix and the normal profile remains unchanged. Ten concurrent watcher
+tests passed with the fast path enabled. The broader watcher suite had an
+intermittent reservation-journal test failure in both enabled and disabled
+runs; it passed alone in both modes. No full-workspace pass is claimed.
