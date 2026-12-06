@@ -193,6 +193,22 @@ struct PadState {
     right_y: f32,
 }
 
+/// Opt-in benchmark diagnostics: pad states only, never typed keyboard text.
+fn input_trace_on() -> bool {
+    static ON: LazyLock<bool> = LazyLock::new(||
+        std::env::var_os("DARNER_INPUT_TRACE").is_some_and(|v| v == "1"));
+    *ON
+}
+
+fn trace_pad(phase: &str, device: usize, sequence: u64, input_us: u64, pad: &PadState) {
+    tracing::info!(
+        phase, device, sequence, input_us,
+        buttons = pad.buttons, lt = pad.left_trigger, rt = pad.right_trigger,
+        lx = pad.left_x, ly = pad.left_y, rx = pad.right_x, ry = pad.right_y,
+        "benchmark pad reading"
+    );
+}
+
 /// The pads' readings written to a file, and played back from one, for test
 /// runs nobody sits at: `DARNER_INPUT_RECORD=<file>` writes every change of
 /// a pad's reading with the milliseconds since the first poll;
@@ -1210,6 +1226,12 @@ impl State {
             && (!was || slot.history.back().is_none_or(|r| r.value != value))
         {
             slot.sequence += 1;
+            // A benchmark driver must distinguish a command it appended
+            // from the controller reading the title can actually consume.
+            // Only changed pad states are traced, never keyboard contents.
+            if input_trace_on() && let Value::Pad(pad) = &value {
+                trace_pad("published", index, slot.sequence, now, pad);
+            }
             if slot.history.len() == HISTORY {
                 slot.history.pop_front();
             }
@@ -1975,6 +1997,14 @@ extern "system" fn gamepad_state(this: *const Reading, out: *mut PadState) -> bo
             // SAFETY: checked non-null.
             unsafe { out.write(*state) };
             PAD_DELIVERED_TS.fetch_max(r.timestamp, Ordering::Relaxed);
+            if input_trace_on() {
+                static SEEN: [AtomicU64; DEVICES] = [const { AtomicU64::new(0) }; DEVICES];
+                // SAFETY: a reading holds one of our hub's permanently allocated devices.
+                let index = unsafe { (*r.device).index };
+                if SEEN[index].swap(r.sequence, Ordering::Relaxed) != r.sequence {
+                    trace_pad("consumed", index, r.sequence, r.timestamp, state);
+                }
+            }
             true
         }
         _ => false,
