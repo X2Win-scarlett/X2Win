@@ -1251,7 +1251,10 @@ try {
         }
         # The title runs in a child process: the largest process owned by this run.
         $title = Get-BenchProcesses | Sort-Object PrivateMemorySize64 -Descending | Select-Object -First 1
-        $mem = if ($title) { $title.PrivateMemorySize64 } else { 0 }
+        # The launcher can exit between discovery and this sample while its
+        # title child starts. Missing one private-memory sample must not abort
+        # the run; the independent system memory guard above still applies.
+        $mem = if ($title) { try { $title.PrivateMemorySize64 } catch { 0 } } else { 0 }
         if ($mem -gt $peak) { $peak = $mem }
         if ($SampleEvery -gt 0 -and $t - $lastSample -ge $SampleEvery) { Add-Sample $title; $lastSample = $t }
         if (-not $worldAt) {

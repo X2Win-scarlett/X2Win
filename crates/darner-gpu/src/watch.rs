@@ -2844,6 +2844,13 @@ static HELD_BITS: Bits = Bits::new();
 /// already-published words and `guard()` uses word-level `absent & !held`
 /// (`DARNER_FAST_PUBLISH=1`; off until a run checks that no title write is missed).
 fn fast_publish() -> bool {
+    // The clean/held mirrors are maintained in both modes. Changing a
+    // diagnostic phase only selects which reader consumes those notes;
+    // it never changes protection, fault handling, or the notes themselves.
+    #[cfg(all(windows, any(feature = "diagnostics", feature = "ab")))]
+    if let Some(on) = crate::switched("DARNER_FAST_PUBLISH") {
+        return on;
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| crate::switch::on("DARNER_FAST_PUBLISH"))
 }
