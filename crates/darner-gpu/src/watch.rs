@@ -5525,6 +5525,12 @@ static RANGES: rangelock::RangeLock = rangelock::RangeLock::new();
 /// `DARNER_RANGE_LOCK=1`: reads of title memory in place hold only their
 /// range ([`RANGES`]); off by default, every read holds [`MAPPING`].
 pub(crate) fn range_lock() -> bool {
+    // Writers always hold both lock kinds (see RANGES). Readers already
+    // in flight therefore stay protected when a diagnostic phase changes.
+    #[cfg(all(windows, any(feature = "diagnostics", feature = "ab")))]
+    if let Some(on) = crate::switched("DARNER_RANGE_LOCK") {
+        return on;
+    }
     use std::sync::atomic::Ordering::Relaxed;
     // 0 not asked yet, 1 off, 2 on.
     match RANGE_LOCK.load(Relaxed) {
@@ -6559,6 +6565,38 @@ mod tests {
         MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualFree,
     };
     const MEM_WRITE_WATCH: u32 = 0x20_0000;
+
+    #[test]
+    fn readers_keep_their_protection_across_a_range_lock_mode_change() {
+        use std::sync::mpsc::{channel, RecvTimeoutError};
+        use std::time::Duration;
+        let _serial = one_view_test();
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) { set_range_lock(self.0); }
+        }
+        let _restore = Restore(range_lock());
+        // These are lock coordinates only; no memory is read or remapped.
+        const AT: usize = 0x7f00_0000_0000;
+        for was in [false, true] {
+            set_range_lock(was);
+            let reading = title_memory_reading_of(AT, 4096);
+            set_range_lock(!was);
+            let (started, beginning) = channel();
+            let (done, arrived) = channel();
+            let writer = std::thread::spawn(move || {
+                started.send(()).unwrap();
+                let _changing = title_memory_remapping_of(&[(AT, 4096)]);
+                done.send(()).unwrap();
+            });
+            beginning.recv_timeout(Duration::from_secs(2)).unwrap();
+            let before_drop = arrived.recv_timeout(Duration::from_millis(30));
+            drop(reading);
+            assert!(matches!(before_drop, Err(RecvTimeoutError::Timeout)), "an old-mode reader was overtaken");
+            arrived.recv_timeout(Duration::from_secs(2)).unwrap();
+            writer.join().unwrap();
+        }
+    }
 
     #[test]
     fn ranges_asked_ahead_join_within_the_gap_alone() {
