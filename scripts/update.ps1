@@ -60,39 +60,11 @@ try {
 
     $engine = Join-Path $root 'engines\darner'
     if ((Test-Path (Join-Path $engine '.git')) -and (Touched '^(engine-patches/darner/|scripts/(make-icon|apply-engine-fixes)\.ps1$|launcher/logo/)')) {
-        $recipe = Get-Content (Join-Path $root 'engine-patches\darner\manifest.json') -Raw -ErrorAction Stop | ConvertFrom-Json
-        $build = $true
-        if ((git -C $engine rev-parse 'HEAD^{tree}') -ne $recipe.result_tree) {
-            # Only a checkout Setup made from the recipe is moved to the new recipe; one with
-            # its own changes is somebody's work and stays as it is.
-            $subject = git -C $engine log -1 --format=%s
-            $clean = @(git -C $engine status --porcelain).Count -eq 0
-            if ($clean -and $subject -eq 'Apply the verified X2Win source recipe (provenance: engine-patches/darner)') {
-                Say step 'Moving Darner to the new recipe'
-                $before = git -C $engine rev-parse HEAD
-                git -C $engine cat-file -e "$($recipe.base_commit)^{commit}" 2>$null
-                if ($LASTEXITCODE -ne 0) {
-                    # The same places Setup downloads from (scripts\setup.ps1).
-                    foreach ($src in 'https://git.gtahub.st/TrustNo1/Darner.git', 'https://github.com/tyr0nsur/Darner.git', 'https://codefloe.com/TrustNo1/Darner') {
-                        git @noLogin -C $engine fetch --quiet $src $recipe.base_commit 2>&1 | ForEach-Object { "$_" }
-                        if ($LASTEXITCODE -eq 0) { break }
-                    }
-                }
-                try {
-                    git -C $engine checkout --quiet --detach $recipe.base_commit
-                    if ($LASTEXITCODE -ne 0) { throw 'the new source base could not be downloaded' }
-                    powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'apply-engine-fixes.ps1') -EngineRoot $engine 2>&1 | ForEach-Object { "$_" }
-                    if ($LASTEXITCODE -ne 0) { throw 'the new recipe did not apply' }
-                } catch {
-                    git -C $engine checkout --quiet --force --detach $before
-                    Say note "Darner kept its earlier version ($_)."
-                    $build = $false
-                }
-            } else {
-                Say note 'Darner here has its own changes: kept as it is, and not rebuilt.'
-                $build = $false
-            }
-        }
+        Say step 'Checking Darner against the new recipe'
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'upgrade-engine.ps1') -EngineRoot $engine 2>&1 | ForEach-Object { "$_" }
+        $build = $LASTEXITCODE -eq 0
+        if ($LASTEXITCODE -eq 2) { Say note 'Darner here has its own changes: kept as it is, and not rebuilt.' }
+        elseif (-not $build) { Say note 'Darner kept its earlier version (the new recipe could not be applied).' }
         if ($build) {
             Say step 'Building Darner (the NVIDIA engine, about 10 minutes)'
             $icon = Join-Path $root 'target\x2win-icon\x2win.ico'
@@ -107,21 +79,13 @@ try {
     $restart = $false
     if (Touched '^(launcher/|crates/victory-gpu/src/controls\.rs$|scripts/build-launcher\.ps1$)') {
         Say step 'Building the launcher'
-        # It skips programs that are running; the running launcher is swapped below.
+        $launcher = Join-Path $root 'X2Win Launcher.exe'
+        $was = if (Test-Path $launcher) { (Get-FileHash $launcher).Hash }
         # In its own process: it runs with 'Stop' and must not see this script's redirection.
+        # It swaps in the new programs even while they run (see build-launcher.ps1).
         powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'build-launcher.ps1') 2>&1 | ForEach-Object { "$_" }
         if ($LASTEXITCODE -ne 0) { throw 'The launcher did not build.' }
-        $built = Join-Path $root 'launcher\target\release\x2win-launcher.exe'
-        $launcher = Join-Path $root 'X2Win Launcher.exe'
-        if ((Test-Path $launcher) -and (Get-FileHash $built).Hash -ne (Get-FileHash $launcher).Hash) {
-            # Windows lets a running program be renamed (not overwritten): the old one
-            # keeps running from the new name until it closes; the next start removes it.
-            Remove-Item "$launcher.old" -Force -ErrorAction SilentlyContinue
-            Move-Item -LiteralPath $launcher -Destination "$launcher.old" -Force -ErrorAction Stop
-            try { Copy-Item -LiteralPath $built -Destination $launcher -Force -ErrorAction Stop }
-            catch { Move-Item -LiteralPath "$launcher.old" -Destination $launcher -Force; throw }
-            $restart = $true
-        }
+        $restart = (Test-Path $launcher) -and (Get-FileHash $launcher).Hash -ne $was
     }
     if ($restart) { Say restart 'The launcher restarts into the new version.' }
     Say done 'Updated.'

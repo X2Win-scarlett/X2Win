@@ -36,8 +36,15 @@ New-Item -ItemType Directory -Force -Path $Work | Out-Null
 if (-not $Source) {
     $Source = Join-Path $Work ('vicehook-' + $commit.Substring(0,8))
     if (-not (Test-Path -LiteralPath $Source)) {
-        git clone --quiet --no-checkout 'https://github.com/0x000NULL/vicehook.git' $Source
-        if ($LASTEXITCODE -ne 0) { throw 'ViceHook source download failed.' }
+        $env:GIT_TERMINAL_PROMPT = '0'
+        git -c credential.helper= clone --quiet --no-checkout 'https://github.com/0x000NULL/vicehook.git' $Source
+        if ($LASTEXITCODE -ne 0) {
+            # The repository is gone or offline: this PC's safety copy (scripts\save-sources.ps1).
+            $saved = Join-Path $env:LOCALAPPDATA 'x2win\sourcesicehook.bundle'
+            if (Test-Path -LiteralPath $Source) { Remove-Item -LiteralPath $Source -Recurse -Force }
+            if (Test-Path -LiteralPath $saved) { git clone --quiet --no-checkout $saved $Source }
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $saved)) { throw 'ViceHook source download failed, and there is no safety copy on this PC.' }
+        }
         git -C $Source checkout --quiet --detach $commit
         if ($LASTEXITCODE -ne 0) { throw 'Pinned ViceHook source is unavailable.' }
     }

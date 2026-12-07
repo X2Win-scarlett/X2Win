@@ -153,18 +153,21 @@ pub fn run(tx: Sender<Event>, wake: impl Fn() + Send + Clone + 'static) {
 /// Removes the launcher an update replaced (renamed while it was running).
 /// The old one may still be closing, so it tries for a little while.
 pub fn tidy() {
-    let old = settings::root().join("X2Win Launcher.exe.old");
-    if !old.exists() {
-        return;
-    }
-    std::thread::spawn(move || {
-        for _ in 0..60 {
-            if std::fs::remove_file(&old).is_ok() || !old.exists() {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(500));
+    for name in ["X2Win Launcher.exe.old", "Play GTA VI.exe.old"] {
+        let old = settings::root().join(name);
+        if !old.exists() {
+            continue;
         }
-    });
+        std::thread::spawn(move || {
+            // Play GTA VI.exe.old may be the game's own starter, running until the game ends.
+            for _ in 0..120 {
+                if std::fs::remove_file(&old).is_ok() || !old.exists() {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(500));
+            }
+        });
+    }
 }
 
 /// Starts the launcher's new build; the caller then closes this one.

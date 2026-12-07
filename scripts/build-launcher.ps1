@@ -94,7 +94,14 @@ foreach ($name in 'X2Win Launcher.exe', 'Play GTA VI.exe') {
     $running = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
         Where-Object { $_.ExecutablePath -eq $out })
     if ($running.Count) {
-        Write-Warning "$name is running; keeping it untouched. The new build is available at $exe."
+        # Windows lets a running program be renamed, not overwritten: the running one carries
+        # on as "<name>.old" until it closes, and the launcher deletes it when it next starts.
+        if ((Get-FileHash $exe).Hash -eq (Get-FileHash $out).Hash) { Write-Host "$name is already this build"; continue }
+        Remove-Item "$out.old" -Force -ErrorAction SilentlyContinue
+        Move-Item -LiteralPath $out -Destination "$out.old" -Force
+        try { Copy-Item -LiteralPath $exe -Destination $out -Force }
+        catch { Move-Item -LiteralPath "$out.old" -Destination $out -Force; throw }
+        Write-Host "Built $out (the open one is replaced: close it and start it again)"
         continue
     }
     Copy-Item $exe $out -Force

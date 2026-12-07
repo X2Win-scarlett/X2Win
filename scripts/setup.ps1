@@ -100,8 +100,10 @@ test_titles = []
 
 if (-not $NoUpdate -and (Test-Path (Join-Path $root '.git'))) {
     Step "Getting the newest version"
-    git pull --ff-only
-    if ($LASTEXITCODE -ne 0) { Warn "Could not update (local changes?); building what is here." }
+    # No sign-in prompt: the repository is public, and a removed one would otherwise ask for a login.
+    $env:GIT_TERMINAL_PROMPT = '0'
+    git -c credential.helper= -c credential.interactive=never pull --ff-only
+    if ($LASTEXITCODE -ne 0) { Warn "Could not update (offline, local changes, or the repository is gone); building what is here." }
 }
 
 Step "Building the emulator (the first time takes 5-15 minutes)"
@@ -114,6 +116,9 @@ $nvidiaEngineCommit = $engineRecipe.base_commit # source base plus the verified 
 # Current maintained home, followed by the independently hosted source mirror.
 # Fetching the pinned commit below verifies the source identity, whatever the host.
 $nvidiaEngineSources = @('https://git.gtahub.st/TrustNo1/Darner.git', 'https://github.com/tyr0nsur/Darner.git', 'https://codefloe.com/TrustNo1/Darner')
+# Last: this PC's own safety copy (scripts\save-sources.ps1), for when every host is gone.
+$savedDarner = Join-Path $env:LOCALAPPDATA 'x2win\sources\darner.bundle'
+if (Test-Path -LiteralPath $savedDarner) { $nvidiaEngineSources += $savedDarner }
 if ($pc.Gpu.Vendor -eq 'nvidia') {
     Step "The NVIDIA engine (Darner: the launcher plays with it on NVIDIA cards)"
     $engine = Join-Path $root 'engines\darner'
@@ -132,8 +137,11 @@ if ($pc.Gpu.Vendor -eq 'nvidia') {
                 try {
                     git @noLogin clone -- $src $pendingEngine
                     if ($LASTEXITCODE -ne 0) { throw 'clone failed' }
-                    git @noLogin -C $pendingEngine fetch --quiet origin $nvidiaEngineCommit
-                    if ($LASTEXITCODE -ne 0) { throw 'pinned commit unavailable' }
+                    git -C $pendingEngine cat-file -e "$nvidiaEngineCommit^{commit}" 2>$null
+                    if ($LASTEXITCODE -ne 0) {
+                        git @noLogin -C $pendingEngine fetch --quiet origin $nvidiaEngineCommit
+                        if ($LASTEXITCODE -ne 0) { throw 'pinned commit unavailable' }
+                    }
                     git -C $pendingEngine checkout --quiet --detach $nvidiaEngineCommit
                     if ($LASTEXITCODE -ne 0 -or (git -C $pendingEngine rev-parse HEAD) -ne $nvidiaEngineCommit) {
                         throw 'pinned source verification failed'
@@ -166,7 +174,11 @@ if ($pc.Gpu.Vendor -eq 'nvidia') {
                 throw 'Fresh engine source no longer matches the verified X2Win recipe.'
             }
         } else {
-            Ok "Keeping the installed Darner source and local fixes; Setup will rebuild this checkout."
+            # A checkout Setup made moves to the current recipe; one with its own changes is kept.
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'upgrade-engine.ps1') -EngineRoot $engine
+            if ($LASTEXITCODE -eq 0) { Ok "Darner's source is on the current X2Win recipe" }
+            elseif ($LASTEXITCODE -eq 2) { Ok "Keeping the installed Darner source and its own changes; Setup rebuilds this checkout." }
+            else { Warn "Darner could not move to the new recipe: rebuilding the version it has." }
         }
         # X2Win's logo as the program's icon (engine-patches\darner: DARNER_ICON).
         $icon = Join-Path $root 'target\x2win-icon\x2win.ico'
@@ -178,6 +190,9 @@ if ($pc.Gpu.Vendor -eq 'nvidia') {
         else { Warn "Darner did not build: the launcher plays with X2Win's own." }
     }
 }
+
+Step "Keeping a safety copy of the outside sources (in case a host takes them down)"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'save-sources.ps1')
 
 Step "Translating every shader ahead of time (a few minutes)"
 & (Join-Path $root 'target\diag\victory.exe') shaders $GameDir
