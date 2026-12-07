@@ -1,0 +1,44 @@
+# Ports worth measuring
+
+The idea: take the best of every fork, but keep only what measures better on this
+game, in every part of it. A change that helps one scene can cost another (a pass
+left out is pure gain; a cache or a thread is gain on one PC and loss on another).
+So every port lands **off by default**, behind its own switch, and is judged by
+measurement, not by the fork's claim.
+
+## How each one is judged
+
+- **Scenes**: the opening cutscene, driving in the city, an interior, a loading
+  screen to the first frame (`scripts/bench.ps1` scenarios).
+- **Numbers**: average fps, 1% low, frame-time spikes (hitches over 50 ms), RAM
+  and video memory after 10 minutes, and whether the picture is right (a captured
+  frame per scene).
+- **Noise**: runs vary about ±20% here. So the switch is flipped **inside one run**
+  where the engine allows it (`VICTORY_AB=<switch>`, diagnostics builds: on and
+  off in turns, the same scenes for both), and otherwise 3 runs each way.
+- **Kept** only if it is no worse in any scene and better in at least one, or it
+  fixes the picture at no measurable cost.
+
+## AMD engine (X2Win, crates/victory-*)
+
+| # | Port | From | Kind | Expected | Status |
+|---|---|---|---|---|---|
+| 1 | `VICTORY_RAYMISS_SKIP=1` floor grain | Darner / hotscarlett | picture + GPU | two passes less: small gain wherever reflections show | ported, off |
+| 2 | `VICTORY_AMBIENT_ALPHA=1` specks | El1xr / hotscarlett | picture | none (one small pass, only with the stand-in) | ported, off |
+| 3 | `VICTORY_UNORDERED_NOW_KB=1024` black ground | Darner / hotscarlett | picture | none (copies of tables under 1 MiB) | ported, off |
+| 4 | `VICTORY_PRELUDE_RECHECK=1` cutscene faces | Darner / hotscarlett | picture | none (one lookup per first upload) | ported, off |
+| 5 | vesper v0.9.2: barrier coalescing, xmem contiguous page runs, O(1) clean cache, lazy section splits | vesper | CPU + GPU | +28% average and fewer hitches claimed on an RX 9070 XT; on this CPU-bound laptop the CPU parts matter most | to port |
+| 6 | SandBar shader passes: bounded finiteness, waterfall loop collapse, bitcast peeling | SandBar | shader speed | small GPU gain in heavy shaders; shaders are translated again once | to port |
+| 7 | SandBar translators on the fast cores (`VICTORY_LISTS_SPILL`) | SandBar | CPU | gain on hybrid CPUs while recording; maybe none on others | to port |
+| 8 | SandBar trims on their own thread, slot eviction back-off | SandBar | hitches | fewer spikes under memory pressure | to port |
+| 9 | HITMAN-V7 copies between compressed format families through a buffer | HITMAN-V7 | crash fix | none | to port |
+
+## NVIDIA engine (Darner)
+
+| # | Port | From | Expected | Status |
+|---|---|---|---|---|
+| 1 | Our 33 patches on upstream 8f2b058b (445 commits newer: CNF's `CORES`, `RECORD_THREADS`, `COMPUTE_QUEUE`, `WC_ON_DEMAND`, `TEX_DISCARD`, `TEXHEAP`, `RDNA_FLOAT` neutral) | upstream Darner | the biggest single step; each CNF switch measured on its own after | rebased, being tested |
+| 2 | `RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES` in ray queries | CNF-Larp (milesahead) | +18% median claimed, but only with ray tracing on; Darner builds procedural shapes, so it could hide some: needs a picture check | to try with RT on |
+
+Not taken: code from forks taken down for legal reasons (only ideas, and only
+where the same change is in a fork still up, such as Darner).

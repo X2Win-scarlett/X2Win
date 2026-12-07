@@ -258,6 +258,10 @@ describe which lighting paths run and the remaining rendering issues.
 | `VICTORY_PORT_CBV=1` | Translated shaders read constant buffers in place as raw bytes (~22,000 fills a frame to none; -4.7 ms) |
 | `VICTORY_PORT_GUARD=1` | The write guards' lock is shared by faults and refreshes, with a claim per 64 KiB block; the submission's planning runs beside it (title threads' waits 29 ms to ~2 ms a frame; -2 ms) |
 | `VICTORY_PORT_JOURNAL=1` | The heaps' records are asked for at the title's submit, and the journal's notes are split into 64 parts with locks of their own (the submit thread's waits ~5 ms + 1 ms to ~0.3 ms; -1 to -3 ms) |
+| `VICTORY_UNORDERED_NOW_KB=1024` | Black ground and cloth: small textures written only through unordered access (the terrain's page table) get their host copy when their view is written, not never (from Darner, by way of hotscarlett) |
+| `VICTORY_PRELUDE_RECHECK=1` | Faces in cutscenes: a first upload of a texture the card already wrote (a baked skin) is left out instead of covering it with empty memory (after Darner and hotscarlett) |
+| `VICTORY_RAYMISS_SKIP=1` | Floors: the reflections' miss pass for opaque and transparent surfaces is left out while rays find nothing (no white grain on floors at grazing angles; two passes less). Water's still runs (from Darner, by way of hotscarlett) |
+| `VICTORY_AMBIENT_ALPHA=1` | White specks and floor glitter: with the indirect-light stand-in on, the particles' light volume is held to the light around (El1xr, ProjectLeonida, VIctory-Neo, by way of hotscarlett) |
 
 ### Other switches
 

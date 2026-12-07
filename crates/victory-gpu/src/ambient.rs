@@ -51,6 +51,16 @@ pub(crate) enum Role {
     /// Adds the lamps' light to what the air scatters (the last program
     /// that writes that volume before it is summed up along the view).
     Air,
+    /// (`VICTORY_AMBIENT_ALPHA=<multiple>`, off by default; the "white specks
+    /// and floor glitter" fix of El1xr 0080268, after ProjectLeonida/mandy
+    /// 915f7654 and KyleS98/VIctory-Neo a6e85c6, by way of hotscarlett 59ed272)
+    /// `CS_SpatialFilterAlpha`: filters the light transparent surfaces and
+    /// particles get (glass, smoke, spray, dust) in a 32x16x64 volume of
+    /// R11G11B10_FLOAT. With the rays finding nothing it holds the sky's light
+    /// indoors too: white specks of dust in the air and glitter on floors.
+    /// Right after it, the volume is held to that multiple of the light around,
+    /// as the air's is ([`alpha`]).
+    Alpha,
 }
 
 /// The program's part in this, by its name in the container.
@@ -62,6 +72,8 @@ pub(crate) fn role(container: &[u8]) -> Option<Role> {
         Some(Role::Radiance)
     } else if has(b"CS_AccumulateLocalLightInscatteringVolume") {
         Some(Role::Air)
+    } else if alpha() > 0.0 && has(b"CS_SpatialFilterAlpha") {
+        Some(Role::Alpha)
     } else {
         None
     }
@@ -72,9 +84,27 @@ pub(crate) fn role(container: &[u8]) -> Option<Role> {
 /// visible surfaces: root parameter and place in its table, in dwords.
 pub(crate) const LIGHT: (u8, u32) = (1, 176);
 pub(crate) const DEPTH: (u8, u32) = (0, 464);
+
 pub(crate) const RADIANCE: (u8, u32) = (1, 16);
 /// Where the light the air scatters is.
 pub(crate) const AIR: (u8, u32) = (1, 32);
+/// Where the alpha volume's filter writes its volume ([`Role::Alpha`]).
+pub(crate) const ALPHA: (u8, u32) = (1, 24);
+
+/// Whether a compute container is the reflections' miss program: `CS_RayMiss_`
+/// and the eight hex digits of a variant's hash (not `CS_RayMiss_Volumetrics`
+/// nor the screen probes'). (Darner's floor fix, by way of hotscarlett 4eafc31.)
+pub(crate) fn is_miss(container: &[u8]) -> bool {
+    const NAME: &[u8] = b"CS_RayMiss_";
+    container.windows(NAME.len() + 9).any(|w| {
+        w.starts_with(NAME) && w[NAME.len()..NAME.len() + 8].iter().all(u8::is_ascii_hexdigit) && w[NAME.len() + 8] == b'_'
+    })
+}
+
+/// The miss program's first root constant: which surfaces its rays are of
+/// (water's come after these two).
+pub(crate) const MISS_OPAQUE: u32 = 0;
+pub(crate) const MISS_ALPHA: u32 = 1;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Set {
@@ -108,6 +138,16 @@ fn air() -> f32 {
     static SET: OnceLock<f32> = OnceLock::new();
     *SET.get_or_init(|| {
         let set = std::env::var("VICTORY_AMBIENT_AIR").unwrap_or_default();
+        set.trim().parse().ok().filter(|v: &f32| v.is_finite() && *v > 0.0).unwrap_or(0.0)
+    })
+}
+
+/// The most light transparent surfaces and particles get from their volume, as a multiple of the
+/// light around (`VICTORY_AMBIENT_ALPHA=<multiple>`; unset or 0: what the title has; [`Role::Alpha`]).
+pub(crate) fn alpha() -> f32 {
+    static SET: OnceLock<f32> = OnceLock::new();
+    *SET.get_or_init(|| {
+        let set = std::env::var("VICTORY_AMBIENT_ALPHA").unwrap_or_default();
         set.trim().parse().ok().filter(|v: &f32| v.is_finite() && *v > 0.0).unwrap_or(0.0)
     })
 }
@@ -403,6 +443,13 @@ void raise(uint3 at : SV_DispatchThreadID) {
     found = clamp(found, 0.2 * all, 2.5 * all);
     found = lerp(found, cells[CELLS].rgb, 0.2) * level * open;
     float3 was = unpack(light[p]);
+    // A NaN, infinite or negative channel is no light, the others kept: through
+    // the title's bloom and temporal passes one spreads into specks and blotches.
+    // (After hotscarlett 59ed272.)
+    [unroll] for (int ch = 0; ch < 3; ch++) {
+        found[ch] = isnan(found[ch]) || isinf(found[ch]) ? 0.0 : max(found[ch], 0.0);
+        was[ch] = isnan(was[ch]) || isinf(was[ch]) ? 0.0 : max(was[ch], 0.0);
+    }
     // Filter magenta garbage probes left by uninitialized/corrupted memory on AMD.
     if (was.g < 0.5 * min(was.r, was.b) && max(was.r, was.b) > 0.02) was = 0.0;
     float left = dot(was, LUMA);
@@ -550,6 +597,9 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     if role == Role::Air && (constant > 0.0 || air() == 0.0) {
         return false;
     }
+    if role == Role::Alpha && (constant > 0.0 || alpha() == 0.0) {
+        return false;
+    }
     static SAID: Mutex<u32> = Mutex::new(0);
     {
         let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
@@ -571,7 +621,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
     words[7] = views.size[1];
     words[8] = follow(role).to_bits();
     words[9] = 4.0f32.to_bits();
-    words[10] = air().to_bits();
+    words[10] = if role == Role::Alpha { alpha() } else { air() }.to_bits();
     words[11] = u32::from(crate::lightprobe::on());
     words[12] = settle().map_or(0.0, |s| s.jump).to_bits();
     words[13] = settle().map_or(0.0, |s| s.fresh).to_bits();
@@ -600,7 +650,7 @@ pub(crate) fn after(list: &HostList, role: Role, views: &Views) -> bool {
                 run(&pass.mean, 1, 1, 1);
                 KEPT.store(true, Ordering::Relaxed);
             }
-            Role::Air => run(&pass.air, views.size[0].div_ceil(8), views.size[1].div_ceil(8), views.slices.div_ceil(2)),
+            Role::Air | Role::Alpha => run(&pass.air, views.size[0].div_ceil(8), views.size[1].div_ceil(8), views.slices.div_ceil(2)),
             Role::Resolve => {
                 if constant == 0.0 {
                     run(&pass.place, 8, 9, 1);
@@ -618,6 +668,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_miss_program_by_name() {
+        assert!(is_miss(b"..CS_RayMiss_06bb6e72_main.."));
+        assert!(!is_miss(b"CS_RayMiss_Volumetrics_06bb6e72_"));
+        assert!(!is_miss(b"CS_RayMiss_"));
+    }
+
+    #[test]
     fn settings() {
         assert_eq!(parse(""), Set::Off);
         assert_eq!(parse("off"), Set::Off);
@@ -632,6 +689,8 @@ mod tests {
         assert_eq!(role(b"..CS_ScreenProbes_TemporalResolve_a911b49c_Wrapped.."), Some(Role::Resolve));
         assert_eq!(role(b"..CS_CacheScreenSpaceRadiance_eed2fc35.."), Some(Role::Radiance));
         assert_eq!(role(b"CS_AccumulateLocalLightInscatteringVolume_7e2f5eef"), Some(Role::Air));
+        // (The alpha volume only with VICTORY_AMBIENT_ALPHA set, unset in tests.)
+        assert_eq!(role(b"indirect_light_probes:CS_SpatialFilterAlpha_08e7839f_Wrapped"), None);
         assert_eq!(role(b"CS_TemporalResolve"), None);
     }
 

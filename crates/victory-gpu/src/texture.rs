@@ -821,6 +821,48 @@ fn claim_upload(
     (!was_uploaded || was_dirty).then_some(!was_uploaded)
 }
 
+/// (`VICTORY_PRELUDE_RECHECK=1`, off by default; the "faces in cutscenes" fix
+/// of Darner's `DARNER_PRELUDE_RECHECK`, by way of hotscarlett 72568ab.) The
+/// title records lists on several threads: a list that samples a texture can
+/// be recorded before the list whose copy writes it on the card (a character's
+/// skin baked into a texture) and be submitted after it. Its first upload then
+/// copied the title's memory, which the title never fills (the console's copy
+/// does), over the baked texture, and nothing uploads a host-written texture
+/// again: the face as coloured specks for the whole scene. With it on, a first
+/// upload of a texture the host already wrote is left out (and counted as
+/// done). An upload after the title changed the memory (`dirty`) still runs.
+fn first_upload_over_host_write(
+    on: bool,
+    uploaded: &std::sync::atomic::AtomicBool,
+    dirty: &std::sync::atomic::AtomicBool,
+    host_wrote: impl FnOnce() -> bool,
+) -> bool {
+    use std::sync::atomic::Ordering::{AcqRel, Acquire, Relaxed};
+    if !on || uploaded.load(Acquire) || dirty.load(Acquire) || !host_wrote() {
+        return false;
+    }
+    if uploaded.swap(true, AcqRel) {
+        return false;
+    }
+    let n = RECHECK_SKIPPED.fetch_add(1, Relaxed) + 1;
+    if n <= 8 || n.is_power_of_two() {
+        tracing::warn!(
+            skipped = n,
+            "a first upload of a texture the host already wrote left out (VICTORY_PRELUDE_RECHECK=1)"
+        );
+    }
+    true
+}
+
+/// First uploads left out ([`first_upload_over_host_write`]).
+static RECHECK_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// `VICTORY_PRELUDE_RECHECK=1`: [`first_upload_over_host_write`] (off by default).
+fn prelude_recheck() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_PRELUDE_RECHECK").is_some_and(|v| v == "1"))
+}
+
 /// A title texture deferred to submission time so `staging.refresh()` runs
 /// before deciding whether `HostList::prelude` must record `CopyTextureRegion`.
 #[derive(Clone)]
@@ -842,6 +884,11 @@ impl PreludeUpload {
     /// list's prelude must record `CopyTextureRegion` into `self.copy.texture`.
     pub(crate) fn finish_refresh(&self) -> Option<bool> {
         use std::sync::atomic::Ordering::Relaxed;
+        if first_upload_over_host_write(prelude_recheck(), &self.staging.uploaded, &self.staging.dirty, || {
+            host_wrote(self.resource)
+        }) {
+            return None;
+        }
         let Some(first_upload) = claim_upload(&self.staging.uploaded, &self.staging.dirty) else {
             #[cfg(feature = "diagnostics")]
             crate::copystat::add(crate::copystat::C::TexSkipped, 1);
@@ -2055,8 +2102,29 @@ mod title_memory_tests {
 
 #[cfg(test)]
 mod prelude_upload_tests {
-    use super::claim_upload;
+    use super::{claim_upload, first_upload_over_host_write};
     use std::sync::atomic::{AtomicBool, Ordering::Release};
+
+    /// (`VICTORY_PRELUDE_RECHECK`) A first upload of a texture the host
+    /// already wrote is left out and counted as done; not when it is off, not
+    /// a later upload, not one after the title changed its memory.
+    #[test]
+    fn a_first_upload_over_a_host_write_is_left_out() {
+        use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+        let fresh = || (AtomicBool::new(false), AtomicBool::new(false));
+        let (uploaded, dirty) = fresh();
+        assert!(first_upload_over_host_write(true, &uploaded, &dirty, || true));
+        assert!(uploaded.load(Relaxed));
+        assert_eq!(claim_upload(&uploaded, &dirty), None);
+        let (uploaded, dirty) = fresh();
+        assert!(!first_upload_over_host_write(false, &uploaded, &dirty, || true));
+        assert!(!first_upload_over_host_write(true, &uploaded, &dirty, || false));
+        assert_eq!(claim_upload(&uploaded, &dirty), Some(true));
+        assert!(!first_upload_over_host_write(true, &uploaded, &dirty, || true));
+        let (uploaded, dirty) = fresh();
+        dirty.store(true, Relaxed);
+        assert!(!first_upload_over_host_write(true, &uploaded, &dirty, || true));
+    }
 
     #[test]
     fn first_upload_clean_skip_and_immediate_same_frame_reupload() {
