@@ -37,8 +37,13 @@ measurement, not by the fork's claim.
 
 | # | Port | From | Expected | Status |
 |---|---|---|---|---|
-| 1 | Our 33 patches on upstream 8f2b058b (445 commits newer: CNF's `CORES`, `RECORD_THREADS`, `COMPUTE_QUEUE`, `WC_ON_DEMAND`, `TEX_DISCARD`, `TEXHEAP`, `RDNA_FLOAT` neutral) | upstream Darner | the biggest single step; each CNF switch measured on its own after | rebased, being tested |
+| 1 | Our 33 patches on upstream 8f2b058b (445 commits newer: CNF's `CORES`, `RECORD_THREADS`, `COMPUTE_QUEUE`, `WC_ON_DEMAND`, `TEX_DISCARD`, `TEXHEAP`, `RDNA_FLOAT` neutral) | upstream Darner | the biggest single step; each CNF switch measured on its own after | **measured 2026-12-07, a tie**: 3 runs each, alternating, same save and walk (RTX 5070 Ti laptop, Series S, DLSS performance): 21.0 vs 21.9 fps, p99 121.5 vs 126.3 ms, 4.6 vs 5.5 pauses (over 150 ms) and 46 vs 47 hitches a minute; the runs of one engine differ more than the two engines (draws per frame follow where the walk ends). Taken for upstream's fixes (prompts follow the bindings, driving keys by seat) |
+| 1b | larp's set, all on in larp, off in Darner: `DSTORAGE_CACHE`, `RECORD_THREADS=8`, `COMPUTE_QUEUE`, `SHARED_ALLOCATORS`, `LIST_REUSE`, `TEXHEAP` (docs/larp-port.md upstream) | larp / CNF | the pauses are the title's own thread late to submit (a 185 ms frame: first submission at +160 ms, our side and the card done in 25 ms), so title CPU and streaming are the target | to measure: the set against none, then one by one |
 | 2 | `RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES` in ray queries | CNF-Larp (milesahead) | +18% median claimed, but only with ray tracing on; Darner builds procedural shapes, so it could hide some: needs a picture check | to try with RT on |
+
+Also on the list: larp-amd (iceboerg00, portwatch 29.5 fps on its testers' PCs, AMD) and
+ReVictory-RDNA3 (VGLALALA, 20.8 fps, AMD), for the AMD engine; ideas only where the same change
+is in a source still up.
 
 Not taken: code from forks taken down for legal reasons (only ideas, and only
 where the same change is in a fork still up, such as Darner).
