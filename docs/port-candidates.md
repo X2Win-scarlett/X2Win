@@ -57,6 +57,8 @@ Some runs have 10-27 pauses (over 150 ms) a minute, others 0-7, **with or withou
 
 **Scatter groups taken for play (release, standing, 240 s, 3 runs each, interleaved, 2026-12-07):** `DARNER_SCATTER_GROUPS=1` with `DARNER_MAP_NOTES_JOINED=1` (the title's scatter calls change their pages 64 at a time under the locks, the system calls side by side, the GPU side told once a run of pages) against larp's set alone: pauses a minute 0.5/1.0/0.8 against 8.0/2.0/7.0, longest gap 156/163/202 ms against 261/220/315, in every pair. The cost: fps 23.4/24.2/23.4 against 25.6/28.5/26.3 (about 12% fewer) and hitches (over 50 ms) 51/53/66 against 43/8/21 a minute: the long stops become more short ones. Set in the play settings file (`engines/darner/darner-settings.txt`) for the player's game; still off by default in the engines. Next: why grouped mapping costs frame rate (the groups hold the mapping lock while the frames wait for it, xmem.rs on `DARNER_MAP_THREADS`), and a smaller group.
 
+**Smaller groups worse (`DARNER_SCATTER_GROUP=16` against the default 64, 3 runs each after a warm-up, 2026-12-07):** pauses a minute 17.0/1.8/7.8 against 1.5/0.0/9.1, fps 23.2/25.0/24.4 against 25.9/26.8/22.6. 64 stays. The third run of 64 (9.1 a minute) shows scatter groups make storms rarer, not gone.
+
 Also on the list: larp-amd (iceboerg00, portwatch 29.5 fps on its testers' PCs, AMD) and
 ReVictory-RDNA3 (VGLALALA, 20.8 fps, AMD), for the AMD engine; ideas only where the same change
 is in a source still up.
