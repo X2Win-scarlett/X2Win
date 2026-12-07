@@ -59,6 +59,8 @@ Some runs have 10-27 pauses (over 150 ms) a minute, others 0-7, **with or withou
 
 **Smaller groups worse (`DARNER_SCATTER_GROUP=16` against the default 64, 3 runs each after a warm-up, 2026-12-07):** pauses a minute 17.0/1.8/7.8 against 1.5/0.0/9.1, fps 23.2/25.0/24.4 against 25.9/26.8/22.6. 64 stays. The third run of 64 (9.1 a minute) shows scatter groups make storms rarer, not gone.
 
+**`DARNER_MAP_ONCE=1` on top of scatter groups: no clear change (3 runs each, one more for a run the RAM guard stopped, 2026-12-07):** pauses a minute 0.8/5.8/2.5 against 10.5/4.3/0.3, fps 26.5/23.7/23.9 against 23.0/21.4/26.3, hitches 7/74/90 against 117/41/6. Means 3.0 against 5.0 pauses a minute, inside the spread of either. Left off. With runs this far apart (0.3 to 10.5 in one setup), 240 s runs resolve only changes of about 3x; the next ones run 600 s.
+
 Also on the list: larp-amd (iceboerg00, portwatch 29.5 fps on its testers' PCs, AMD) and
 ReVictory-RDNA3 (VGLALALA, 20.8 fps, AMD), for the AMD engine; ideas only where the same change
 is in a source still up.
