@@ -35,8 +35,8 @@ impl Engine {
 
     pub fn name(self) -> &'static str {
         match self {
-            Engine::X2Win => "X2Win",
-            Engine::Nvidia => "Darner",
+            Engine::X2Win => "X2Win (AMD)",
+            Engine::Nvidia => "X2Win (NVIDIA)",
             Engine::Legacy => "VIctory-NVIDIA",
         }
     }
@@ -94,12 +94,12 @@ pub fn resolve_with(choice: &str, vendor: &str, built: Built) -> (Engine, &'stat
     match choice {
         "x2win" => (Engine::X2Win, "chosen in Settings"),
         "victory-nvidia" if built.legacy => (Engine::Legacy, "chosen in Settings"),
-        "victory-nvidia" if installed => (Engine::Nvidia, "VIctory-NVIDIA is not built here, so Darner plays"),
+        "victory-nvidia" if installed => (Engine::Nvidia, "VIctory-NVIDIA is not built here, so X2Win (NVIDIA) plays"),
         "victory-nvidia" => (Engine::X2Win, "VIctory-NVIDIA is not built here"),
         "nvidia" if installed => (Engine::Nvidia, "chosen in Settings"),
-        "nvidia" => (Engine::X2Win, "Darner is chosen but not installed: Setup & Update builds it"),
+        "nvidia" => (Engine::X2Win, "X2Win (NVIDIA) is chosen but not installed: Setup & Update builds it"),
         _ if vendor == "nvidia" && installed => (Engine::Nvidia, "automatic: an NVIDIA card"),
-        _ if vendor == "nvidia" => (Engine::X2Win, "automatic: Darner is not installed yet (Setup & Update builds it)"),
+        _ if vendor == "nvidia" => (Engine::X2Win, "automatic: X2Win (NVIDIA) is not installed yet (Setup & Update builds it)"),
         _ if vendor.is_empty() => (Engine::X2Win, "automatic"),
         _ => (Engine::X2Win, "automatic: not an NVIDIA card"),
     }

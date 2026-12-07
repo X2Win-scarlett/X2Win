@@ -183,9 +183,9 @@ if ($pc.Gpu.Vendor -eq 'nvidia') {
         # X2Win's logo as the program's icon (engine-patches\darner: DARNER_ICON).
         $icon = Join-Path $root 'target\x2win-icon\x2win.ico'
         & (Join-Path $PSScriptRoot 'make-icon.ps1') -Out $icon
-        $env:DARNER_ICON = $icon
+        $env:DARNER_ICON = $icon; $env:DARNER_PRODUCT_NAME = 'X2Win (NVIDIA)'
         Push-Location $engine
-        try { cargo build --locked --release -p darner } finally { Pop-Location; Remove-Item Env:DARNER_ICON -ErrorAction SilentlyContinue }
+        try { cargo build --locked --release -p darner } finally { Pop-Location; Remove-Item Env:DARNER_ICON, Env:DARNER_PRODUCT_NAME -ErrorAction SilentlyContinue }
         if ($LASTEXITCODE -eq 0) { Ok "Built engines\darner: the launcher plays with it here (Settings > Engine changes that)" }
         else { Warn "Darner did not build: the launcher plays with X2Win's own." }
     }

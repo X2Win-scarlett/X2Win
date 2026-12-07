@@ -1,0 +1,401 @@
+From 9578cf1b7a6923cec6e00df50dfec2f3e39f63c1 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 21:05:20 -0500
+Subject: [PATCH] X2Win name and icon: the F1 menu's title and footer, launch
+ messages and the program's name
+
+The menu draws the program's own icon (X2Win's logo) before its title, from
+the exe's icon resource (DARNER_MENU_ICON_FILE gives the tests' pictures a
+file instead). The footer names the build X2Win (NVIDIA), with the credit to
+Darner kept beside it, and the menu's casing keeps X2Win's capital W.
+The recommended-settings box, the saved notice, the folder row and the
+memory advisor say X2Win or nothing instead of Darner.
+
+darner.exe gets a version resource, so Windows and Task Manager show its
+name: DARNER_PRODUCT_NAME (X2Win's setup passes "X2Win (NVIDIA)"), else
+"Darner".
+
+The start-up "newer Darner is out" notice is off unless
+DARNER_UPDATE_CHECK=1: X2Win's launcher updates the whole build, and a plain
+Darner download would lose X2Win's fixes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ apps/darner/build.rs               |  60 +++++++++++++++
+ apps/darner/src/play.rs            |   6 +-
+ crates/darner-gpu/src/host/font.rs | 116 +++++++++++++++++++++++++++++
+ crates/darner-gpu/src/host/menu.rs |  22 ++++--
+ locales/en.json                    |  10 +--
+ locales/zh-CN.json                 |   8 +-
+ 6 files changed, 204 insertions(+), 18 deletions(-)
+
+diff --git a/apps/darner/build.rs b/apps/darner/build.rs
+index 7d88a108..44042766 100644
+--- a/apps/darner/build.rs
++++ b/apps/darner/build.rs
+@@ -87,7 +87,67 @@ fn icon() {
+         group.extend((i as u16 + 1).to_le_bytes());
+     }
+     entry(&mut res, 14, 1, &group);
++    entry(&mut res, 16, 1, &version_info());
+     let out = std::path::Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("darner-icon.res");
+     std::fs::write(&out, res).expect("the .res is written into OUT_DIR");
+     println!("cargo:rustc-link-arg-bins={}", out.display());
+ }
++
++/// The program's name and version as Windows shows them (Task Manager, the file's
++/// Properties): a VS_VERSIONINFO resource. `DARNER_PRODUCT_NAME` names it (X2Win's setup
++/// passes "X2Win (NVIDIA)"); without it, "Darner".
++fn version_info() -> Vec<u8> {
++    println!("cargo:rerun-if-env-changed=DARNER_PRODUCT_NAME");
++    let name = std::env::var("DARNER_PRODUCT_NAME").ok().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Darner".to_owned());
++    let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
++    let mut parts = version.split(['.', '-']).map(|p| p.parse::<u16>().unwrap_or(0));
++    let (a, b, c) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0));
++    let ms = (u32::from(a) << 16) | u32::from(b);
++    let ls = u32::from(c) << 16;
++    fn pad(v: &mut Vec<u8>) {
++        while !v.len().is_multiple_of(4) {
++            v.push(0);
++        }
++    }
++    fn wide(s: &str) -> Vec<u8> {
++        s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
++    }
++    // One block: length, value length, type (1: text), key, then its value and children,
++    // each on a 4-byte boundary.
++    fn node(key: &str, kind: u16, value: &[u8], value_len: u16, children: &[Vec<u8>]) -> Vec<u8> {
++        let mut v = vec![0, 0];
++        v.extend(value_len.to_le_bytes());
++        v.extend(kind.to_le_bytes());
++        v.extend(wide(key));
++        pad(&mut v);
++        v.extend(value);
++        for child in children {
++            pad(&mut v);
++            v.extend(child);
++        }
++        let len = v.len() as u16;
++        v[..2].copy_from_slice(&len.to_le_bytes());
++        v
++    }
++    let text = |key: &str, value: &str| {
++        let w = wide(value);
++        node(key, 1, &w, (w.len() / 2) as u16, &[])
++    };
++    let mut fixed = Vec::new();
++    for n in [0xFEEF_04BDu32, 0x0001_0000, ms, ls, ms, ls, 0x3F, 0, 0x0004_0004, 1, 0, 0, 0] {
++        fixed.extend(n.to_le_bytes());
++    }
++    let strings = [
++        text("FileDescription", &name),
++        text("ProductName", &name),
++        text("FileVersion", &version),
++        text("ProductVersion", &version),
++        text("InternalName", "darner"),
++        text("OriginalFilename", "darner.exe"),
++    ];
++    let table = node("040904b0", 1, &[], 0, &strings);
++    let string_info = node("StringFileInfo", 1, &[], 0, &[table]);
++    let translation = node("Translation", 0, &0x04b0_0409u32.to_le_bytes(), 4, &[]);
++    let var_info = node("VarFileInfo", 1, &[], 0, &[translation]);
++    node("VS_VERSION_INFO", 0, &fixed, fixed.len() as u16, &[string_info, var_info])
++}
+diff --git a/apps/darner/src/play.rs b/apps/darner/src/play.rs
+index 77277fc3..f0ada293 100644
+--- a/apps/darner/src/play.rs
++++ b/apps/darner/src/play.rs
+@@ -1607,9 +1607,11 @@ fn tag_name(json: &str) -> Option<&str> {
+ /// newer than this build says so in the console and at the top of the picture (the start
+ /// notice is put together at the first frame, long after the answer comes). One small
+ /// request for the release's name, with Windows' own curl.exe and a 5 s limit; nothing is
+-/// downloaded or sent but the request. `DARNER_UPDATE_CHECK=0` turns it off.
++/// downloaded or sent but the request. Off in X2Win's builds: X2Win's launcher updates the
++/// whole build (its recipe of fixes included), and a plain Darner download would lose them.
++/// `DARNER_UPDATE_CHECK=1` turns it on.
+ fn check_for_update() {
+-    if std::env::var("DARNER_UPDATE_CHECK").is_ok_and(|v| v.trim() == "0") || release_of(darner_hle::start_notice::BUILD).is_none() {
++    if !std::env::var("DARNER_UPDATE_CHECK").is_ok_and(|v| v.trim() == "1") || release_of(darner_hle::start_notice::BUILD).is_none() {
+         return;
+     }
+     std::thread::spawn(|| {
+diff --git a/crates/darner-gpu/src/host/font.rs b/crates/darner-gpu/src/host/font.rs
+index 437630d6..f03b8a3e 100644
+--- a/crates/darner-gpu/src/host/font.rs
++++ b/crates/darner-gpu/src/host/font.rs
+@@ -145,6 +145,101 @@ unsafe extern "system" {
+     fn GetTextExtentPoint32W(hdc: *mut c_void, text: *const u16, count: i32, size: *mut GdiSize) -> i32;
+     fn GetTextExtentExPointW(hdc: *mut c_void, text: *const u16, count: i32, room: i32, fit: *mut i32, widths: *mut i32, size: *mut GdiSize) -> i32;
+     fn GdiFlush() -> i32;
++    fn GetDIBits(hdc: *mut c_void, bitmap: *mut c_void, start: u32, lines: u32, bits: *mut c_void, info: *mut BitmapInfo, usage: u32) -> i32;
++}
++
++#[repr(C)]
++struct IconInfo {
++    icon: i32,
++    x_hotspot: u32,
++    y_hotspot: u32,
++    mask: *mut c_void,
++    color: *mut c_void,
++}
++
++#[link(name = "user32")]
++unsafe extern "system" {
++    fn LoadImageW(instance: *mut c_void, name: *const u16, kind: u32, cx: i32, cy: i32, load: u32) -> *mut c_void;
++    fn GetIconInfo(icon: *mut c_void, info: *mut IconInfo) -> i32;
++    fn DestroyIcon(icon: *mut c_void) -> i32;
++}
++
++#[link(name = "kernel32")]
++unsafe extern "system" {
++    fn GetModuleHandleW(name: *const u16) -> *mut c_void;
++}
++
++/// The program's own icon (resource 1: X2Win's logo in X2Win's builds) at `size` pixels, as
++/// straight-alpha blue, green, red, alpha rows, top first. None when the program has none
++/// (a test binary) or Windows can't give it. Kept once read: the menu is painted often.
++fn program_icon(size: u32) -> Option<std::sync::Arc<Vec<u8>>> {
++    use std::sync::{Arc, Mutex};
++    static KEPT: Mutex<Vec<(u32, Option<Arc<Vec<u8>>>)>> = Mutex::new(Vec::new());
++    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
++    if let Some((_, icon)) = kept.iter().find(|(s, _)| *s == size) {
++        return icon.clone();
++    }
++    const IMAGE_ICON: u32 = 1;
++    const DIB_RGB_COLORS: u32 = 0;
++    // SAFETY: handles we get, read and give back here; `bits` holds `size` rows of `size` pixels.
++    let icon = unsafe {
++        // `DARNER_MENU_ICON_FILE`: an .ico file instead (for the menu's pictures from the tests,
++        // whose program has no icon).
++        const LR_LOADFROMFILE: u32 = 0x10;
++        let handle = match std::env::var_os("DARNER_MENU_ICON_FILE") {
++            Some(file) => {
++                use std::os::windows::ffi::OsStrExt;
++                let path: Vec<u16> = file.encode_wide().chain([0]).collect();
++                LoadImageW(std::ptr::null_mut(), path.as_ptr(), IMAGE_ICON, size as i32, size as i32, LR_LOADFROMFILE)
++            }
++            None => LoadImageW(GetModuleHandleW(std::ptr::null()), 1 as *const u16, IMAGE_ICON, size as i32, size as i32, 0),
++        };
++        if handle.is_null() {
++            None
++        } else {
++            let mut info = IconInfo { icon: 0, x_hotspot: 0, y_hotspot: 0, mask: std::ptr::null_mut(), color: std::ptr::null_mut() };
++            let mut out = None;
++            if GetIconInfo(handle, &mut info) != 0 {
++                if !info.color.is_null() {
++                    let mut head = BitmapInfo {
++                        header: BitmapInfoHeader {
++                            size: std::mem::size_of::<BitmapInfoHeader>() as u32,
++                            width: size as i32,
++                            height: -(size as i32),
++                            planes: 1,
++                            bit_count: 32,
++                            compression: 0,
++                            size_image: 0,
++                            x_pels_per_meter: 0,
++                            y_pels_per_meter: 0,
++                            clr_used: 0,
++                            clr_important: 0,
++                        },
++                        colors: [0],
++                    };
++                    let mut bits = vec![0u8; size as usize * size as usize * 4];
++                    let dc = CreateCompatibleDC(std::ptr::null_mut());
++                    let rows = GetDIBits(dc, info.color, 0, size, bits.as_mut_ptr().cast(), &mut head, DIB_RGB_COLORS);
++                    DeleteDC(dc);
++                    if rows == size as i32 {
++                        // An icon with no alpha at all is drawn whole rather than not at all.
++                        if bits.chunks(4).all(|p| p[3] == 0) {
++                            bits.chunks_mut(4).for_each(|p| p[3] = 0xFF);
++                        }
++                        out = Some(Arc::new(bits));
++                    }
++                    DeleteObject(info.color);
++                }
++                if !info.mask.is_null() {
++                    DeleteObject(info.mask);
++                }
++            }
++            DestroyIcon(handle);
++            out
++        }
++    };
++    kept.push((size, icon.clone()));
++    icon
+ }
+ 
+ const TRANSPARENT: i32 = 1;
+@@ -279,6 +374,27 @@ impl Canvas {
+         }
+     }
+ 
++    /// The program's own icon (`program_icon`), `size` pixels square, with its top left at
++    /// `x`, `y`, laid over what is there. False, and nothing drawn, when there is none.
++    pub(super) fn program_icon(&mut self, x: i32, y: i32, size: u32) -> bool {
++        let Some(icon) = program_icon(size) else { return false };
++        let (w, h) = (self.width as i32, self.height as i32);
++        let buf = self.pixels_mut();
++        for row in 0..size as i32 {
++            for col in 0..size as i32 {
++                let (px, py) = (x + col, y + row);
++                if px < 0 || py < 0 || px >= w || py >= h {
++                    continue;
++                }
++                let from = ((row * size as i32 + col) * 4) as usize;
++                let p = &icon[from..from + 4];
++                let at = ((py * w + px) * 4) as usize;
++                over(&mut buf[at..at + 4], (p[2], p[1], p[0]), f32::from(p[3]) / 255.0);
++            }
++        }
++        true
++    }
++
+     fn pixels_mut(&mut self) -> &mut [u8] {
+         // SAFETY: as `pixels`, and ours alone.
+         unsafe {
+diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
+index 530cf62f..63a84030 100644
+--- a/crates/darner-gpu/src/host/menu.rs
++++ b/crates/darner-gpu/src/host/menu.rs
+@@ -1983,11 +1983,16 @@ fn cased(text: &str, title: bool) -> String {
+ }
+ 
+ fn nice(text: &str) -> String {
+-    cased(menu_text(text), true)
++    our_name(cased(menu_text(text), true))
+ }
+ 
+ fn sentence(text: &str) -> String {
+-    cased(menu_text(text), false)
++    our_name(cased(menu_text(text), false))
++}
++
++/// X2Win keeps its capital W through the casing above ("X2WIN" would read "X2win").
++fn our_name(text: String) -> String {
++    if text.contains("X2win") { text.replace("X2win", "X2Win") } else { text }
+ }
+ 
+ /// `text` broken into lines at most `room` pixels wide in `face`.
+@@ -2081,8 +2086,10 @@ fn render_hits(view: &View, layout: &Layout) -> Option<(Canvas, Hits)> {
+     c.stroke_border(border(layout.pct), layout.height, theme::BORDER);
+     c.shade((0.0, 0.0, p(w), p(4.0)), theme::PINK, theme::ORANGE, 1.0, 1.0);
+ 
+-    // The title, and how the box closes.
+-    c.text_mid(px(36.0), px(44.0), &nice(view.title), font(32.0, true), theme::TEXT, false);
++    // The title after the program's icon (X2Win's logo), and how the box closes.
++    let icon = px(38.0).max(16) as u32;
++    let title_x = if c.program_icon(px(30.0), px(44.0) - icon as i32 / 2, icon) { px(30.0) + icon as i32 + px(10.0) } else { px(36.0) };
++    c.text_mid(title_x, px(44.0), &nice(view.title), font(32.0, true), theme::TEXT, false);
+     c.text_mid(px(w - 36.0), px(44.0), &sentence(view.hint), font(15.0, false), theme::MUTED, true);
+ 
+     // The tabs, or the list's help line.
+@@ -2292,10 +2299,11 @@ fn render_hits(view: &View, layout: &Layout) -> Option<(Canvas, Hits)> {
+     // The note, and where this build comes from.
+     let foot = font(14.0, false);
+     c.shade((p(LIST_LEFT), p(652.0), p(w - LIST_LEFT), p(652.0) + hair), theme::BORDER, theme::BORDER, 1.0, 1.0);
+-    let link = REPO.to_ascii_lowercase();
++    // X2Win's name on the build; the credit to Darner, which it is made from, kept beside it.
++    let link = format!("based on darner - {}", REPO.to_ascii_lowercase());
+     let link_w = c.text_mid(px(w - 36.0), px(674.0), &link, foot, theme::MUTED, true);
+     // The build, as the F3 panel names it, left of the link: what a report should say.
+-    let build = format!("darner {}", crate::start_notice::BUILD);
++    let build = format!("X2Win (NVIDIA) {}", crate::start_notice::BUILD);
+     let link_w = link_w + px(18.0) + c.text_mid(px(w - 36.0) - link_w - px(18.0), px(674.0), &build, foot, theme::LABEL, true);
+     let note = sentence(&view.note);
+     let note = c.fitted(&note, foot, px(w - 72.0) - link_w - px(24.0)).to_owned();
+@@ -4769,7 +4777,7 @@ mod tests {
+         menu.change_and_save(dlss, 1);
+         let text = std::fs::read_to_string(home.join("darner-settings.txt")).expect("saved without a save line");
+         assert!(text.contains("DARNER_MENU_DLSS=quality"), "{text}");
+-        assert_eq!(menu_text(&menu.note), "SAVED. APPLIES WHEN DARNER.EXE STARTS THE GAME");
++        assert_eq!(menu_text(&menu.note), "SAVED. APPLIES AT THE NEXT START");
+         // A later start may have no NVIDIA files. An unrelated F1 edit must merge with
+         // the settings on disk, even if that launcher showed DLSS as off.
+         menu.values[dlss] = "off".to_owned();
+diff --git a/locales/en.json b/locales/en.json
+index 21a867c4..5c596d87 100644
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -27,7 +27,7 @@
+     "advisor.limit.cpu_busy": "LIMIT: YOUR CPU (THE GPU WAITS {0} OF EVERY {1} MS)",
+     "advisor.limit.frame_rate_cap": "LIMIT: THE FRAME RATE CAP ({0} FPS)",
+     "advisor.note.skipped_draws": "NOTE: {0} DRAWS SKIPPED, THEIR SHADERS CANNOT BE CONVERTED YET",
+-    "advisor.status.darner_vram_limit": "ALSO: NEAR DARNER'S VRAM LIMIT ({0} OF {1} GB)",
++    "advisor.status.darner_vram_limit": "ALSO: NEAR THE VIDEO MEMORY LIMIT ({0} OF {1} GB)",
+     "advisor.status.first_start_duration": "SHOWN FOR 1 MINUTE ON THE FIRST START OF A NEW BUILD, TO SAY WHAT",
+     "advisor.status.frame_time": "{0} FPS  ({1} MS PER FRAME)",
+     "advisor.status.gpu_busy": "{0} YOUR GPU IS FULLY BUSY ({1} OF EVERY {2} MS)",
+@@ -294,7 +294,7 @@
+     "menu.notice.restart_failed": "SAVED, BUT THE RESTART FAILED",
+     "menu.notice.restart_manually": "SAVED. START THE LAUNCHER AGAIN YOURSELF",
+     "menu.notice.save_folders_unknown": "SAVE FOLDERS NOT KNOWN IN THIS START",
+-    "menu.notice.saved_for_darner_start": "SAVED. APPLIES WHEN DARNER.EXE STARTS THE GAME",
++    "menu.notice.saved_for_darner_start": "SAVED. APPLIES AT THE NEXT START",
+     "menu.notice.saved_for_next_start": "SAVED. APPLIES AT THE NEXT START",
+     "menu.notice.saved_live": "SAVED. ON NOW",
+     "menu.notice.series_s_4k": "UNDER 10 GB OF VIDEO MEMORY 4K MAY STRUGGLE OR CRASH",
+@@ -402,7 +402,7 @@
+     "menu.setting.controls.help.1": "AUTO: CONTROLLER PROMPTS, KEYBOARD ONES WHEN MOUSE AND",
+     "menu.setting.controls.help.2": "KEYBOARD IS ON. GAMEPAD, DUALSENSE: CONTROLLERS ONLY,",
+     "menu.setting.controls.help.3": "DUALSENSE WITH PS PROMPTS. KEYBOARD: KEYS AND MOUSE ALWAYS.",
+-    "menu.setting.data_folder": "DARNER FOLDER",
++    "menu.setting.data_folder": "X2WIN FOLDER",
+     "menu.setting.data_folder.help.1": "WHERE SETTINGS, SAVES, LOGS AND DOWNLOADS ARE KEPT. THE",
+     "menu.setting.data_folder.help.2": "NEXT START COPIES THEM OVER AND MOVES THE SHADER CACHE.",
+     "menu.setting.data_folder.help.3": "A DARNER_HOME SET IN WINDOWS WINS OVER THIS.",
+@@ -776,10 +776,10 @@
+     "play.preload.stopped": "The preload stopped ({0}) after {1} min; what it did is kept. Starting the game.",
+     "play.press_enter_to_close": "Press Enter to close this window.",
+     "play.safe_start": "Safe start (Shift held): resolution, ray tracing, preset, frame generation, texture quality and the video memory limit are the defaults for this start. Change them in F1.",
+-    "play.settings.reset_intro": "This version of Darner changes how textures and video memory are handled, and its built-in engine settings are the ones tested to work best with it.\n\nYour settings file has engine switches from an earlier version, or set by hand, that would override them:\n\n",
++    "play.settings.reset_intro": "This version of X2Win (NVIDIA) changes how textures and video memory are handled, and its built-in engine settings are the ones tested to work best with it.\n\nYour settings file has engine switches from an earlier version, or set by hand, that would override them:\n\n",
+     "play.settings.reset_overflow": "    ... and {0} more\n",
+     "play.settings.reset_prompt": "\nRecommended: remove these lines so the tested defaults apply. Your picture, texture quality, video memory limit, frame generation, controls and stats panel choices are kept, and your file as it was is saved as darner-settings.txt.before-v2.\n\nYes: use the recommended settings.\nNo: keep my lines as they are.\n\nYou are asked this once.",
+-    "play.settings.reset_title": "Darner: recommended settings",
++    "play.settings.reset_title": "X2Win (NVIDIA): recommended settings",
+     "play.startup_error": "Error: {0}",
+     "preload.description": "Built once, so the game does not stop to make them while you play.",
+     "preload.explain.build": "made in earlier runs are built, and those it needs while loading are stored where it loads",
+diff --git a/locales/zh-CN.json b/locales/zh-CN.json
+index cead3b43..7ed65340 100644
+--- a/locales/zh-CN.json
++++ b/locales/zh-CN.json
+@@ -30,7 +30,7 @@
+     "advisor.limit.cpu_busy": "瓶颈：CPU 性能（GPU 每 {1} 毫秒等待 {0} 毫秒）",
+     "advisor.limit.frame_rate_cap": "瓶颈：达到帧率上限（{0} FPS）",
+     "advisor.note.skipped_draws": "提示：跳过了 {0} 次绘制，对应着色器暂不支持转换",
+-    "advisor.status.darner_vram_limit": "另有：接近 Darner 显存上限（{0}/{1} GB）",
++    "advisor.status.darner_vram_limit": "另有：接近显存上限（{0}/{1} GB）",
+     "advisor.status.first_start_duration": "新版首次启动时，此处会显示一分钟的性能提示。",
+     "advisor.status.frame_time": "帧率 {0} FPS（每帧 {1} 毫秒）",
+     "advisor.status.gpu_busy": "{0} GPU 已满载（每 {2} 毫秒工作 {1} 毫秒）",
+@@ -294,7 +294,7 @@
+     "menu.notice.restart_failed": "设置已保存，但重启失败。",
+     "menu.notice.restart_manually": "设置已保存。请手动重新启动 Darner。",
+     "menu.notice.save_folders_unknown": "本次运行无法确定存档目录",
+-    "menu.notice.saved_for_darner_start": "已保存，Darner 启动游戏时生效",
++    "menu.notice.saved_for_darner_start": "已保存，下次启动时生效",
+     "menu.notice.saved_for_next_start": "已保存，下次启动生效",
+     "menu.notice.saved_live": "已保存，并立即生效",
+     "menu.notice.series_s_4k": "显存低于 10 GB 时，4K 可能卡顿或崩溃。",
+@@ -401,7 +401,7 @@
+     "menu.setting.controls.help.1": "自动模式通常显示手柄提示。启用键鼠时，",
+     "menu.setting.controls.help.2": "改用键盘提示。手柄和 DualSense 模式仅接受手柄输入。",
+     "menu.setting.controls.help.3": "DualSense 显示 PS 提示，键盘模式始终使用键鼠。",
+-    "menu.setting.data_folder": "Darner 数据目录",
++    "menu.setting.data_folder": "X2Win 数据目录",
+     "menu.setting.data_folder.help.1": "存放设置、存档、日志和下载文件的位置。",
+     "menu.setting.data_folder.help.2": "下次启动将复制数据并迁移着色器缓存。",
+     "menu.setting.data_folder.help.3": "环境变量 DARNER_HOME 优先。",
+@@ -770,7 +770,7 @@
+     "play.settings.reset_intro": "此版本调整了纹理和显存的处理方式，并附带经过测试的引擎设置。\n\n你的设置中含有旧版本或手动指定的覆盖项：\n\n",
+     "play.settings.reset_overflow": "    ……另有 {0} 项\n",
+     "play.settings.reset_prompt": "\n建议移除以上覆盖项，采用经过测试的默认值。画面、纹理质量、显存上限、帧生成、操作和统计面板的选择会保留，原设置会保存为 darner-settings.txt.before-v2。\n\n选「是」使用推荐设置。\n选「否」保留这些配置。\n\n此提示只显示一次。",
+-    "play.settings.reset_title": "Darner 推荐设置",
++    "play.settings.reset_title": "X2Win (NVIDIA) 推荐设置",
+     "play.startup_error": "错误：{0}",
+     "preload.description": "预编译完成后，游玩时可减少现场编译造成的卡顿。",
+     "preload.explain.build": "再构建先前记录的管线，并为游戏加载阶段保存管线库，",
+-- 
+2.55.0.windows.5
+

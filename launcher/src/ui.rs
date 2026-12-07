@@ -1237,7 +1237,7 @@ impl App {
             }
         });
         ui.label(
-            egui::RichText::new("Darner uses raw mouse movement; DPI is not auto-matched. Default is 0.045. Lower this value if look speed is too high.")
+            egui::RichText::new("The NVIDIA engine uses raw mouse movement; DPI is not auto-matched. Default is 0.045. Lower this value if look speed is too high.")
                 .font(body(12.5))
                 .color(DIM),
         );
@@ -1348,13 +1348,13 @@ impl App {
                 row(
                     ui,
                     "Emulator",
-                    "Automatic: Darner on NVIDIA cards, X2Win on AMD and other cards",
+                    "Automatic: X2Win (NVIDIA) on NVIDIA cards, X2Win (AMD) on AMD and other cards",
                     |ui| {
                         // The old VIctory-NVIDIA only where it is still built (it can no longer be downloaded).
                         if built.legacy || f.engine == 3 {
-                            segmented(ui, &mut f.engine, &["Automatic", "X2Win", "Darner", "VIctory-NVIDIA"], 520.0);
+                            segmented(ui, &mut f.engine, &["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)", "VIctory-NVIDIA"], 620.0);
                         } else {
-                            segmented(ui, &mut f.engine, &["Automatic", "X2Win", "Darner"], 390.0);
+                            segmented(ui, &mut f.engine, &["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)"], 470.0);
                         }
                     },
                 );
@@ -1528,7 +1528,7 @@ impl App {
                     row(ui, "Keyboard and mouse", "Play without a controller", |ui| {
                         toggle(ui, &mut f.kbm);
                     });
-                    row(ui, "X2Win mouse sensitivity", "Darner has a separate control on the Controls page", |ui| {
+                    row(ui, "X2Win mouse sensitivity", "The NVIDIA engine has its own control on the Controls page", |ui| {
                         ui.add_enabled(f.kbm, egui::Slider::new(&mut f.sens, 0.1..=10.0).fixed_decimals(1));
                     });
                     row(ui, "Invert mouse Y", "", |ui| {

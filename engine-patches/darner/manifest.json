@@ -1,7 +1,7 @@
 {
   "base_commit": "f3840d73d3504c30218debfbc8795b9225447317",
-  "result_tree": "580493b2d8aa49a274419e267a2f6363f0758da1",
-  "source_commit": "b4ccefeed5a5bc2f291505a23b4da1d959991501",
+  "result_tree": "1f8d01024b49f1cd43d810e63b95d5ca0beb391f",
+  "source_commit": "9578cf1b7a6923cec6e00df50dfec2f3e39f63c1",
   "patches": [
     {
       "file": "0001-Mouse-and-keyboard-driving-keys-from-bindings-driving..txt",
@@ -130,6 +130,10 @@
     {
       "sha256": "afd573ee0c1e1acb2733d590367ea85ff28a4a6c55221385bfa376f4e5cac6f8",
       "file": "0032-X2Win-look-our-colours-name-and-icon.txt"
+    },
+    {
+      "file": "0033-X2Win-name-and-icon-in-the-menu-and-program.txt",
+      "sha256": "2242997dad5f55b2344c4f56416a06202d4be7f49f690ae494b5bea5a8ead150"
     }
   ]
 }

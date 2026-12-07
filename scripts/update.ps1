@@ -69,9 +69,9 @@ try {
             Say step 'Building Darner (the NVIDIA engine, about 10 minutes)'
             $icon = Join-Path $root 'target\x2win-icon\x2win.ico'
             powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'make-icon.ps1') -Out $icon 2>&1 | ForEach-Object { "$_" }
-            $env:DARNER_ICON = $icon
+            $env:DARNER_ICON = $icon; $env:DARNER_PRODUCT_NAME = 'X2Win (NVIDIA)'
             Push-Location $engine
-            try { cargo build --locked --release -p darner 2>&1 | ForEach-Object { "$_" } } finally { Pop-Location; Remove-Item Env:DARNER_ICON -ErrorAction SilentlyContinue }
+            try { cargo build --locked --release -p darner 2>&1 | ForEach-Object { "$_" } } finally { Pop-Location; Remove-Item Env:DARNER_ICON, Env:DARNER_PRODUCT_NAME -ErrorAction SilentlyContinue }
             if ($LASTEXITCODE -ne 0) { Say note 'Darner did not build: the earlier build stays.' }
         }
     }
