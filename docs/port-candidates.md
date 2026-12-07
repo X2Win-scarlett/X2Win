@@ -43,6 +43,10 @@ measurement, not by the fork's claim.
 | 1d | Leave out host lists with no work for the card (no draw, dispatch, copy, clear, barrier, query or wait) | ReVictory-RDNA3 f4643bd (+6.5% average fps, every on-run above every off-run, RX 7900 XTX) | less queue time between lists (2.1 ms a frame there); smaller here, where the title's thread is the limit | to port: Darner's `Host::submit` sends every list and has no `must_run` marks yet, so title barriers, queries and waits must be marked first. Harder than in ReVictory: Darner records the title's barriers straight into the D3D12 list (`list.rs` `barrier` via `barstat::rb`), which `HostList::untouched` does not see, so every direct write needs a mark; later, after the CPU-side freezes |
 | 2 | `RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES` in ray queries | CNF-Larp (milesahead) | +18% median claimed, but only with ray tracing on; Darner builds procedural shapes, so it could hide some: needs a picture check | to try with RT on |
 
+## The pause storms (NVIDIA engine, 2026-12-07)
+
+Some runs have 10-27 pauses (over 150 ms) a minute, others 0-7, **with or without any switch, and standing still** (no switches, same spot: 21.6 one run, 0.5 the next). So they are not larp's switches. What the storm runs' logs have that calm ones lack: `waited for flights` with up to 17 ms a frame waiting for lists in the air (250 lines against 9), and many more `memory now` lines. On this laptop (32 GB RAM) the engine commits about 20 GB, Windows' commit charge is about 44.7 GB (12.7 GB past the RAM) and the card keeps 3.4 GB in the PC's memory: the lead is the card or the title waiting on memory Windows paged out. Next: the sampling profiler in a storm run, and the engine's memory per kind (`cardledger`).
+
 Also on the list: larp-amd (iceboerg00, portwatch 29.5 fps on its testers' PCs, AMD) and
 ReVictory-RDNA3 (VGLALALA, 20.8 fps, AMD), for the AMD engine; ideas only where the same change
 is in a source still up.
