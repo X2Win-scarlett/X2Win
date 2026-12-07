@@ -47,7 +47,7 @@ try {
         if ($line -match "^\s*game_dir\s*=\s*['""](.+)['""]") { $gameDir = $Matches[1] }
     }
 
-    if (Touched '^(crates/|Cargo\.(toml|lock)$|rust-toolchain|\.cargo/)') {
+    if (Touched '^(crates/|apps/|Cargo\.(toml|lock)$|rust-toolchain|\.cargo/|launcher/logo/symbol-)') {
         Say step 'Building the emulator'
         cargo build --locked --profile diag -p victory --features diagnostics 2>&1 | ForEach-Object { "$_" }
         if ($LASTEXITCODE -ne 0) { throw 'The emulator did not build.' }

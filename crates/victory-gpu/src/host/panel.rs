@@ -38,18 +38,21 @@ const HISTORY: usize = 172;
 const UPLOADS: usize = 4;
 
 // Palette (sRGB 0..255).
-const BG: [u8; 3] = [18, 20, 25];
-const BORDER: [u8; 3] = [56, 62, 74];
-const GRAPH_BG: [u8; 3] = [11, 13, 17];
-const GRAPH_GRID: [u8; 3] = [44, 48, 58];
+// X2Win's colours (as the launcher's and the NVIDIA engine's menus): dark violet, pink running
+// into orange, cyan labels. The frame-rate colours (green to red) keep their meaning.
+const BG: [u8; 3] = [18, 12, 32];
+const BORDER: [u8; 3] = [60, 40, 90];
+const GRAPH_BG: [u8; 3] = [22, 15, 38];
+const GRAPH_GRID: [u8; 3] = [42, 30, 64];
+const PINK: [u8; 3] = [255, 46, 147];
 const GRAPH_FLOOR: [u8; 3] = [112, 62, 34];
-const BAR_BG: [u8; 3] = [34, 38, 46];
-const BAR_FILL_LO: [u8; 3] = [88, 212, 232];
-const BAR_FILL_HI: [u8; 3] = [116, 178, 252];
-const LABEL: [u8; 3] = [108, 178, 252];
-const WHITE: [u8; 3] = [240, 243, 248];
-const MUTED: [u8; 3] = [170, 178, 192];
-const SEP: [u8; 3] = [96, 104, 118];
+const BAR_BG: [u8; 3] = [36, 24, 58];
+const BAR_FILL_LO: [u8; 3] = [255, 46, 147];
+const BAR_FILL_HI: [u8; 3] = [255, 140, 66];
+const LABEL: [u8; 3] = [56, 220, 255];
+const WHITE: [u8; 3] = [244, 238, 255];
+const MUTED: [u8; 3] = [170, 158, 196];
+const SEP: [u8; 3] = [96, 80, 128];
 const GREEN: [u8; 3] = [138, 236, 72];
 const YELLOW: [u8; 3] = [245, 208, 66];
 const ORANGE: [u8; 3] = [246, 134, 54];
@@ -553,6 +556,12 @@ fn trunc(s: &str, max: usize) -> String {
 fn paint_hud(s: &Snapshot) -> Canvas {
     let mut c = Canvas::new(BASE_W, BASE_H, BG);
     c.border(0, 0, BASE_W, BASE_H, BORDER);
+    // The accent line along the top: pink running into orange.
+    for x in 0..BASE_W {
+        let t = x as f32 / BASE_W.max(1) as f32;
+        let mix = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
+        c.rect(x, 0, 1, 3, [mix(PINK[0], ORANGE[0]), mix(PINK[1], ORANGE[1]), mix(PINK[2], ORANGE[2])]);
+    }
 
     // 1. Large coloured FPS header.
     let fps_str = format!("{:.0} FPS", s.fps.round());
@@ -657,7 +666,7 @@ fn paint_hud(s: &Snapshot) -> Canvas {
     }
 
     // VICTORY
-    c.text(14, 308, 2, LABEL, "VICTORY");
+    c.text(14, 308, 2, LABEL, "X2WIN");
     let vic_line = format!("COMMIT {:.1} GiB | DROP {}", s.proc_ram_gb, s.dropped);
     c.text_sep(val_x, 308, 2, WHITE, &trunc(&vic_line, max_chars));
 
@@ -1062,7 +1071,12 @@ mod tests {
             assert_eq!(packed.len(), pitch * height as usize);
             let mut border = [0u8; 4];
             encode(DXGI_FORMAT_R10G10B10A2_UNORM, BORDER, &mut border);
-            assert_eq!(&packed[0..4], &border);
+            // The left border, below the accent line along the top (3 rows, scaled).
+            let row = 4 * scale as usize;
+            assert_eq!(&packed[row * pitch..row * pitch + 4], &border);
+            let mut pink = [0u8; 4];
+            encode(DXGI_FORMAT_R10G10B10A2_UNORM, PINK, &mut pink);
+            assert_eq!(&packed[0..4], &pink);
         }
     }
 
