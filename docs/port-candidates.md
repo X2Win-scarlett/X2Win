@@ -51,6 +51,8 @@ Some runs have 10-27 pauses (over 150 ms) a minute, others 0-7, **with or withou
 
 **Soft views rejected (3 runs each, standing, larp's set):** pauses a minute 1.3/3.3/5.0 without, 0.5/15.0/44.5 with `DARNER_SOFT_VIEWS=1`, 35.3/6.5/51.3 with `=pool`. Across all nine runs pauses follow the time in the title's mapping calls (31 s: 0.5 a minute; 160 s: 44.5), with the call count the same (about 590,000 a run): the calls cost 3 to 5 times more in some runs. Upstream's note on `DARNER_MAP_THREADS`: mapping waits for the address-space lock that every protection change of a view takes too, and our guards make 100,000 of those a second (0.2 to 4 ms a page). Next: `DARNER_MEM_CALLS=1` for which of our calls hold it.
 
+**Release build, same storms; `DARNER_XMEM_NEXT_FIT` not taken (3 runs each, standing, 240 s, 2026-12-07):** the release engine (no census, no memory-map walks) storms too, so the storms are not the diagnostics build's. Fps / pauses a minute: none 25.7/8.0, 23.4/19.6, 22.1/8.3; larp's set 26.3/19.3, 30.5/4.3 (its first run stuck at boot); larp's set with `DARNER_XMEM_NEXT_FIT=1` (the title's reservation walk starts at the window's last first free region instead of its bottom) 23.2/22.8, 31.2/15.0, 24.9/16.0. Means: 12.0, 11.8 and 17.9 pauses a minute; no gain from next fit, left off. Some runs overlapped the player pressing keys. Next, being measured: `DARNER_RANGE_LOCK=1` and `DARNER_GUARD_REST=50000` (blocks the title just wrote stay unguarded 50 ms, not 3) on larp's set; first run, larp's set alone: 28.6 fps, 4.0 pauses a minute.
+
 Also on the list: larp-amd (iceboerg00, portwatch 29.5 fps on its testers' PCs, AMD) and
 ReVictory-RDNA3 (VGLALALA, 20.8 fps, AMD), for the AMD engine; ideas only where the same change
 is in a source still up.
