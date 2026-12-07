@@ -7,6 +7,7 @@ use crate::engine::{self, Engine};
 use crate::settings::{self, Settings};
 use crate::pin::{self, TaskbarResult, Which};
 use crate::update::{self, Available, Event};
+use crate::extras::{self, Extra, Group, State};
 use crate::{controls, game, intro, steam};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Id, Layout, Mesh,
@@ -547,6 +548,30 @@ enum Page {
     Home,
     Settings,
     Controls,
+    Extras,
+}
+
+/// The EXTRAS page: the list, where each one is, and the job running (extras.ps1).
+struct ExtrasPage {
+    list: Vec<Extra>,
+    states: std::collections::HashMap<String, State>,
+    /// The 18+ mods are shown (asked once; launcher.ini Adult=1).
+    adult: bool,
+    /// "Show 18+ mods" was pressed: asking first.
+    asking_adult: bool,
+    job: Option<ExtrasJob>,
+    /// What the last job ended with.
+    note: Option<Result<String, String>>,
+}
+
+struct ExtrasJob {
+    /// What it does, e.g. "Installing ViceX"; empty for the status check.
+    title: String,
+    events: Receiver<Event>,
+    began: Instant,
+    step: String,
+    line: String,
+    notes: Vec<String>,
 }
 
 /// The Controls page: the bindings, and the action waiting for a key.
@@ -661,6 +686,7 @@ pub struct App {
     pin_tx: Sender<String>,
     pin_rx: Receiver<String>,
     update: Option<UpdateDialog>,
+    extras: Option<ExtrasPage>,
     /// Answers from the repository check (None: nothing new).
     update_rx: Receiver<Option<Available>>,
     update_tx: Sender<Option<Available>>,
@@ -695,7 +721,7 @@ struct Shots {
     waiting: Arc<std::sync::atomic::AtomicBool>,
 }
 
-const SHOTS: [&str; 8] = ["home", "settings", "settings-more", "steam", "pin", "controls", "update", "updating"];
+const SHOTS: [&str; 9] = ["home", "settings", "settings-more", "steam", "pin", "controls", "update", "updating", "extras"];
 /// With X2WIN_INTRO_SHOTS set, the launch animation at these times too.
 const INTRO_SHOTS: [f32; 10] = [0.3, 0.6, 0.9, 1.2, 1.5, 1.72, 1.8, 1.88, 2.35, 3.0];
 
@@ -762,6 +788,7 @@ impl App {
             update_checked: None,
             update_checking: false,
             update_later: None,
+            extras: None,
             shots: None,
             scroll: None,
             intro_shot: None,
@@ -791,8 +818,18 @@ impl App {
         self.page = match step {
             1 | 2 => Page::Settings,
             5 => Page::Controls,
+            8 => Page::Extras,
             _ => Page::Home,
         };
+        if step == 8 && self.extras.is_none() {
+            // A sample of each state, not this PC's.
+            self.update = None;
+            let mut page = ExtrasPage::open(false);
+            for (id, st) in [("vicex", State::On), ("zrox", State::Off), ("zrox-plus", State::None), ("menyoo", State::None), ("vtbr", State::None)] {
+                page.states.insert(id.to_owned(), st);
+            }
+            self.extras = Some(page);
+        }
         if step == 5 && self.controls.is_none() {
             // The default keys (GTA V's), not this PC's own.
             let mut page = ControlsPage::open();
@@ -954,6 +991,11 @@ impl App {
                 self.game = Some(child);
                 self.started = Some(Instant::now());
                 self.status = format!("Starting GTA VI on {}... the first start can take a few minutes.", engine.name());
+                // Extras that are their own programs (ViceX, Z-ROX) and are switched on.
+                let with = extras::start_with_game(engine);
+                if !with.is_empty() {
+                    self.status += &format!(" With {}.", with.join(" and "));
+                }
             }
             Err(e) => self.status = e,
         }
@@ -1124,11 +1166,21 @@ impl App {
                 self.controls = Some(ControlsPage::open());
                 self.page = Page::Controls;
             }
-            if neon_button(ui, "OPEN LOGS", Kind::Ghost, vec2(174.0, 44.0), true).clicked() {
-                std::fs::create_dir_all(game::logs()).ok();
-                let _ = Command::new("explorer.exe").arg(game::logs()).spawn();
+            if neon_button(ui, "EXTRAS", Kind::Secondary, vec2(174.0, 44.0), true).clicked() {
+                if self.extras.is_none() {
+                    self.extras = Some(ExtrasPage::open(self.settings.get("Adult") == "1"));
+                }
+                if let Some(p) = &mut self.extras {
+                    p.check(&ui.ctx().clone());
+                }
+                self.page = Page::Extras;
             }
         });
+        ui.add_space(4.0);
+        if neon_button(&mut ui, "OPEN LOGS", Kind::Ghost, vec2(360.0, 38.0), true).clicked() {
+            std::fs::create_dir_all(game::logs()).ok();
+            let _ = Command::new("explorer.exe").arg(game::logs()).spawn();
+        }
         if !self.status.is_empty() {
             ui.add_space(14.0);
             ui.label(egui::RichText::new(&self.status).font(semi(14.0)).color(ORANGE));
@@ -1844,6 +1896,7 @@ impl eframe::App for App {
                 Page::Home => self.home(&mut page_ui, at),
                 Page::Settings => self.settings_page(&mut page_ui, at),
                 Page::Controls => self.controls_page(&mut page_ui, at),
+                Page::Extras => self.extras_page(&mut page_ui, at),
             }
             self.title_bar(ui, rect);
             if self.steam.is_some() {
@@ -1978,6 +2031,7 @@ impl App {
                             d.end = Some(Err(m));
                             d.restart_at = None;
                         }
+                        Event::State(_) => {}
                     }
                 }
             }
@@ -2137,6 +2191,248 @@ impl App {
                 self.update = None;
             }
             None => {}
+        }
+    }
+}
+
+impl ExtrasPage {
+    fn open(adult: bool) -> ExtrasPage {
+        ExtrasPage { list: extras::load(), states: Default::default(), adult, asking_adult: false, job: None, note: None }
+    }
+
+    /// Asks extras.ps1 where each one is (quick: no building).
+    fn check(&mut self, ctx: &egui::Context) {
+        if self.job.is_none() {
+            self.start(ctx, String::new(), &["-Action", "status"]);
+        }
+    }
+
+    fn start(&mut self, ctx: &egui::Context, title: String, args: &[&str]) {
+        let (tx, rx) = channel();
+        let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+        let log = if title.is_empty() { "extras-status.log" } else { "extras.log" };
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            update::run_script("extras.ps1", &args, log, tx, move || ctx.request_repaint());
+        });
+        if !title.is_empty() {
+            self.note = None;
+        }
+        self.job = Some(ExtrasJob { title, events: rx, began: Instant::now(), step: String::new(), line: String::new(), notes: Vec::new() });
+    }
+
+    /// Takes in what the running job says; when it ends, checks the states again.
+    fn poll(&mut self, ctx: &egui::Context) {
+        let Some(job) = &mut self.job else { return };
+        let mut end = None;
+        while let Ok(event) = job.events.try_recv() {
+            match event {
+                Event::Step(s) => {
+                    job.step = s;
+                    job.line.clear();
+                }
+                Event::Note(n) => job.notes.push(n),
+                Event::Line(l) => job.line = l,
+                Event::State(s) => {
+                    if let Some((id, st)) = s.split_once(' ') {
+                        self.states.insert(id.to_owned(), State::parse(st));
+                    }
+                }
+                Event::Done(m) => end = Some(Ok(m)),
+                Event::Fail(m) => end = Some(Err(m)),
+                Event::Restart => {}
+            }
+        }
+        if let Some(end) = end {
+            let status_check = job.title.is_empty();
+            let notes = std::mem::take(&mut job.notes);
+            self.job = None;
+            if !status_check {
+                self.note = Some(match end {
+                    Ok(m) => Ok(std::iter::once(m).chain(notes).collect::<Vec<_>>().join("  ")),
+                    Err(m) => Err(m),
+                });
+                self.check(ctx);
+            } else if let Err(m) = end {
+                self.note = Some(Err(m));
+            }
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(33));
+        }
+    }
+}
+
+impl App {
+    fn extras_page(&mut self, ui: &mut Ui, rect: Rect) {
+        let ctx = ui.ctx().clone();
+        let running_game = self.game.is_some();
+        let Some(page) = &mut self.extras else {
+            self.page = Page::Home;
+            return;
+        };
+        page.poll(&ctx);
+        let area = Rect::from_min_max(rect.min + vec2(40.0, 60.0), rect.max - vec2(40.0, 20.0));
+        let mut ui = ui.new_child(UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::LEFT)));
+        let mut back = false;
+        ui.horizontal(|ui| {
+            back = neon_button(ui, "‹  BACK", Kind::Ghost, vec2(96.0, 36.0), true).clicked();
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new("EXTRAS").font(heavy(26.0)).color(TEXT));
+            ui.add_space(10.0);
+            ui.label(egui::RichText::new("Other people's mods, built here from their source. Switch them on and off any time.").font(body(13.0)).color(DIM));
+        });
+        ui.add_space(8.0);
+
+        // The job running, or how the last one ended.
+        let width = area.width() - 14.0;
+        if let Some(job) = page.job.as_ref().filter(|j| !j.title.is_empty()) {
+            let text = if job.step.is_empty() { job.title.clone() } else { format!("{}: {}", job.title, job.step) };
+            ui.label(egui::text::LayoutJob::simple(text, semi(15.0), TEXT, width));
+            let (bar, _) = ui.allocate_exact_size(vec2(width.min(640.0), 8.0), Sense::hover());
+            ui.painter().rect_filled(bar, 4.0, Color32::from_rgb(36, 24, 58));
+            let x = (job.began.elapsed().as_secs_f32() * 0.55).fract();
+            let seg = bar.width() * 0.32;
+            let left = bar.left() - seg + (bar.width() + seg) * x;
+            let s = Rect::from_min_max(pos2(left.max(bar.left()), bar.top()), pos2((left + seg).min(bar.right()), bar.bottom()));
+            if s.width() > 1.0 {
+                gradient_rect(ui.painter(), s, 4.0, PINK, ORANGE);
+            }
+            let secs = job.began.elapsed().as_secs();
+            let mut line = job.line.trim().to_owned();
+            if line.chars().count() > 100 {
+                line = line.chars().take(100).collect::<String>() + "...";
+            }
+            ui.label(egui::RichText::new(format!("{}:{:02}  {line}", secs / 60, secs % 60)).font(body(12.0)).color(DIM));
+            ui.add_space(6.0);
+        } else if let Some(note) = &page.note {
+            let (text, colour) = match note {
+                Ok(m) => (m.clone(), CYAN),
+                Err(m) => (m.clone(), ORANGE),
+            };
+            ui.horizontal(|ui| {
+                ui.label(egui::text::LayoutJob::simple(text, semi(14.0), colour, width - 140.0));
+                if matches!(note, Err(_)) && neon_button(ui, "OPEN LOG", Kind::Ghost, vec2(120.0, 32.0), true).clicked() {
+                    let _ = Command::new("notepad.exe").arg(game::logs().join("extras.log")).spawn();
+                }
+            });
+            ui.add_space(6.0);
+        }
+
+        let busy = page.job.is_some() || running_game;
+        let mut action: Option<(String, &'static str)> = None;
+        let mut open: Option<String> = None;
+        let mut adult_on = None;
+        egui::ScrollArea::vertical().auto_shrink(false).show(&mut ui, |ui| {
+            ui.set_width(ui.available_width() - 14.0);
+            if running_game {
+                ui.label(egui::RichText::new("Close the game to change extras.").font(semi(14.0)).color(ORANGE));
+                ui.add_space(8.0);
+            }
+            for (group, title) in [(Group::Menu, "MOD MENUS AND TRAINERS"), (Group::Tool, "TOOLS"), (Group::Adult, "18+")] {
+                let items: Vec<&Extra> = page.list.iter().filter(|x| x.group == group).collect();
+                if items.is_empty() {
+                    continue;
+                }
+                card(ui, title, |ui| {
+                    if group == Group::Adult && !page.adult {
+                        row(ui, "Nudity mods for adult story characters", "Hidden until you say you are 18 or older. Each one is reversible: OFF puts the game's original bytes back.", |ui| {
+                            if page.asking_adult {
+                                if neon_button(ui, "NO", Kind::Ghost, vec2(70.0, 36.0), true).clicked() {
+                                    page.asking_adult = false;
+                                }
+                                if neon_button(ui, "I AM 18 OR OLDER", Kind::Secondary, vec2(190.0, 36.0), true).clicked() {
+                                    adult_on = Some(true);
+                                }
+                            } else if neon_button(ui, "SHOW", Kind::Ghost, vec2(110.0, 36.0), true).clicked() {
+                                page.asking_adult = true;
+                            }
+                        });
+                        return;
+                    }
+                    for x in items {
+                        let state = page.states.get(&x.id).copied().unwrap_or(State::Unknown);
+                        let mut hint = x.about.clone();
+                        let tag = x.engines_text();
+                        if !tag.is_empty() {
+                            hint = format!("{tag}  ·  {hint}");
+                        }
+                        if state == State::None && !x.needs.is_empty() {
+                            hint += &format!("  Needs: {}.", x.needs.join(", "));
+                        }
+                        if x.kind == "injector" && state != State::None {
+                            hint += "  Starts beside the game while it is on.";
+                        }
+                        row(ui, &x.name, &hint, |ui| {
+                            match state {
+                                State::Page => {
+                                    if neon_button(ui, "OPEN PAGE", Kind::Ghost, vec2(140.0, 36.0), true).clicked() {
+                                        open = Some(x.page.clone());
+                                    }
+                                }
+                                State::Unknown => {
+                                    ui.label(egui::RichText::new("checking...").font(body(13.0)).color(DIM));
+                                }
+                                State::NoGame => {
+                                    ui.label(egui::RichText::new("Choose the game in Settings first").font(body(13.0)).color(ORANGE));
+                                }
+                                State::None => {
+                                    if neon_button(ui, "INSTALL", Kind::Secondary, vec2(130.0, 36.0), !busy).clicked() {
+                                        action = Some((x.id.clone(), "install"));
+                                    }
+                                }
+                                State::Off | State::On => {
+                                    if x.kind != "patcher" && neon_button(ui, "REMOVE", Kind::Ghost, vec2(100.0, 32.0), !busy).clicked() {
+                                        action = Some((x.id.clone(), "remove"));
+                                    }
+                                    ui.add_space(8.0);
+                                    let mut on = state == State::On;
+                                    let r = ui.add_enabled_ui(!busy, |ui| toggle(ui, &mut on)).inner;
+                                    if r.changed() || (r.clicked() && on != (state == State::On)) {
+                                        action = Some((x.id.clone(), if on { "on" } else { "off" }));
+                                    }
+                                    ui.label(egui::RichText::new(if state == State::On { "ON" } else { "OFF" }).font(heavy(13.0)).color(if state == State::On { CYAN } else { DIM }));
+                                }
+                            }
+                            if !x.is_page() && state != State::Unknown {
+                                ui.add_space(6.0);
+                                if neon_button(ui, "PAGE", Kind::Ghost, vec2(70.0, 32.0), true).clicked() {
+                                    open = Some(x.page.clone());
+                                }
+                            }
+                        });
+                    }
+                });
+            }
+            ui.label(
+                egui::RichText::new("Built on C: in %LOCALAPPDATA%\\x2win\\extras. A copy of each source is kept, so it still builds if its repository is taken down. Story mode only.")
+                    .font(body(12.0))
+                    .color(DIM),
+            );
+        });
+        if let Some((id, what)) = action {
+            let name = page.list.iter().find(|x| x.id == id).map(|x| x.name.clone()).unwrap_or_default();
+            let title = match what {
+                "install" => format!("Installing {name}"),
+                "on" => format!("Switching {name} on"),
+                "off" => format!("Switching {name} off"),
+                _ => format!("Removing {name}"),
+            };
+            page.start(&ctx, title, &["-Id", &id, "-Action", what]);
+        }
+        if let Some(url) = open {
+            let _ = Command::new("explorer.exe").arg(url).spawn();
+        }
+        if back {
+            self.page = Page::Home;
+        }
+        if adult_on.is_some() {
+            if let Some(p) = &mut self.extras {
+                p.adult = true;
+                p.asking_adult = false;
+            }
+            self.settings.set("Adult", "1");
+            let _ = self.settings.save();
         }
     }
 }

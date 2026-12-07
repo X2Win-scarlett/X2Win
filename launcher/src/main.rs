@@ -12,6 +12,7 @@
 mod controls;
 mod detect;
 mod engine;
+mod extras;
 mod game;
 mod intro;
 mod pin;

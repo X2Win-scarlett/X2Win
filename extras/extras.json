@@ -1,0 +1,124 @@
+{
+  "_about": "The launcher's EXTRAS page: other people's mods, each fetched at the commit below and built here from source (scripts\\extras.ps1). Nothing ready-made is downloaded. A copy of each source is kept in %LOCALAPPDATA%\\x2win\\sources, so they still build if a repository is taken down.",
+  "extras": [
+    {
+      "id": "vicex",
+      "name": "ViceX",
+      "group": "menu",
+      "kind": "injector",
+      "engines": ["nvidia"],
+      "about": "Story-mode trainer with a rounded menu, favorites and search. F5 opens it. Some options are untested and can freeze the game; back up your saves.",
+      "source": "https://git.gtahub.st/Draco/ViceX-darner.git",
+      "mirrors": ["https://git.gtahub.st/linkinxp/ViceX-darner.git"],
+      "commit": "9a22115f150fb585077cd4c9df1787a14728ee8e",
+      "license": "see its repository",
+      "needs": ["Visual Studio 2022 (C++)", "CMake", "Node.js"]
+    },
+    {
+      "id": "zrox",
+      "name": "Z-ROX",
+      "group": "menu",
+      "kind": "injector",
+      "engines": ["amd"],
+      "about": "Mod menu: player, vehicles, weapons, world, character switch, noclip. F4 or RB + D-pad left opens it. Changes nothing on disk.",
+      "source": "https://git.gtahub.st/recklessfish/Z-ROX--mod-menu.git",
+      "commit": "41375c088e8e31cdb973babe1af2f90a5e03a585",
+      "license": "GPL-3.0-or-later",
+      "conflicts": ["zrox-plus"],
+      "needs": ["Rust"]
+    },
+    {
+      "id": "zrox-plus",
+      "name": "Z-ROX Plus (v2)",
+      "group": "menu",
+      "kind": "injector",
+      "engines": ["amd"],
+      "about": "Z-ROX with the community additions: search on every page, free camera, body shape, key and controller rebinding.",
+      "source": "https://git.gtahub.st/recklessfish/Z-ROX--mod-menu.git",
+      "commit": "41375c088e8e31cdb973babe1af2f90a5e03a585",
+      "overlay": {
+        "source": "https://git.gtahub.st/recklessfish/Z-ROX--mod-menu-v2.git",
+        "commit": "8c1d2e0304a7aa810a7333f55521c7cdbecb4041"
+      },
+      "license": "GPL-3.0-or-later",
+      "conflicts": ["zrox"],
+      "needs": ["Rust"]
+    },
+    {
+      "id": "menyoo",
+      "name": "Menyoo DX12",
+      "group": "menu",
+      "kind": "dxgi",
+      "engines": ["amd", "nvidia"],
+      "about": "Overlay mod menu and trainer, drawn into the game (a dxgi.dll beside the emulator). Object spooner, fun guns, post-FX.",
+      "source": "https://git.gtahub.st/github/joeplenty--menyoo-dx12.git",
+      "commit": "d150ee272df80c84a59a4caa3629f4da23fd98c9",
+      "stuff": "menyooStuff",
+      "config": "menyooConfig",
+      "license": "MIT",
+      "conflicts": ["vtbr"],
+      "needs": ["Rust"]
+    },
+    {
+      "id": "vtbr",
+      "name": "VTBR DX12",
+      "group": "menu",
+      "kind": "dxgi",
+      "engines": ["amd", "nvidia"],
+      "about": "A renamed Menyoo DX12 with its own changes. One dxgi.dll menu at a time: it replaces Menyoo.",
+      "source": "https://git.gtahub.st/UgBr/vtbr-dx12.git",
+      "commit": "95d7437278e846357346e10b84c7dec7f87927b1",
+      "stuff": "vtbrStuff",
+      "config": "vtbrConfig",
+      "license": "MIT",
+      "conflicts": ["menyoo"],
+      "needs": ["Rust"]
+    },
+    {
+      "id": "openvi",
+      "name": "OpenVI",
+      "group": "tool",
+      "kind": "page",
+      "engines": [],
+      "about": "File explorer for the game's RPF9 archives, in the spirit of OpenIV: browse, view models, catalog game data. Read-only.",
+      "page": "https://git.gtahub.st/github/TheoBIET--OpenVI",
+      "license": "GPL-3.0-only"
+    },
+    {
+      "id": "asset-info",
+      "name": "GTA VI asset formats",
+      "group": "tool",
+      "kind": "page",
+      "engines": [],
+      "about": "Notes on the game's files (RPF9, textures, BCPack, models, map data) and a guide to the SixNG extractor.",
+      "page": "https://git.gtahub.st/github/walkthestars--GTA6-Asset-Info",
+      "license": "see its repository"
+    },
+    {
+      "id": "lucia-nude",
+      "name": "Lucia Nude Mod 2.0",
+      "group": "adult",
+      "kind": "patcher",
+      "engines": ["amd", "nvidia"],
+      "about": "18+. Lucia's leopard bikini top and thong bottoms are not drawn. Edits packs.rpf in your game folder, checked against hashes; REMOVE puts the original bytes back.",
+      "source": "https://codeberg.org/Doinkerz/Lucia-Nude-Mod-2.0.git",
+      "commit": "0906a2929d0d64860de8878811078010965c2e49",
+      "script": "lucia_patch.py",
+      "license": "see its repository",
+      "needs": ["Python 3"]
+    },
+    {
+      "id": "mandy-nude",
+      "name": "Mandy Nude Mod",
+      "group": "adult",
+      "kind": "patcher",
+      "engines": ["amd", "nvidia"],
+      "about": "18+. Mandy is nude once she changes outfits. Edits only her catalogue in packs.rpf, checked against hashes; REMOVE puts the original bytes back.",
+      "source": "https://git.gtahub.st/SloppyBro/mandy-nude-mod.git",
+      "commit": "9a7e7bacf1ec889967a33b2d0fd0b82012b1f37d",
+      "script": "mandy_patch.py",
+      "license": "MIT",
+      "needs": ["Python 3", "7-Zip"]
+    }
+  ]
+}

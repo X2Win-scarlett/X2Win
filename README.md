@@ -99,6 +99,27 @@ puts **X2Win Launcher** on your desktop.
 - **PIN & SHORTCUTS** pins **Play GTA VI** or the launcher to the taskbar (with
   Windows 11's own prompt), the Start menu or the desktop.
 
+### Extras: other people's mods
+
+**EXTRAS** lists mods made by others (`extras/extras.json`). Each one is fetched at
+a fixed version and built here from its own source (on C:, in
+`%LOCALAPPDATA%\x2win\extras`); nothing ready-made is downloaded. **INSTALL**
+builds it once, then a switch turns it **on and off** at any time:
+
+| Extra | Engine | What ON does |
+|---|---|---|
+| [ViceX](https://git.gtahub.st/Draco/ViceX-darner) | NVIDIA | starts its trainer beside the game at PLAY (F5) |
+| [Z-ROX](https://git.gtahub.st/recklessfish/Z-ROX--mod-menu), [Z-ROX Plus (v2)](https://git.gtahub.st/recklessfish/Z-ROX--mod-menu-v2) | AMD | starts its mod menu beside the game at PLAY (F4); one of the two at a time |
+| [Menyoo DX12](https://git.gtahub.st/github/joeplenty--menyoo-dx12), [VTBR DX12](https://git.gtahub.st/UgBr/vtbr-dx12) | both | puts its `dxgi.dll` beside the engine; OFF moves it aside; one at a time. Built from source its address table (`rvas.json`) is empty, so the trainer options need a filled-in one |
+| [Lucia Nude Mod 2.0](https://codeberg.org/Doinkerz/Lucia-Nude-Mod-2.0), [Mandy Nude Mod](https://git.gtahub.st/SloppyBro/mandy-nude-mod) | both | 18+, hidden until you confirm your age. The mod's own script edits `packs.rpf`, checked against hashes; OFF puts the original bytes back |
+
+[OpenVI](https://git.gtahub.st/github/TheoBIET--OpenVI) and the
+[GTA VI asset format notes](https://git.gtahub.st/github/walkthestars--GTA6-Asset-Info)
+are listed under Tools, with a link to their pages. A copy of each source is kept in
+`%LOCALAPPDATA%\x2win\sources`, so it still builds if its repository is taken down.
+The script behind the page is `scripts/extras.ps1` (`-Id <id> -Action install|on|off|remove|status`).
+Story mode only: none of these is for online play.
+
 ## How fast it is
 
 It is a work in progress. The CPU matters more than the graphics card: the

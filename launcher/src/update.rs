@@ -70,6 +70,8 @@ pub enum Event {
     Restart,
     Done(String),
     Fail(String),
+    /// extras.ps1's "@state <id> <state>".
+    State(String),
 }
 
 fn parse(line: &str) -> Event {
@@ -82,6 +84,7 @@ fn parse(line: &str) -> Event {
         "@restart" => Event::Restart,
         "@done" => Event::Done(rest),
         "@fail" => Event::Fail(rest),
+        "@state" => Event::State(rest),
         _ => Event::Line(line.to_owned()),
     }
 }
@@ -89,12 +92,19 @@ fn parse(line: &str) -> Event {
 /// Runs scripts\update.ps1 hidden, sending what it says. The whole output is
 /// kept in the logs folder as update.log. Ends with Done or Fail.
 pub fn run(tx: Sender<Event>, wake: impl Fn() + Send + Clone + 'static) {
+    run_script("update.ps1", &[], "update.log", tx, wake);
+}
+
+/// Runs a script of scripts\ hidden with `args`, sending what it says in the
+/// same "@step"/"@done" lines; its whole output goes to `log` in the logs folder.
+pub fn run_script(script: &str, args: &[&str], log_name: &str, tx: Sender<Event>, wake: impl Fn() + Send + Clone + 'static) {
     let root = settings::root();
-    let log_path = crate::game::logs().join("update.log");
+    let log_path = crate::game::logs().join(log_name);
     let _ = std::fs::create_dir_all(crate::game::logs());
     let child = Command::new("powershell.exe")
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-        .arg(root.join("scripts").join("update.ps1"))
+        .arg(root.join("scripts").join(script))
+        .args(args)
         .current_dir(&root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -104,7 +114,7 @@ pub fn run(tx: Sender<Event>, wake: impl Fn() + Send + Clone + 'static) {
     let mut child = match child {
         Ok(c) => c,
         Err(e) => {
-            let _ = tx.send(Event::Fail(format!("Could not start the update: {e}")));
+            let _ = tx.send(Event::Fail(format!("Could not start {script}: {e}")));
             wake();
             return;
         }
@@ -143,7 +153,7 @@ pub fn run(tx: Sender<Event>, wake: impl Fn() + Send + Clone + 'static) {
     let code = child.wait().ok();
     if !finished.load(std::sync::atomic::Ordering::SeqCst) {
         let _ = tx.send(Event::Fail(format!(
-            "The update stopped unexpectedly ({}). See update.log in the logs.",
+            "It stopped unexpectedly ({}). See {log_name} in the logs.",
             code.map(|c| c.to_string()).unwrap_or_default()
         )));
         wake();
