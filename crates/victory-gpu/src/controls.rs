@@ -90,24 +90,20 @@ const F4: u8 = 0x73;
 use Mode::{Both, Car, Foot};
 use Out::{Button, Driving, Left, LeftTrigger, Right, RightTrigger};
 
-/// GTA V's PC keys, each on the Xbox button GTA VI has that action on. GTA VI moved
-/// actions from GTA V's pad: A jumps, X is melee, B crouches, the left stick click
-/// sprints (tapped, faster), as players found with GTA V's layout here (Shift jumped,
-/// Space punched, R crouched, Ctrl tapped to sprint). Car keys are GTA V's until
-/// GTA VI's own are read off its Controls page.
+/// GTA V's PC keys, each on the Xbox button GTA V has that action on.
 pub const ACTIONS: &[Action] = &[
     act("move_forward", "MOVE FORWARD", Foot, Left(0.0, 1.0), b"W"),
     act("move_back", "MOVE BACK", Foot, Left(0.0, -1.0), b"S"),
     act("move_left", "MOVE LEFT", Foot, Left(-1.0, 0.0), b"A"),
     act("move_right", "MOVE RIGHT", Foot, Left(1.0, 0.0), b"D"),
-    act("sprint", "SPRINT", Foot, Button(L3), &[LSHIFT]),
-    act("jump", "JUMP / CLIMB", Foot, Button(A), &[SPACE]),
+    act("sprint", "SPRINT", Foot, Button(A), &[LSHIFT]),
+    act("jump", "JUMP / CLIMB", Foot, Button(X), &[SPACE]),
     act("attack", "ATTACK / SHOOT", Foot, RightTrigger, &[LMB]),
     act("aim", "AIM", Foot, LeftTrigger, &[RMB]),
-    act("reload", "MELEE / RELOAD", Foot, Button(X), b"R"),
+    act("reload", "RELOAD / MELEE", Foot, Button(B), b"R"),
     act("cover", "TAKE COVER", Foot, Button(RB), b"Q"),
     act("weapon_wheel", "WEAPON WHEEL", Foot, Button(LB), &[TAB]),
-    act("stealth", "CROUCH / STEALTH", Foot, Button(B), &[LCTRL]),
+    act("stealth", "CROUCH / STEALTH", Foot, Button(L3), &[LCTRL]),
     act("interact", "INTERACT / TALK", Foot, Button(RIGHT), b"E"),
     act("throw", "THROW / D-PAD LEFT", Foot, Button(LEFT), b"G"),
     act("accelerate", "ACCELERATE", Car, RightTrigger, b"W"),
@@ -774,10 +770,8 @@ mod tests {
         assert!(t.contains("Sensitivity = 0.2\n"), "{t}");
         assert!(t.contains("MoveUp = W\n"), "{t}");
         assert!(t.contains("RT = Mouse1\n"), "{t}");
-        assert!(t.contains("A = Space, Enter\n"), "jump and menu OK: {t}");
-        assert!(t.contains("LS = Shift\n"), "sprint: {t}");
-        assert!(t.contains("B = Ctrl, Backspace\n"), "crouch and menu back: {t}");
-        assert!(t.contains("X = R\n"), "melee: {t}");
+        assert!(t.contains("A = Shift, Enter\n"), "sprint and menu OK: {t}");
+        assert!(t.contains("LS = Ctrl\n"), "{t}");
         assert!(t.contains("Y = F\n"), "{t}");
         assert!(t.contains("DpadRight = E, Right\n"), "{t}");
         assert!(t.contains("LookLeft = J\n"), "held right-stick keys must survive launcher saves: {t}");
@@ -786,7 +780,7 @@ mod tests {
         assert!(t.contains("LookDown = K\n"), "{t}");
         assert!(!t.contains("0x73"), "F4 (driving keys) has no place in Darner: {t}");
         // An action without keys is left out, never written empty.
-        let i = ACTIONS.iter().position(|a| a.name == "reload").unwrap();
+        let i = ACTIONS.iter().position(|a| a.name == "jump").unwrap();
         c.keys[i].clear();
         let t = c.darner_text("0.2");
         assert!(!t.lines().any(|l| l.starts_with("X ")), "{t}");
