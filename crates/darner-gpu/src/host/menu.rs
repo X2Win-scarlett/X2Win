@@ -1983,11 +1983,16 @@ fn cased(text: &str, title: bool) -> String {
 }
 
 fn nice(text: &str) -> String {
-    cased(menu_text(text), true)
+    our_name(cased(menu_text(text), true))
 }
 
 fn sentence(text: &str) -> String {
-    cased(menu_text(text), false)
+    our_name(cased(menu_text(text), false))
+}
+
+/// X2Win keeps its capital W through the casing above ("X2WIN" would read "X2win").
+fn our_name(text: String) -> String {
+    if text.contains("X2win") { text.replace("X2win", "X2Win") } else { text }
 }
 
 /// `text` broken into lines at most `room` pixels wide in `face`.
@@ -2081,8 +2086,10 @@ fn render_hits(view: &View, layout: &Layout) -> Option<(Canvas, Hits)> {
     c.stroke_border(border(layout.pct), layout.height, theme::BORDER);
     c.shade((0.0, 0.0, p(w), p(4.0)), theme::PINK, theme::ORANGE, 1.0, 1.0);
 
-    // The title, and how the box closes.
-    c.text_mid(px(36.0), px(44.0), &nice(view.title), font(32.0, true), theme::TEXT, false);
+    // The title after the program's icon (X2Win's logo), and how the box closes.
+    let icon = px(38.0).max(16) as u32;
+    let title_x = if c.program_icon(px(30.0), px(44.0) - icon as i32 / 2, icon) { px(30.0) + icon as i32 + px(10.0) } else { px(36.0) };
+    c.text_mid(title_x, px(44.0), &nice(view.title), font(32.0, true), theme::TEXT, false);
     c.text_mid(px(w - 36.0), px(44.0), &sentence(view.hint), font(15.0, false), theme::MUTED, true);
 
     // The tabs, or the list's help line.
@@ -2292,10 +2299,11 @@ fn render_hits(view: &View, layout: &Layout) -> Option<(Canvas, Hits)> {
     // The note, and where this build comes from.
     let foot = font(14.0, false);
     c.shade((p(LIST_LEFT), p(652.0), p(w - LIST_LEFT), p(652.0) + hair), theme::BORDER, theme::BORDER, 1.0, 1.0);
-    let link = REPO.to_ascii_lowercase();
+    // X2Win's name on the build; the credit to Darner, which it is made from, kept beside it.
+    let link = format!("based on darner - {}", REPO.to_ascii_lowercase());
     let link_w = c.text_mid(px(w - 36.0), px(674.0), &link, foot, theme::MUTED, true);
     // The build, as the F3 panel names it, left of the link: what a report should say.
-    let build = format!("darner {}", crate::start_notice::BUILD);
+    let build = format!("X2Win (NVIDIA) {}", crate::start_notice::BUILD);
     let link_w = link_w + px(18.0) + c.text_mid(px(w - 36.0) - link_w - px(18.0), px(674.0), &build, foot, theme::LABEL, true);
     let note = sentence(&view.note);
     let note = c.fitted(&note, foot, px(w - 72.0) - link_w - px(24.0)).to_owned();
@@ -4769,7 +4777,7 @@ mod tests {
         menu.change_and_save(dlss, 1);
         let text = std::fs::read_to_string(home.join("darner-settings.txt")).expect("saved without a save line");
         assert!(text.contains("DARNER_MENU_DLSS=quality"), "{text}");
-        assert_eq!(menu_text(&menu.note), "SAVED. APPLIES WHEN DARNER.EXE STARTS THE GAME");
+        assert_eq!(menu_text(&menu.note), "SAVED. APPLIES AT THE NEXT START");
         // A later start may have no NVIDIA files. An unrelated F1 edit must merge with
         // the settings on disk, even if that launcher showed DLSS as off.
         menu.values[dlss] = "off".to_owned();

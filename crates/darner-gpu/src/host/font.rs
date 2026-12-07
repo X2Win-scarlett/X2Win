@@ -145,6 +145,101 @@ unsafe extern "system" {
     fn GetTextExtentPoint32W(hdc: *mut c_void, text: *const u16, count: i32, size: *mut GdiSize) -> i32;
     fn GetTextExtentExPointW(hdc: *mut c_void, text: *const u16, count: i32, room: i32, fit: *mut i32, widths: *mut i32, size: *mut GdiSize) -> i32;
     fn GdiFlush() -> i32;
+    fn GetDIBits(hdc: *mut c_void, bitmap: *mut c_void, start: u32, lines: u32, bits: *mut c_void, info: *mut BitmapInfo, usage: u32) -> i32;
+}
+
+#[repr(C)]
+struct IconInfo {
+    icon: i32,
+    x_hotspot: u32,
+    y_hotspot: u32,
+    mask: *mut c_void,
+    color: *mut c_void,
+}
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn LoadImageW(instance: *mut c_void, name: *const u16, kind: u32, cx: i32, cy: i32, load: u32) -> *mut c_void;
+    fn GetIconInfo(icon: *mut c_void, info: *mut IconInfo) -> i32;
+    fn DestroyIcon(icon: *mut c_void) -> i32;
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+}
+
+/// The program's own icon (resource 1: X2Win's logo in X2Win's builds) at `size` pixels, as
+/// straight-alpha blue, green, red, alpha rows, top first. None when the program has none
+/// (a test binary) or Windows can't give it. Kept once read: the menu is painted often.
+fn program_icon(size: u32) -> Option<std::sync::Arc<Vec<u8>>> {
+    use std::sync::{Arc, Mutex};
+    static KEPT: Mutex<Vec<(u32, Option<Arc<Vec<u8>>>)>> = Mutex::new(Vec::new());
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, icon)) = kept.iter().find(|(s, _)| *s == size) {
+        return icon.clone();
+    }
+    const IMAGE_ICON: u32 = 1;
+    const DIB_RGB_COLORS: u32 = 0;
+    // SAFETY: handles we get, read and give back here; `bits` holds `size` rows of `size` pixels.
+    let icon = unsafe {
+        // `DARNER_MENU_ICON_FILE`: an .ico file instead (for the menu's pictures from the tests,
+        // whose program has no icon).
+        const LR_LOADFROMFILE: u32 = 0x10;
+        let handle = match std::env::var_os("DARNER_MENU_ICON_FILE") {
+            Some(file) => {
+                use std::os::windows::ffi::OsStrExt;
+                let path: Vec<u16> = file.encode_wide().chain([0]).collect();
+                LoadImageW(std::ptr::null_mut(), path.as_ptr(), IMAGE_ICON, size as i32, size as i32, LR_LOADFROMFILE)
+            }
+            None => LoadImageW(GetModuleHandleW(std::ptr::null()), 1 as *const u16, IMAGE_ICON, size as i32, size as i32, 0),
+        };
+        if handle.is_null() {
+            None
+        } else {
+            let mut info = IconInfo { icon: 0, x_hotspot: 0, y_hotspot: 0, mask: std::ptr::null_mut(), color: std::ptr::null_mut() };
+            let mut out = None;
+            if GetIconInfo(handle, &mut info) != 0 {
+                if !info.color.is_null() {
+                    let mut head = BitmapInfo {
+                        header: BitmapInfoHeader {
+                            size: std::mem::size_of::<BitmapInfoHeader>() as u32,
+                            width: size as i32,
+                            height: -(size as i32),
+                            planes: 1,
+                            bit_count: 32,
+                            compression: 0,
+                            size_image: 0,
+                            x_pels_per_meter: 0,
+                            y_pels_per_meter: 0,
+                            clr_used: 0,
+                            clr_important: 0,
+                        },
+                        colors: [0],
+                    };
+                    let mut bits = vec![0u8; size as usize * size as usize * 4];
+                    let dc = CreateCompatibleDC(std::ptr::null_mut());
+                    let rows = GetDIBits(dc, info.color, 0, size, bits.as_mut_ptr().cast(), &mut head, DIB_RGB_COLORS);
+                    DeleteDC(dc);
+                    if rows == size as i32 {
+                        // An icon with no alpha at all is drawn whole rather than not at all.
+                        if bits.chunks(4).all(|p| p[3] == 0) {
+                            bits.chunks_mut(4).for_each(|p| p[3] = 0xFF);
+                        }
+                        out = Some(Arc::new(bits));
+                    }
+                    DeleteObject(info.color);
+                }
+                if !info.mask.is_null() {
+                    DeleteObject(info.mask);
+                }
+            }
+            DestroyIcon(handle);
+            out
+        }
+    };
+    kept.push((size, icon.clone()));
+    icon
 }
 
 const TRANSPARENT: i32 = 1;
@@ -277,6 +372,27 @@ impl Canvas {
             GdiFlush();
             std::slice::from_raw_parts(self.bits, self.width as usize * self.height as usize * 4)
         }
+    }
+
+    /// The program's own icon (`program_icon`), `size` pixels square, with its top left at
+    /// `x`, `y`, laid over what is there. False, and nothing drawn, when there is none.
+    pub(super) fn program_icon(&mut self, x: i32, y: i32, size: u32) -> bool {
+        let Some(icon) = program_icon(size) else { return false };
+        let (w, h) = (self.width as i32, self.height as i32);
+        let buf = self.pixels_mut();
+        for row in 0..size as i32 {
+            for col in 0..size as i32 {
+                let (px, py) = (x + col, y + row);
+                if px < 0 || py < 0 || px >= w || py >= h {
+                    continue;
+                }
+                let from = ((row * size as i32 + col) * 4) as usize;
+                let p = &icon[from..from + 4];
+                let at = ((py * w + px) * 4) as usize;
+                over(&mut buf[at..at + 4], (p[2], p[1], p[0]), f32::from(p[3]) / 255.0);
+            }
+        }
+        true
     }
 
     fn pixels_mut(&mut self) -> &mut [u8] {

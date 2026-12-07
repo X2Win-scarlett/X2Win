@@ -87,7 +87,67 @@ fn icon() {
         group.extend((i as u16 + 1).to_le_bytes());
     }
     entry(&mut res, 14, 1, &group);
+    entry(&mut res, 16, 1, &version_info());
     let out = std::path::Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("darner-icon.res");
     std::fs::write(&out, res).expect("the .res is written into OUT_DIR");
     println!("cargo:rustc-link-arg-bins={}", out.display());
+}
+
+/// The program's name and version as Windows shows them (Task Manager, the file's
+/// Properties): a VS_VERSIONINFO resource. `DARNER_PRODUCT_NAME` names it (X2Win's setup
+/// passes "X2Win (NVIDIA)"); without it, "Darner".
+fn version_info() -> Vec<u8> {
+    println!("cargo:rerun-if-env-changed=DARNER_PRODUCT_NAME");
+    let name = std::env::var("DARNER_PRODUCT_NAME").ok().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Darner".to_owned());
+    let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
+    let mut parts = version.split(['.', '-']).map(|p| p.parse::<u16>().unwrap_or(0));
+    let (a, b, c) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+    let ms = (u32::from(a) << 16) | u32::from(b);
+    let ls = u32::from(c) << 16;
+    fn pad(v: &mut Vec<u8>) {
+        while !v.len().is_multiple_of(4) {
+            v.push(0);
+        }
+    }
+    fn wide(s: &str) -> Vec<u8> {
+        s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
+    }
+    // One block: length, value length, type (1: text), key, then its value and children,
+    // each on a 4-byte boundary.
+    fn node(key: &str, kind: u16, value: &[u8], value_len: u16, children: &[Vec<u8>]) -> Vec<u8> {
+        let mut v = vec![0, 0];
+        v.extend(value_len.to_le_bytes());
+        v.extend(kind.to_le_bytes());
+        v.extend(wide(key));
+        pad(&mut v);
+        v.extend(value);
+        for child in children {
+            pad(&mut v);
+            v.extend(child);
+        }
+        let len = v.len() as u16;
+        v[..2].copy_from_slice(&len.to_le_bytes());
+        v
+    }
+    let text = |key: &str, value: &str| {
+        let w = wide(value);
+        node(key, 1, &w, (w.len() / 2) as u16, &[])
+    };
+    let mut fixed = Vec::new();
+    for n in [0xFEEF_04BDu32, 0x0001_0000, ms, ls, ms, ls, 0x3F, 0, 0x0004_0004, 1, 0, 0, 0] {
+        fixed.extend(n.to_le_bytes());
+    }
+    let strings = [
+        text("FileDescription", &name),
+        text("ProductName", &name),
+        text("FileVersion", &version),
+        text("ProductVersion", &version),
+        text("InternalName", "darner"),
+        text("OriginalFilename", "darner.exe"),
+    ];
+    let table = node("040904b0", 1, &[], 0, &strings);
+    let string_info = node("StringFileInfo", 1, &[], 0, &[table]);
+    let translation = node("Translation", 0, &0x04b0_0409u32.to_le_bytes(), 4, &[]);
+    let var_info = node("VarFileInfo", 1, &[], 0, &[translation]);
+    node("VS_VERSION_INFO", 0, &fixed, fixed.len() as u16, &[string_info, var_info])
 }

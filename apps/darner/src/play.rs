@@ -1607,9 +1607,11 @@ fn tag_name(json: &str) -> Option<&str> {
 /// newer than this build says so in the console and at the top of the picture (the start
 /// notice is put together at the first frame, long after the answer comes). One small
 /// request for the release's name, with Windows' own curl.exe and a 5 s limit; nothing is
-/// downloaded or sent but the request. `DARNER_UPDATE_CHECK=0` turns it off.
+/// downloaded or sent but the request. Off in X2Win's builds: X2Win's launcher updates the
+/// whole build (its recipe of fixes included), and a plain Darner download would lose them.
+/// `DARNER_UPDATE_CHECK=1` turns it on.
 fn check_for_update() {
-    if std::env::var("DARNER_UPDATE_CHECK").is_ok_and(|v| v.trim() == "0") || release_of(darner_hle::start_notice::BUILD).is_none() {
+    if !std::env::var("DARNER_UPDATE_CHECK").is_ok_and(|v| v.trim() == "1") || release_of(darner_hle::start_notice::BUILD).is_none() {
         return;
     }
     std::thread::spawn(|| {
