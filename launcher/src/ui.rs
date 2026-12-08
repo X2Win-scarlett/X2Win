@@ -1099,7 +1099,9 @@ impl App {
         let mut ui = ui.new_child(UiBuilder::new().max_rect(area).layout(Layout::top_down(Align::LEFT)));
         if let Some(logo) = &self.logo {
             let [w, h] = logo.size();
-            let height = 150.0f32;
+            // The logo gives up height on short windows (scaled laptop screens), so every
+            // button row stays above the "Your PC" card, which is drawn over anything below it.
+            let height = (area.height() - 320.0).clamp(48.0, 150.0);
             let size = vec2(height * w as f32 / h as f32, height);
             ui.add(egui::Image::new((logo.id(), size)));
         } else {
