@@ -31,6 +31,7 @@ pub const CHOICES: [&str; 5] = ["auto", "x2win", "nvidia", "darner", "victory-nv
 
 impl Engine {
     /// Its Engine value in launcher.ini.
+    #[allow(dead_code)]
     pub fn key(self) -> &'static str {
         match self {
             Engine::X2Win => "x2win",
