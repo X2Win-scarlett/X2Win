@@ -23,7 +23,7 @@ pub struct Extra {
     pub group: Group,
     /// "injector", "dxgi", "patcher" or "page".
     pub kind: String,
-    /// "amd" (X2Win (AMD)), "nvidia" (X2Win (NVIDIA), CNF), "darner" (Darner (old) and
+    /// "amd" (X2Win (AMD)), "nvidia" (X2Win CNF, engines/cnf), "darner" (X2Win (NVIDIA), Darner, and
     /// VIctory-NVIDIA).
     pub engines: Vec<String>,
     pub about: String,
@@ -39,7 +39,7 @@ impl Extra {
     /// Which engines it works with, as shown on its row.
     pub fn engines_text(&self) -> String {
         let has = |k: &str| self.engines.iter().any(|e| e == k);
-        let names: Vec<&str> = [("amd", "X2WIN (AMD)"), ("nvidia", "X2WIN (NVIDIA)"), ("darner", "DARNER (OLD)")]
+        let names: Vec<&str> = [("amd", "X2WIN (AMD)"), ("darner", "X2WIN (NVIDIA)"), ("nvidia", "X2WIN CNF")]
             .iter()
             .filter(|(k, _)| has(k))
             .map(|(_, n)| *n)

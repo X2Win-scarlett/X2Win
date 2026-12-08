@@ -26,8 +26,11 @@ pub enum Engine {
 }
 
 /// launcher.ini's Engine values, in the settings page's order. "nvidia" is the
-/// main NVIDIA engine (X2Win (NVIDIA), CNF since 2026-12-08; Darner before).
-pub const CHOICES: [&str; 5] = ["auto", "x2win", "nvidia", "darner", "victory-nvidia"];
+/// main NVIDIA engine, X2Win (NVIDIA) (Darner); "cnf" X2Win's CNF/LarpCity fork, the
+/// other NVIDIA choice. Darner was measured smoother (2026-12-08: 0 hitches and pauses
+/// a minute with its textures kept cut, against CNF's 1-1.4 and a 1.2 s freeze).
+/// "darner" (CNF's main days) is read as "nvidia".
+pub const CHOICES: [&str; 5] = ["auto", "x2win", "nvidia", "cnf", "victory-nvidia"];
 
 impl Engine {
     /// Its Engine value in launcher.ini.
@@ -35,8 +38,8 @@ impl Engine {
     pub fn key(self) -> &'static str {
         match self {
             Engine::X2Win => "x2win",
-            Engine::Cnf => "nvidia",
-            Engine::Nvidia => "darner",
+            Engine::Cnf => "cnf",
+            Engine::Nvidia => "nvidia",
             Engine::Legacy => "victory-nvidia",
         }
     }
@@ -55,8 +58,8 @@ impl Engine {
     pub fn name(self) -> &'static str {
         match self {
             Engine::X2Win => "X2Win (AMD)",
-            Engine::Cnf => "X2Win (NVIDIA)",
-            Engine::Nvidia => "Darner (old)",
+            Engine::Cnf => "X2Win CNF",
+            Engine::Nvidia => "X2Win (NVIDIA)",
             Engine::Legacy => "VIctory-NVIDIA",
         }
     }
@@ -141,23 +144,23 @@ pub fn built() -> Built {
     }
 }
 
-/// The engine for a choice ("auto", "x2win", "nvidia", "darner", "victory-nvidia"),
-/// the card's maker and which engines are built, and why.
+/// The engine for a choice ("auto", "x2win", "nvidia", "cnf", "victory-nvidia"; "darner"
+/// as "nvidia"), the card's maker and which engines are built, and why.
 pub fn resolve_with(choice: &str, vendor: &str, built: Built) -> (Engine, &'static str) {
     match choice {
         "x2win" => (Engine::X2Win, "chosen in Settings"),
         "victory-nvidia" if built.legacy => (Engine::Legacy, "chosen in Settings"),
-        "victory-nvidia" if built.cnf => (Engine::Cnf, "VIctory-NVIDIA is not built here, so X2Win (NVIDIA) plays"),
-        "victory-nvidia" if built.darner => (Engine::Nvidia, "VIctory-NVIDIA is not built here, so Darner (old) plays"),
+        "victory-nvidia" if built.darner => (Engine::Nvidia, "VIctory-NVIDIA is not built here, so X2Win (NVIDIA) plays"),
+        "victory-nvidia" if built.cnf => (Engine::Cnf, "VIctory-NVIDIA is not built here, so X2Win CNF plays"),
         "victory-nvidia" => (Engine::X2Win, "VIctory-NVIDIA is not built here"),
-        "darner" if built.darner => (Engine::Nvidia, "chosen in Settings"),
-        "darner" if built.cnf => (Engine::Cnf, "Darner (old) is not built here, so X2Win (NVIDIA) plays"),
-        "darner" => (Engine::X2Win, "Darner (old) is not built here"),
-        "nvidia" if built.cnf => (Engine::Cnf, "chosen in Settings"),
-        "nvidia" if built.darner => (Engine::Nvidia, "X2Win (NVIDIA) is not built yet, so Darner (old) plays"),
-        "nvidia" => (Engine::X2Win, "X2Win (NVIDIA) is chosen but not installed: Setup & Update builds it"),
-        _ if vendor == "nvidia" && built.cnf => (Engine::Cnf, "automatic: an NVIDIA card"),
-        _ if vendor == "nvidia" && built.darner => (Engine::Nvidia, "automatic: an NVIDIA card (X2Win (NVIDIA) is not built yet)"),
+        "cnf" if built.cnf => (Engine::Cnf, "chosen in Settings"),
+        "cnf" if built.darner => (Engine::Nvidia, "X2Win CNF is not built here, so X2Win (NVIDIA) plays"),
+        "cnf" => (Engine::X2Win, "X2Win CNF is not built here"),
+        "nvidia" | "darner" if built.darner => (Engine::Nvidia, "chosen in Settings"),
+        "nvidia" | "darner" if built.cnf => (Engine::Cnf, "X2Win (NVIDIA) is not built yet, so X2Win CNF plays"),
+        "nvidia" | "darner" => (Engine::X2Win, "X2Win (NVIDIA) is chosen but not installed: Setup & Update builds it"),
+        _ if vendor == "nvidia" && built.darner => (Engine::Nvidia, "automatic: an NVIDIA card"),
+        _ if vendor == "nvidia" && built.cnf => (Engine::Cnf, "automatic: an NVIDIA card (X2Win (NVIDIA) is not built yet)"),
         _ if vendor == "nvidia" => (Engine::X2Win, "automatic: X2Win (NVIDIA) is not installed yet (Setup & Update builds it)"),
         _ if vendor.is_empty() => (Engine::X2Win, "automatic"),
         _ => (Engine::X2Win, "automatic: not an NVIDIA card"),
@@ -280,9 +283,9 @@ mod tests {
 
     #[test]
     fn automatic_follows_the_card_and_what_is_installed() {
-        assert_eq!(resolve_with("auto", "nvidia", CNF).0, Engine::Cnf, "CNF is the main NVIDIA engine");
-        assert_eq!(resolve_with("auto", "nvidia", DARNER).0, Engine::Nvidia, "Darner until CNF is built");
-        assert_eq!(resolve_with("", "nvidia", ALL).0, Engine::Cnf, "never an old one by itself");
+        assert_eq!(resolve_with("auto", "nvidia", CNF).0, Engine::Nvidia, "Darner is the main NVIDIA engine");
+        assert_eq!(resolve_with("auto", "nvidia", Built { darner: false, ..CNF }).0, Engine::Cnf, "CNF until Darner is built");
+        assert_eq!(resolve_with("", "nvidia", ALL).0, Engine::Nvidia, "never an old one by itself");
         assert_eq!(resolve_with("auto", "nvidia", NONE).0, Engine::X2Win);
         assert_eq!(resolve_with("auto", "amd", CNF).0, Engine::X2Win);
         assert_eq!(resolve_with("auto", "intel", CNF).0, Engine::X2Win);
@@ -292,14 +295,14 @@ mod tests {
     #[test]
     fn a_chosen_engine_wins_unless_it_is_missing() {
         assert_eq!(resolve_with("x2win", "nvidia", CNF).0, Engine::X2Win);
-        assert_eq!(resolve_with("nvidia", "amd", CNF).0, Engine::Cnf);
-        assert_eq!(resolve_with("nvidia", "amd", DARNER).0, Engine::Nvidia);
-        assert_eq!(resolve_with("darner", "nvidia", CNF).0, Engine::Nvidia, "Darner (old) stays selectable");
-        assert_eq!(resolve_with("darner", "nvidia", Built { darner: false, ..CNF }).0, Engine::Cnf);
+        assert_eq!(resolve_with("nvidia", "amd", CNF).0, Engine::Nvidia);
+        assert_eq!(resolve_with("darner", "nvidia", CNF).0, Engine::Nvidia, "CNF's days' Darner (old) is the main one");
+        assert_eq!(resolve_with("cnf", "nvidia", CNF).0, Engine::Cnf, "X2Win CNF stays selectable");
+        assert_eq!(resolve_with("cnf", "nvidia", DARNER).0, Engine::Nvidia);
+        assert_eq!(resolve_with("nvidia", "nvidia", Built { darner: false, ..CNF }).0, Engine::Cnf);
         assert_eq!(resolve_with("nvidia", "nvidia", NONE).0, Engine::X2Win);
         assert_eq!(resolve_with("victory-nvidia", "nvidia", ALL).0, Engine::Legacy);
-        assert_eq!(resolve_with("victory-nvidia", "nvidia", CNF).0, Engine::Cnf);
-        assert_eq!(resolve_with("victory-nvidia", "nvidia", DARNER).0, Engine::Nvidia, "Darner stands in");
+        assert_eq!(resolve_with("victory-nvidia", "nvidia", CNF).0, Engine::Nvidia);
         assert_eq!(resolve_with("victory-nvidia", "nvidia", NONE).0, Engine::X2Win);
     }
 
@@ -308,7 +311,8 @@ mod tests {
         assert_eq!(saves_key_of("nvidia"), Engine::Nvidia.saves_key());
         assert_ne!(saves_key_of("nvidia"), Engine::Cnf.saves_key(), "the first CNF start copies the saves aside");
         assert_eq!(saves_key_of("cnf"), Engine::Cnf.saves_key());
-        assert_eq!(Engine::Cnf.key(), "nvidia", "Engine=nvidia picks the main NVIDIA engine");
+        assert_eq!(Engine::Nvidia.key(), "nvidia", "Engine=nvidia picks the main NVIDIA engine");
+        assert_eq!(Engine::Cnf.key(), "cnf");
     }
 
     #[test]

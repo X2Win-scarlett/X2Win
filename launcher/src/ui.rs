@@ -1273,9 +1273,9 @@ impl App {
                 "Keyboard and mouse like GTA V on PC, for every engine. Click a key, then press the new key or mouse button \
                  (Esc keeps the old one). X2Win (AMD): F1 in the game opens the same list; entering or leaving a vehicle (F) \
                  switches between the walking and driving keys, and F4 switches them back if they get out of step. X2Win (NVIDIA): \
-                 these keys become its controls.ini at the next start after a change (its keyboard driving takes the driving keys' \
-                 place in a car), and F10 > CONTROLS changes them in the game. Darner (old): both sets read when the game starts; \
-                 its F1 MOUSE AND KEYBOARD page changes the walking keys and the mouse sensitivity.",
+                 both sets read when the game starts; its F1 MOUSE AND KEYBOARD page changes the walking keys and the mouse \
+                 sensitivity. X2Win CNF: these keys become its controls.ini at the next start after a change (its keyboard \
+                 driving takes the driving keys' place in a car), and F10 > CONTROLS changes them in the game.",
             )
             .font(body(13.0))
             .color(DIM),
@@ -1403,13 +1403,13 @@ impl App {
                 row(
                     ui,
                     "Emulator",
-                    "Automatic: X2Win (NVIDIA) on NVIDIA cards, X2Win (AMD) on AMD and other cards. Darner (old) is the NVIDIA engine X2Win had before",
+                    "Automatic: X2Win (NVIDIA) on NVIDIA cards, X2Win (AMD) on AMD and other cards. X2Win CNF is X2Win's fork of CNF/LarpCity, the other NVIDIA choice",
                     |ui| {
                         // The old VIctory-NVIDIA only where it is still built (it can no longer be downloaded).
                         if built.legacy || f.engine == 4 {
-                            segmented(ui, &mut f.engine, &["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)", "Darner (old)", "VIctory-NVIDIA"], 770.0);
+                            segmented(ui, &mut f.engine, &["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)", "X2Win CNF", "VIctory-NVIDIA"], 770.0);
                         } else {
-                            segmented(ui, &mut f.engine, &["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)", "Darner (old)"], 620.0);
+                            segmented(ui, &mut f.engine, &["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)", "X2Win CNF"], 620.0);
                         }
                     },
                 );
