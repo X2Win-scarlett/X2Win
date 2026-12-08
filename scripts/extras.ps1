@@ -34,7 +34,10 @@ $kept = Join-Path $env:LOCALAPPDATA 'x2win\sources'
 function Get-EngineDirs([string[]]$engines) {
     $dirs = @()
     if ($engines -contains 'amd') { foreach ($b in 'diag', 'release') { $d = Join-Path $root "target\$b"; if (Test-Path (Join-Path $d 'victory.exe')) { $dirs += $d } } }
-    if ($engines -contains 'nvidia') { foreach ($b in 'release', 'diag') { $d = Join-Path $root "engines\darner\target\$b"; if (Test-Path (Join-Path $d 'darner.exe')) { $dirs += $d } } }
+    # X2Win (NVIDIA): X2Win's CNF/LarpCity, larp.exe in engines\cnf (it loads a dxgi.dll beside it as Darner does).
+    if ($engines -contains 'nvidia') { $d = Join-Path $root 'engines\cnf\target\release'; if (Test-Path (Join-Path $d 'larp.exe')) { $dirs += $d } }
+    # Darner (old).
+    if ($engines -contains 'darner') { foreach ($b in 'release', 'diag') { $d = Join-Path $root "engines\darner\target\$b"; if (Test-Path (Join-Path $d 'darner.exe')) { $dirs += $d } } }
     $dirs
 }
 
@@ -195,7 +198,7 @@ function Disable-Extra($x) {
     switch ($x.kind) {
         'injector' { Remove-Item (Join-Path $dir 'on.txt') -ErrorAction SilentlyContinue }
         'dxgi' {
-            foreach ($d in Get-EngineDirs @('amd', 'nvidia')) {
+            foreach ($d in Get-EngineDirs @('amd', 'nvidia', 'darner')) {
                 $f = Get-DxgiFiles $x $d
                 if ((Test-Path $f.mark) -and (Get-Content $f.mark) -match "^$($x.id)\b" -and (Test-Path $f.dll)) {
                     Move-Item -Force $f.dll $f.off
@@ -268,7 +271,7 @@ try {
     $x = $list | Where-Object { $_.id -eq $Id } | Select-Object -First 1
     if (-not $x) { throw "There is no extra named '$Id'." }
     if ($x.kind -eq 'page') { throw "$($x.name) is a page to open, not something to install." }
-    if (@(Get-Process victory, darner -ErrorAction SilentlyContinue).Count) { throw 'The game is running: close it first.' }
+    if (@(Get-Process victory, darner, larp -ErrorAction SilentlyContinue).Count) { throw 'The game is running: close it first.' }
     switch ($Action) {
         'install' {
             Build-Extra $x
@@ -292,7 +295,7 @@ try {
             Say step "Removing $($x.name)"
             if ((Get-State $x) -eq 'on') { Disable-Extra $x }
             if ($x.kind -eq 'dxgi') {
-                foreach ($d in Get-EngineDirs @('amd', 'nvidia')) {
+                foreach ($d in Get-EngineDirs @('amd', 'nvidia', 'darner')) {
                     $f = Get-DxgiFiles $x $d
                     if ((Test-Path $f.mark) -and (Get-Content $f.mark) -match "^$($x.id)\b") {
                         Remove-Item $f.off -ErrorAction SilentlyContinue

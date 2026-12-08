@@ -598,7 +598,7 @@ impl ControlsPage {
     fn save(&mut self) {
         // X2Win's engine reads controls.txt; Darner its own bindings.ini (the walking keys).
         self.note = match self.controls.save().and_then(|()| self.controls.save_darner(self.sensitivity)) {
-            Ok(_) => "✔ Saved for both engines".to_owned(),
+            Ok(_) => "✔ Saved for every engine".to_owned(),
             Err(e) => format!("Could not save the controls: {e}"),
         };
     }
@@ -834,7 +834,7 @@ impl App {
             // The default keys (GTA V's), not this PC's own.
             let mut page = ControlsPage::open();
             page.controls = controls::Controls::default();
-            page.note = "✔ Saved for both engines".to_owned();
+            page.note = "✔ Saved for every engine".to_owned();
             self.controls = Some(page);
         }
         self.intro_shot = step.checked_sub(SHOTS.len()).and_then(|i| INTRO_SHOTS.get(i).copied());
@@ -1270,11 +1270,12 @@ impl App {
         ui.add_space(4.0);
         ui.label(
             egui::RichText::new(
-                "Keyboard and mouse like GTA V on PC, for both engines. Click a key, then press the new key or mouse button \
-                 (Esc keeps the old one). X2Win's engine: F1 in the game opens the same list; entering or leaving a vehicle (F) \
-                 switches between the walking and driving keys, and F4 switches them back if they get out of step. Darner: the same, \
-                 both sets read when the game starts; its F1 MOUSE AND KEYBOARD page changes the walking keys and the mouse \
-                 sensitivity.",
+                "Keyboard and mouse like GTA V on PC, for every engine. Click a key, then press the new key or mouse button \
+                 (Esc keeps the old one). X2Win (AMD): F1 in the game opens the same list; entering or leaving a vehicle (F) \
+                 switches between the walking and driving keys, and F4 switches them back if they get out of step. X2Win (NVIDIA): \
+                 these keys become its controls.ini at the next start after a change (its keyboard driving takes the driving keys' \
+                 place in a car), and F10 > CONTROLS changes them in the game. Darner (old): both sets read when the game starts; \
+                 its F1 MOUSE AND KEYBOARD page changes the walking keys and the mouse sensitivity.",
             )
             .font(body(13.0))
             .color(DIM),
@@ -1402,29 +1403,30 @@ impl App {
                 row(
                     ui,
                     "Emulator",
-                    "Automatic: X2Win (NVIDIA) on NVIDIA cards, X2Win (AMD) on AMD and other cards",
+                    "Automatic: X2Win (NVIDIA) on NVIDIA cards, X2Win (AMD) on AMD and other cards. Darner (old) is the NVIDIA engine X2Win had before",
                     |ui| {
                         // The old VIctory-NVIDIA only where it is still built (it can no longer be downloaded).
-                        if built.legacy || f.engine == 3 {
-                            segmented(ui, &mut f.engine, &["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)", "VIctory-NVIDIA"], 620.0);
+                        if built.legacy || f.engine == 4 {
+                            segmented(ui, &mut f.engine, &["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)", "Darner (old)", "VIctory-NVIDIA"], 770.0);
                         } else {
-                            segmented(ui, &mut f.engine, &["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)"], 470.0);
+                            segmented(ui, &mut f.engine, &["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)", "Darner (old)"], 620.0);
                         }
                     },
                 );
                 let (eng, why) = engine::resolve_with(engine::CHOICES[f.engine], &d.vendor, built);
                 ui.label(egui::RichText::new(format!("Plays with: {} ({why})", eng.name())).font(semi(13.5)).color(CYAN));
                 ui.label(
-                    egui::RichText::new("Both read the same saves; they are copied aside each time the engine changes.")
+                    egui::RichText::new("They all read the same saves; they are copied aside each time the engine changes.")
                         .font(body(13.0))
                         .color(DIM),
                 );
             });
             let (eng, _) = engine::resolve_with(engine::CHOICES[f.engine], &d.vendor, built);
             let x2 = eng == Engine::X2Win;
-            let (files, menu) = (engine::nvidia_files(eng), engine::menu_file(eng).is_file());
+            let cnf = eng == Engine::Cnf;
+            let (files, menu) = (engine::nvidia_files(eng), !cnf && engine::menu_file(eng).is_file());
             if !x2 {
-                card(ui, &format!("{} (NVIDIA)", eng.name().to_uppercase()), |ui| {
+                card(ui, &eng.name().to_uppercase(), |ui| {
                     let dlss_hint = if files {
                         "NVIDIA's upscaler: a sharper picture. It does not raise the frame rate here"
                     } else {
@@ -1480,6 +1482,9 @@ impl App {
                         egui::RichText::new(if eng == Engine::Legacy {
                             "In the game, F1 opens VIctory-NVIDIA's own menu (picture, DLSS, frame generation, CONTROLS). It was taken down: \
                              this is the copy built on this PC, and it gets no more fixes."
+                        } else if cnf {
+                            "In the game, F10 opens the engine's menu: resolution, frame-rate cap, texture detail, ray tracing and CONTROLS \
+                             (they start from your Darner settings). DLSS and frame generation are set here. Built on CNF/LarpCity."
                         } else {
                             "In the game, F1 opens Darner's own menu (picture, DLSS, frame generation, MOUSE AND KEYBOARD, save sharing)."
                         })

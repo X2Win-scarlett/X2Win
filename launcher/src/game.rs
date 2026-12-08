@@ -1,5 +1,6 @@
 //! Starting the game with the engine for this PC: X2Win's own through
-//! scripts\play.ps1, or Darner through its play-nvidia.ps1.
+//! scripts\play.ps1, X2Win (NVIDIA) (CNF) by its larp.exe (`crate::cnf`), or
+//! Darner (old) through its play-nvidia.ps1.
 
 use crate::detect::{Detected, NO_WINDOW};
 use crate::engine::{self, Engine, NvidiaStart};
@@ -90,10 +91,10 @@ pub fn start(settings: &mut Settings) -> Result<(Child, Engine), String> {
     let stamp = timestamp();
     // The saves are copied aside before the other engine first plays them.
     let last = settings.get("LastEngine").to_owned();
-    if !last.is_empty() && last != engine.key() {
+    if !last.is_empty() && engine::saves_key_of(&last) != engine.saves_key() {
         engine::back_up_saves(&stamp, engine).map_err(|e| format!("Could not copy your saves aside before changing engine: {e}"))?;
     }
-    settings.set("LastEngine", engine.key());
+    settings.set("LastEngine", engine.saves_key());
     settings.save().map_err(|e| format!("Could not save launcher.ini: {e}"))?;
     std::fs::create_dir_all(logs()).ok();
     let log = logs().join(format!("{stamp}.log"));
@@ -108,6 +109,7 @@ pub fn start(settings: &mut Settings) -> Result<(Child, Engine), String> {
             .current_dir(root())
             .creation_flags(NO_WINDOW)
             .spawn(),
+        Engine::Cnf => cnf_command(settings, &exe, &log)?.spawn(),
         Engine::Nvidia | Engine::Legacy => {
             let victory = engine::nvidia_exe(engine, &build).ok_or(format!("{} is not built: run Setup & Update.", engine.name()))?;
             // Darner's driving keys, from the Controls page, if they were never written
@@ -129,6 +131,33 @@ pub fn start(settings: &mut Settings) -> Result<(Child, Engine), String> {
         }
     };
     child.map(|c| (c, engine)).map_err(|e| format!("Could not start PowerShell: {e}"))
+}
+
+/// X2Win (NVIDIA): `larp.exe run "<game>" --execute --console <console>` in engines\cnf,
+/// with the `LARP_*` variables of the launcher's choices (`crate::cnf::env`), its keys
+/// and, before its first start, its menu's settings from the player's X2Win ones. Its
+/// words go into the launcher's log for this start.
+fn cnf_command(settings: &Settings, exe: &std::path::Path, log: &std::path::Path) -> Result<Command, String> {
+    let larp = crate::cnf::exe().ok_or(format!("{} is not built: run Setup & Update.", Engine::Cnf.name()))?;
+    crate::cnf::write_controls().map_err(|e| format!("Could not write X2Win (NVIDIA)'s controls.ini: {e}"))?;
+    crate::cnf::seed_settings(settings).map_err(|e| format!("Could not write X2Win (NVIDIA)'s settings.ini: {e}"))?;
+    let menu = crate::cnf::darner_menu();
+    let mut c = Command::new(&larp);
+    // The launcher's own environment carries no LARP_* of an earlier test.
+    for (k, _) in std::env::vars_os() {
+        if k.to_string_lossy().to_ascii_uppercase().starts_with("LARP_") {
+            c.env_remove(k);
+        }
+    }
+    c.arg("run").arg(exe).arg("--execute").arg("--console").arg(crate::cnf::console(settings, &menu));
+    c.envs(crate::cnf::env(settings, &menu, &engine::dlss_dir(Engine::Cnf)));
+    if let Ok(out) = std::fs::File::create(log) {
+        if let Ok(err) = out.try_clone() {
+            c.stdout(out).stderr(err);
+        }
+    }
+    c.current_dir(crate::cnf::dir()).creation_flags(NO_WINDOW);
+    Ok(c)
 }
 
 /// The launcher's settings as Darner's (or VIctory-NVIDIA's) options. Its F1

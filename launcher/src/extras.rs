@@ -23,7 +23,8 @@ pub struct Extra {
     pub group: Group,
     /// "injector", "dxgi", "patcher" or "page".
     pub kind: String,
-    /// "amd", "nvidia".
+    /// "amd" (X2Win (AMD)), "nvidia" (X2Win (NVIDIA), CNF), "darner" (Darner (old) and
+    /// VIctory-NVIDIA).
     pub engines: Vec<String>,
     pub about: String,
     pub page: String,
@@ -37,18 +38,26 @@ impl Extra {
 
     /// Which engines it works with, as shown on its row.
     pub fn engines_text(&self) -> String {
-        let amd = self.engines.iter().any(|e| e == "amd");
-        let nv = self.engines.iter().any(|e| e == "nvidia");
-        match (amd, nv) {
-            (true, true) => "BOTH ENGINES".to_owned(),
-            (true, false) => "X2WIN (AMD) ONLY".to_owned(),
-            (false, true) => "X2WIN (NVIDIA) ONLY".to_owned(),
-            _ => String::new(),
+        let has = |k: &str| self.engines.iter().any(|e| e == k);
+        let names: Vec<&str> = [("amd", "X2WIN (AMD)"), ("nvidia", "X2WIN (NVIDIA)"), ("darner", "DARNER (OLD)")]
+            .iter()
+            .filter(|(k, _)| has(k))
+            .map(|(_, n)| *n)
+            .collect();
+        match names.len() {
+            0 => String::new(),
+            3 => "EVERY ENGINE".to_owned(),
+            1 => format!("{} ONLY", names[0]),
+            _ => names.join(" + "),
         }
     }
 
     pub fn works_with(&self, e: Engine) -> bool {
-        let key = if e == Engine::X2Win { "amd" } else { "nvidia" };
+        let key = match e {
+            Engine::X2Win => "amd",
+            Engine::Cnf => "nvidia",
+            Engine::Nvidia | Engine::Legacy => "darner",
+        };
         self.engines.iter().any(|x| x == key)
     }
 }
@@ -163,7 +172,12 @@ mod tests {
         assert!(list.len() >= 9);
         let z = list.iter().find(|x| x.id == "zrox").unwrap();
         assert_eq!(z.group, Group::Menu);
-        assert!(z.works_with(Engine::X2Win) && !z.works_with(Engine::Nvidia));
+        assert!(z.works_with(Engine::X2Win) && !z.works_with(Engine::Nvidia) && !z.works_with(Engine::Cnf));
+        let v = list.iter().find(|x| x.id == "vicex").unwrap();
+        assert!(v.works_with(Engine::Nvidia) && !v.works_with(Engine::Cnf), "ViceX needs Darner's mod loader");
+        let m = list.iter().find(|x| x.id == "menyoo").unwrap();
+        assert!(m.works_with(Engine::Cnf) && m.works_with(Engine::Nvidia) && m.works_with(Engine::X2Win));
+        assert_eq!(m.engines_text(), "EVERY ENGINE");
         assert_eq!(z.page, "https://git.gtahub.st/recklessfish/Z-ROX--mod-menu");
         assert!(list.iter().any(|x| x.group == Group::Adult));
         assert!(list.iter().filter(|x| x.is_page()).all(|x| x.engines_text().is_empty()));

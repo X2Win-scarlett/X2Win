@@ -10,6 +10,7 @@
 #[allow(dead_code)]
 #[path = "../../crates/victory-gpu/src/controls.rs"]
 mod controls;
+mod cnf;
 mod detect;
 mod engine;
 mod extras;

@@ -1,13 +1,15 @@
-//! Which emulator plays the game: X2Win's own (from Belobug's AMD version) or
-//! Darner (VIctory-NVIDIA's continuation, by the same author), picked from the
-//! graphics card unless Settings names one. The old VIctory-NVIDIA can be
-//! chosen too where it is still built (engines\victory-nvidia): it was taken
-//! down, so setup cannot download it any more.
+//! Which emulator plays the game: X2Win's own (from Belobug's AMD version),
+//! X2Win (NVIDIA) (X2Win's fork of CNF/LarpCity, the main NVIDIA engine since
+//! 2026-12-08), or Darner (old) (VIctory-NVIDIA's continuation, X2Win's NVIDIA
+//! engine before), picked from the graphics card unless Settings names one. The
+//! old VIctory-NVIDIA can be chosen too where it is still built
+//! (engines\victory-nvidia): it was taken down, so setup cannot download it any more.
 //!
-//! Darner lives in engines\darner (setup.ps1 downloads and builds it on PCs
-//! with an NVIDIA card) and starts through its own scripts\play-nvidia.ps1;
-//! VIctory-NVIDIA through its scripts\play-foxhound.ps1. The engines read the
-//! same saves (data_dir); the saves are copied aside whenever the engine changes.
+//! X2Win (NVIDIA) lives in engines\cnf (the `x2win` branch) and its larp.exe is
+//! started straight from here (`crate::cnf`). Darner lives in engines\darner and
+//! starts through its own scripts\play-nvidia.ps1; VIctory-NVIDIA through its
+//! scripts\play-foxhound.ps1. The engines read the same saves (data_dir): the
+//! saves are copied aside whenever the engine changes.
 
 use crate::settings::{Settings, data_dir, root};
 use std::path::{Path, PathBuf};
@@ -15,20 +17,36 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Engine {
     X2Win,
-    /// Darner.
+    /// X2Win (NVIDIA): X2Win's fork of CNF/LarpCity (engines\cnf).
+    Cnf,
+    /// Darner (old).
     Nvidia,
     /// The old VIctory-NVIDIA, where it is still built.
     Legacy,
 }
 
-/// launcher.ini's Engine values, in the settings page's order.
-pub const CHOICES: [&str; 4] = ["auto", "x2win", "nvidia", "victory-nvidia"];
+/// launcher.ini's Engine values, in the settings page's order. "nvidia" is the
+/// main NVIDIA engine (X2Win (NVIDIA), CNF since 2026-12-08; Darner before).
+pub const CHOICES: [&str; 5] = ["auto", "x2win", "nvidia", "darner", "victory-nvidia"];
 
 impl Engine {
+    /// Its Engine value in launcher.ini.
     pub fn key(self) -> &'static str {
         match self {
             Engine::X2Win => "x2win",
-            Engine::Nvidia => "nvidia",
+            Engine::Cnf => "nvidia",
+            Engine::Nvidia => "darner",
+            Engine::Legacy => "victory-nvidia",
+        }
+    }
+
+    /// What launcher.ini's LastEngine says for it: the engine that last wrote the
+    /// saves (a change copies them aside first).
+    pub fn saves_key(self) -> &'static str {
+        match self {
+            Engine::X2Win => "x2win",
+            Engine::Cnf => "cnf",
+            Engine::Nvidia => "darner",
             Engine::Legacy => "victory-nvidia",
         }
     }
@@ -36,15 +54,36 @@ impl Engine {
     pub fn name(self) -> &'static str {
         match self {
             Engine::X2Win => "X2Win (AMD)",
-            Engine::Nvidia => "X2Win (NVIDIA)",
+            Engine::Cnf => "X2Win (NVIDIA)",
+            Engine::Nvidia => "Darner (old)",
             Engine::Legacy => "VIctory-NVIDIA",
         }
     }
 }
 
-/// An NVIDIA engine's folder (Darner's for X2Win, which has none of its own).
+/// A LastEngine value as [`Engine::saves_key`] spells it: before CNF, "nvidia" was Darner.
+pub fn saves_key_of(last: &str) -> &str {
+    if last == "nvidia" { "darner" } else { last }
+}
+
+/// An NVIDIA engine's folder.
 pub fn nvidia_dir(e: Engine) -> PathBuf {
-    root().join("engines").join(if e == Engine::Legacy { "victory-nvidia" } else { "darner" })
+    root().join("engines").join(match e {
+        Engine::Legacy => "victory-nvidia",
+        Engine::Cnf => "cnf",
+        _ => "darner",
+    })
+}
+
+/// Where an engine's NVIDIA DLSS files are: X2Win (NVIDIA) uses Darner's
+/// (Get-NVIDIA-DLSS.cmd is Darner's), every other engine its own.
+fn files_dir(e: Engine) -> PathBuf {
+    nvidia_dir(if e == Engine::Cnf { Engine::Nvidia } else { e })
+}
+
+/// The folder with NVIDIA's Streamline and DLSS files, for LARP_DLSS_PATH.
+pub fn dlss_dir(e: Engine) -> PathBuf {
+    files_dir(e).join("nvidia-sdk").join("Streamline").join("bin").join("x64")
 }
 
 /// Its emulator for a build ("diag" or "release"): that build, else the
@@ -61,44 +100,63 @@ pub fn nvidia_script(e: Engine) -> PathBuf {
 }
 
 pub fn nvidia_installed(e: Engine) -> bool {
+    if e == Engine::Cnf {
+        return crate::cnf::exe().is_some();
+    }
     nvidia_exe(e, "diag").is_some() && nvidia_script(e).is_file()
 }
 
 /// NVIDIA's DLSS files (Get-NVIDIA-DLSS.cmd puts them there). A folder with
 /// the frame generation file but not the upscaler's is not enough.
 pub fn nvidia_files(e: Engine) -> bool {
-    let sl = nvidia_dir(e).join("nvidia-sdk").join("Streamline").join("bin").join("x64");
+    let sl = dlss_dir(e);
     sl.join("sl.interposer.dll").is_file() && sl.join("sl.dlss.dll").is_file()
 }
 
 /// What its F1 menu saved: applied at every start, over the launcher's choices.
+/// X2Win (NVIDIA)'s menu (F10) keeps its settings in the title's settings.ini
+/// beside the saves (`crate::cnf::settings_file`).
 pub fn menu_file(e: Engine) -> PathBuf {
-    nvidia_dir(e).join(if e == Engine::Legacy { "victory-settings.txt" } else { "darner-settings.txt" })
+    match e {
+        Engine::Cnf => crate::cnf::settings_file(),
+        Engine::Legacy => nvidia_dir(e).join("victory-settings.txt"),
+        _ => nvidia_dir(e).join("darner-settings.txt"),
+    }
 }
 
-/// Which engines are built here: Darner, and the old VIctory-NVIDIA.
+/// Which engines are built here: X2Win (NVIDIA), Darner, and the old VIctory-NVIDIA.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Built {
+    pub cnf: bool,
     pub darner: bool,
     pub legacy: bool,
 }
 
 pub fn built() -> Built {
-    Built { darner: nvidia_installed(Engine::Nvidia), legacy: nvidia_installed(Engine::Legacy) }
+    Built {
+        cnf: nvidia_installed(Engine::Cnf),
+        darner: nvidia_installed(Engine::Nvidia),
+        legacy: nvidia_installed(Engine::Legacy),
+    }
 }
 
-/// The engine for a choice ("auto", "x2win", "nvidia", "victory-nvidia"), the
-/// card's maker and which engines are built, and why.
+/// The engine for a choice ("auto", "x2win", "nvidia", "darner", "victory-nvidia"),
+/// the card's maker and which engines are built, and why.
 pub fn resolve_with(choice: &str, vendor: &str, built: Built) -> (Engine, &'static str) {
-    let installed = built.darner;
     match choice {
         "x2win" => (Engine::X2Win, "chosen in Settings"),
         "victory-nvidia" if built.legacy => (Engine::Legacy, "chosen in Settings"),
-        "victory-nvidia" if installed => (Engine::Nvidia, "VIctory-NVIDIA is not built here, so X2Win (NVIDIA) plays"),
+        "victory-nvidia" if built.cnf => (Engine::Cnf, "VIctory-NVIDIA is not built here, so X2Win (NVIDIA) plays"),
+        "victory-nvidia" if built.darner => (Engine::Nvidia, "VIctory-NVIDIA is not built here, so Darner (old) plays"),
         "victory-nvidia" => (Engine::X2Win, "VIctory-NVIDIA is not built here"),
-        "nvidia" if installed => (Engine::Nvidia, "chosen in Settings"),
+        "darner" if built.darner => (Engine::Nvidia, "chosen in Settings"),
+        "darner" if built.cnf => (Engine::Cnf, "Darner (old) is not built here, so X2Win (NVIDIA) plays"),
+        "darner" => (Engine::X2Win, "Darner (old) is not built here"),
+        "nvidia" if built.cnf => (Engine::Cnf, "chosen in Settings"),
+        "nvidia" if built.darner => (Engine::Nvidia, "X2Win (NVIDIA) is not built yet, so Darner (old) plays"),
         "nvidia" => (Engine::X2Win, "X2Win (NVIDIA) is chosen but not installed: Setup & Update builds it"),
-        _ if vendor == "nvidia" && installed => (Engine::Nvidia, "automatic: an NVIDIA card"),
+        _ if vendor == "nvidia" && built.cnf => (Engine::Cnf, "automatic: an NVIDIA card"),
+        _ if vendor == "nvidia" && built.darner => (Engine::Nvidia, "automatic: an NVIDIA card (X2Win (NVIDIA) is not built yet)"),
         _ if vendor == "nvidia" => (Engine::X2Win, "automatic: X2Win (NVIDIA) is not installed yet (Setup & Update builds it)"),
         _ if vendor.is_empty() => (Engine::X2Win, "automatic"),
         _ => (Engine::X2Win, "automatic: not an NVIDIA card"),
@@ -196,14 +254,15 @@ pub fn nvidia_command(s: &NvidiaStart) -> String {
 /// Opens Get-NVIDIA-DLSS.cmd in its own window: it downloads NVIDIA's files
 /// (about 70 MB, from NVIDIA's GitHub) once, and shows what it does.
 pub fn get_nvidia_files(e: Engine) -> Result<(), String> {
-    let cmd = nvidia_dir(e).join("Get-NVIDIA-DLSS.cmd");
+    let dir = files_dir(e);
+    let cmd = dir.join("Get-NVIDIA-DLSS.cmd");
     if !cmd.is_file() {
         return Err(format!("{} is not installed: run Setup & Update first.", e.name()));
     }
     use std::os::windows::process::CommandExt;
     // `start` takes the window title as its first quoted argument: written out as is.
     std::process::Command::new("cmd.exe")
-        .raw_arg(format!("/c start \"NVIDIA DLSS files\" /d \"{}\" \"{}\"", nvidia_dir(e).display(), cmd.display()))
+        .raw_arg(format!("/c start \"NVIDIA DLSS files\" /d \"{}\" \"{}\"", dir.display(), cmd.display()))
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("Could not open Get-NVIDIA-DLSS.cmd: {e}"))
@@ -213,34 +272,50 @@ pub fn get_nvidia_files(e: Engine) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    const DARNER: Built = Built { darner: true, legacy: false };
-    const NONE: Built = Built { darner: false, legacy: false };
-    const BOTH: Built = Built { darner: true, legacy: true };
+    const DARNER: Built = Built { cnf: false, darner: true, legacy: false };
+    const CNF: Built = Built { cnf: true, darner: true, legacy: false };
+    const NONE: Built = Built { cnf: false, darner: false, legacy: false };
+    const ALL: Built = Built { cnf: true, darner: true, legacy: true };
 
     #[test]
     fn automatic_follows_the_card_and_what_is_installed() {
-        assert_eq!(resolve_with("auto", "nvidia", DARNER).0, Engine::Nvidia);
-        assert_eq!(resolve_with("", "nvidia", BOTH).0, Engine::Nvidia, "never the old one by itself");
+        assert_eq!(resolve_with("auto", "nvidia", CNF).0, Engine::Cnf, "CNF is the main NVIDIA engine");
+        assert_eq!(resolve_with("auto", "nvidia", DARNER).0, Engine::Nvidia, "Darner until CNF is built");
+        assert_eq!(resolve_with("", "nvidia", ALL).0, Engine::Cnf, "never an old one by itself");
         assert_eq!(resolve_with("auto", "nvidia", NONE).0, Engine::X2Win);
-        assert_eq!(resolve_with("auto", "amd", DARNER).0, Engine::X2Win);
-        assert_eq!(resolve_with("auto", "intel", DARNER).0, Engine::X2Win);
-        assert_eq!(resolve_with("auto", "", DARNER).0, Engine::X2Win);
+        assert_eq!(resolve_with("auto", "amd", CNF).0, Engine::X2Win);
+        assert_eq!(resolve_with("auto", "intel", CNF).0, Engine::X2Win);
+        assert_eq!(resolve_with("auto", "", CNF).0, Engine::X2Win);
     }
 
     #[test]
     fn a_chosen_engine_wins_unless_it_is_missing() {
-        assert_eq!(resolve_with("x2win", "nvidia", DARNER).0, Engine::X2Win);
+        assert_eq!(resolve_with("x2win", "nvidia", CNF).0, Engine::X2Win);
+        assert_eq!(resolve_with("nvidia", "amd", CNF).0, Engine::Cnf);
         assert_eq!(resolve_with("nvidia", "amd", DARNER).0, Engine::Nvidia);
+        assert_eq!(resolve_with("darner", "nvidia", CNF).0, Engine::Nvidia, "Darner (old) stays selectable");
+        assert_eq!(resolve_with("darner", "nvidia", Built { darner: false, ..CNF }).0, Engine::Cnf);
         assert_eq!(resolve_with("nvidia", "nvidia", NONE).0, Engine::X2Win);
-        assert_eq!(resolve_with("victory-nvidia", "nvidia", BOTH).0, Engine::Legacy);
+        assert_eq!(resolve_with("victory-nvidia", "nvidia", ALL).0, Engine::Legacy);
+        assert_eq!(resolve_with("victory-nvidia", "nvidia", CNF).0, Engine::Cnf);
         assert_eq!(resolve_with("victory-nvidia", "nvidia", DARNER).0, Engine::Nvidia, "Darner stands in");
         assert_eq!(resolve_with("victory-nvidia", "nvidia", NONE).0, Engine::X2Win);
+    }
+
+    #[test]
+    fn last_engine_nvidia_from_before_cnf_was_darner() {
+        assert_eq!(saves_key_of("nvidia"), Engine::Nvidia.saves_key());
+        assert_ne!(saves_key_of("nvidia"), Engine::Cnf.saves_key(), "the first CNF start copies the saves aside");
+        assert_eq!(saves_key_of("cnf"), Engine::Cnf.saves_key());
+        assert_eq!(Engine::Cnf.key(), "nvidia", "Engine=nvidia picks the main NVIDIA engine");
     }
 
     #[test]
     fn each_nvidia_engine_has_its_own_files() {
         assert!(nvidia_dir(Engine::Legacy).ends_with(r"engines\victory-nvidia"));
         assert!(nvidia_dir(Engine::Nvidia).ends_with(r"engines\darner"));
+        assert!(nvidia_dir(Engine::Cnf).ends_with(r"engines\cnf"));
+        assert!(dlss_dir(Engine::Cnf).starts_with(nvidia_dir(Engine::Nvidia)), "CNF uses Darner's DLSS files");
         assert!(nvidia_script(Engine::Nvidia).ends_with("play-nvidia.ps1"), "Darner has no play-foxhound.ps1");
         assert!(nvidia_script(Engine::Legacy).ends_with("play-foxhound.ps1"));
         assert!(menu_file(Engine::Legacy).ends_with("victory-settings.txt"));
