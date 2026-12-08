@@ -47,25 +47,26 @@ puts **X2Win Launcher** on your desktop.
 
 ![Settings: mode and engine](docs/images/launcher-settings.png)
 
-- **NVIDIA cards (since 2026-12-08):** X2Win (NVIDIA), X2Win's fork of
+- **NVIDIA cards (since 2026-12-08): X2Win CNF**, X2Win's fork of
   **CNF/LarpCity** v1.2.5 (github.com/larpcity/larp, GPL-3.0; its branch `x2win`
-  in `engines\cnf`). In X2Win's measurements on the same settings and spot it had
-  about half of Darner's stutters (14 hitches and 3.6 pauses a minute against
-  28.6 and 8.8) at the same frame rate. X2Win adds a ray tracing off switch, its
-  name, icon and colours, Darner's hold-to-sprint and look keys; the launcher
-  starts its `larp.exe` with your DLSS and frame generation choices, writes its
-  `controls.ini` from your X2Win controls and plays your own saves. In the game,
-  F10 opens its menu. Settings > Engine still offers **Darner (old)**.
-- **Darner (old):** [Darner](https://git.gtahub.st/TrustNo1/Darner) by TrustNo1
-  (trustno1-coder), the continuation of VIctory-NVIDIA: DLSS,
+  in `engines\cnf`). On the same settings and spot (Series S, 1080p, DLSS
+  performance, 4x frame generation) it was smooth in 3 runs of 3 (0.2 to 0.6
+  hitches a minute, 24 to 27 FPS), where X2Win (NVIDIA) stuttered in about half
+  of its runs. X2Win adds its name, icon and colours and Darner's hold-to-sprint
+  and look keys; the launcher starts its `larp.exe` with your DLSS and frame
+  generation choices, writes its `controls.ini` from your X2Win controls and plays
+  your own saves. In the game, F10 opens its menu. Its ray tracing off switch
+  makes rooms render nearly black for now, so the launcher keeps ray tracing on.
+- **X2Win (NVIDIA):** X2Win's fork of [Darner](https://git.gtahub.st/TrustNo1/Darner)
+  by TrustNo1 (trustno1-coder), the continuation of VIctory-NVIDIA: DLSS,
   frame generation (2x to 6x on RTX 40 and 50 cards), mouse and keyboard and its
   own in-game F1 menu are its work. X2Win adds the launcher and a
   [reproducible source fix recipe](engine-patches/darner/README.md) for input,
   shader-cache allocation, streaming invalidation and benchmark reliability.
-  Setup downloads a pinned source base and builds the patched source into
-  `engines\darner`, the launcher picks it for NVIDIA cards, gets NVIDIA's DLSS
-  files in one click, sets frame generation, writes its keys from the launcher's
-  Controls page, and shares your saves with the other engine.
+  Setup builds it into `engines\darner`; Settings > Engine offers it, the
+  launcher gets NVIDIA's DLSS files in one click, sets frame generation, writes
+  its keys from the launcher's Controls page, and shares your saves with the
+  other engines.
 - **AMD, Intel and other cards:** X2Win's own engine:
   [Belobug's AMD version](https://github.com/Belobug/VIctory-Belobug-AMD),
   heavily changed (see [What X2Win changes in its engine](#what-x2win-changes-in-its-engine)).
@@ -81,7 +82,7 @@ puts **X2Win Launcher** on your desktop.
 
 - **Automatic** (the default) picks the settings measured for your graphics card
   and RAM. **Custom** lets you change everything; each change is saved at once.
-- With Darner: DLSS, frame generation, **GET NVIDIA FILES** (NVIDIA's
+- With X2Win CNF or X2Win (NVIDIA): DLSS, frame generation, **GET NVIDIA FILES** (NVIDIA's
   DLSS files, about 70 MB, once) and **CLEAR F1 MENU SETTINGS**.
 - With X2Win's own engine: graphics quality, console profile (Series X or S),
   brightness, output resolution, FSR, ray tracing, the graphics card, shader
@@ -117,9 +118,9 @@ builds it once, then a switch turns it **on and off** at any time:
 
 | Extra | Engine | What ON does |
 |---|---|---|
-| [ViceX](https://git.gtahub.st/Draco/ViceX-darner) | Darner (old) | starts its trainer beside the game at PLAY (F5); it loads through Darner's own mod loader, which X2Win (NVIDIA) does not have |
+| [ViceX](https://git.gtahub.st/Draco/ViceX-darner) | X2Win (NVIDIA) | starts its trainer beside the game at PLAY (F5); it loads through Darner's own mod loader, which X2Win CNF does not have |
 | [Z-ROX](https://git.gtahub.st/recklessfish/Z-ROX--mod-menu), [Z-ROX Plus (v2)](https://git.gtahub.st/recklessfish/Z-ROX--mod-menu-v2) | AMD | starts its mod menu beside the game at PLAY (F4); one of the two at a time |
-| [Menyoo DX12](https://git.gtahub.st/github/joeplenty--menyoo-dx12), [VTBR DX12](https://git.gtahub.st/UgBr/vtbr-dx12) | every engine (not yet tried in the game with X2Win (NVIDIA)) | puts its `dxgi.dll` beside the engine; OFF moves it aside; one at a time. Built from source its address table (`rvas.json`) is empty, so the trainer options need a filled-in one |
+| [Menyoo DX12](https://git.gtahub.st/github/joeplenty--menyoo-dx12), [VTBR DX12](https://git.gtahub.st/UgBr/vtbr-dx12) | every engine (not yet tried in the game with X2Win CNF) | puts its `dxgi.dll` beside the engine; OFF moves it aside; one at a time. Built from source its address table (`rvas.json`) is empty, so the trainer options need a filled-in one |
 | [Lucia Nude Mod 2.0](https://codeberg.org/Doinkerz/Lucia-Nude-Mod-2.0), [Mandy Nude Mod](https://git.gtahub.st/SloppyBro/mandy-nude-mod) | every engine | 18+, hidden until you confirm your age. The mod's own script edits `packs.rpf`, checked against hashes; OFF puts the original bytes back |
 
 [OpenVI](https://git.gtahub.st/github/TheoBIET--OpenVI) and the
@@ -140,7 +141,7 @@ any faster. 32 GB of RAM is the minimum; close other programs while playing.
 
 ## For testers (PortWatch and others)
 
-**Test X2Win's own engine.** On NVIDIA cards the launcher picks X2Win (NVIDIA),
+**Test X2Win's own engine.** On NVIDIA cards the launcher picks X2Win CNF,
 X2Win's fork of CNF/LarpCity (report what is CNF's own to LarpCity). What is
 new here is X2Win's engines and the launcher.
 
@@ -389,13 +390,13 @@ commits taken from elsewhere name the commit and its author.
 - **[Belobug/VIctory-Belobug-AMD](https://github.com/Belobug/VIctory-Belobug-AMD)**:
   the ambient light idea, pipeline workers, and work by romainhedouin.
 - **CNF/LarpCity** ([larpcity/larp](https://github.com/larpcity/larp), from CNF's
-  original `larp`; GPL-3.0-or-later): X2Win (NVIDIA), the engine the launcher plays
+  original `larp`; GPL-3.0-or-later): X2Win CNF, the engine the launcher plays
   with on NVIDIA cards, as X2Win's fork of it (`engines\cnf`, branch `x2win`; built
   from its source, none of its code is in this tree).
 - **[TrustNo1/Darner](https://codefloe.com/TrustNo1/Darner)** (VIctory-NVIDIA's
-  continuation, on readmet3xt-lab's foxhound): Darner (old), X2Win's NVIDIA engine
+  continuation, on readmet3xt-lab's foxhound): X2Win (NVIDIA), X2Win's NVIDIA engine
   before CNF, still selectable (built from its own source; none of its code is in
-  this tree). X2Win (NVIDIA) carries controls and looks ported from X2Win's Darner fork.
+  this tree). X2Win CNF carries controls and looks ported from X2Win's Darner fork.
 - **[FQY55kai/ZJOU-VICTORY](https://github.com/FQY55kai/ZJOU-VICTORY)**.
 - **[myokex/victory-amd](https://github.com/myokex/victory-amd)**: the guard over
   every view of a page (with Spexivus, joroyt and tightfall), and Joshua Odom's

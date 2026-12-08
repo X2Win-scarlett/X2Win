@@ -159,8 +159,10 @@ pub fn resolve_with(choice: &str, vendor: &str, built: Built) -> (Engine, &'stat
         "nvidia" | "darner" if built.darner => (Engine::Nvidia, "chosen in Settings"),
         "nvidia" | "darner" if built.cnf => (Engine::Cnf, "X2Win (NVIDIA) is not built yet, so X2Win CNF plays"),
         "nvidia" | "darner" => (Engine::X2Win, "X2Win (NVIDIA) is chosen but not installed: Setup & Update builds it"),
-        _ if vendor == "nvidia" && built.darner => (Engine::Nvidia, "automatic: an NVIDIA card"),
-        _ if vendor == "nvidia" && built.cnf => (Engine::Cnf, "automatic: an NVIDIA card (X2Win (NVIDIA) is not built yet)"),
+        // X2Win CNF first: on the same settings and spot (2026-12-08, 4x frame generation) it
+        // was smooth in 3 runs of 3 (0.2-0.6 hitches a minute), X2Win (NVIDIA) in about half.
+        _ if vendor == "nvidia" && built.cnf => (Engine::Cnf, "automatic: an NVIDIA card"),
+        _ if vendor == "nvidia" && built.darner => (Engine::Nvidia, "automatic: an NVIDIA card (X2Win CNF is not built yet)"),
         _ if vendor == "nvidia" => (Engine::X2Win, "automatic: X2Win (NVIDIA) is not installed yet (Setup & Update builds it)"),
         _ if vendor.is_empty() => (Engine::X2Win, "automatic"),
         _ => (Engine::X2Win, "automatic: not an NVIDIA card"),
@@ -283,9 +285,9 @@ mod tests {
 
     #[test]
     fn automatic_follows_the_card_and_what_is_installed() {
-        assert_eq!(resolve_with("auto", "nvidia", CNF).0, Engine::Nvidia, "Darner is the main NVIDIA engine");
-        assert_eq!(resolve_with("auto", "nvidia", Built { darner: false, ..CNF }).0, Engine::Cnf, "CNF until Darner is built");
-        assert_eq!(resolve_with("", "nvidia", ALL).0, Engine::Nvidia, "never an old one by itself");
+        assert_eq!(resolve_with("auto", "nvidia", CNF).0, Engine::Cnf, "X2Win CNF is the main NVIDIA engine");
+        assert_eq!(resolve_with("auto", "nvidia", Built { cnf: false, ..CNF }).0, Engine::Nvidia, "Darner until CNF is built");
+        assert_eq!(resolve_with("", "nvidia", ALL).0, Engine::Cnf, "never an old one by itself");
         assert_eq!(resolve_with("auto", "nvidia", NONE).0, Engine::X2Win);
         assert_eq!(resolve_with("auto", "amd", CNF).0, Engine::X2Win);
         assert_eq!(resolve_with("auto", "intel", CNF).0, Engine::X2Win);
