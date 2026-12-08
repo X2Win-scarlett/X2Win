@@ -1,2 +1,9 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# X2Win's logo and name for every Darner build under this folder (engines\darner,
+# engines\darner-rebase), not only the one setup.ps1 runs: a hand-run cargo build
+# otherwise puts Darner's own icon back. setup.ps1 makes the icon file.
+[env]
+DARNER_ICON = { value = "target/x2win-icon/x2win.ico", relative = true }
+DARNER_PRODUCT_NAME = "X2Win (NVIDIA)"
