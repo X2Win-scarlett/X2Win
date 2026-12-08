@@ -159,13 +159,11 @@ pub fn settings_text(s: &Settings, menu: &BTreeMap<String, String>) -> String {
         "0" => "off",
         _ => "default",
     };
-    let rays = match get("DARNER_MENU_RT") {
-        "software" | "hardware" => "on",
-        "off" => "off",
-        _ if s.get("RayTracing") == "1" => "on",
-        // As X2Win's other engines: ray tracing is off unless asked for.
-        _ => "off",
-    };
+    // Always on for now: the engine's ray tracing off switch (rayswitch.rs) makes every ray
+    // miss, and the title then lights rooms almost black with blue speckle (bench r2-cnf2,
+    // 2026-12-08). Seed `off` again once that path renders as Darner's does.
+    let _ = (get("DARNER_MENU_RT"), s.get("RayTracing"));
+    let rays = "on";
     format!(
         "; Written by the X2Win launcher before X2Win (NVIDIA)'s first start, from your X2Win play settings\n\
          ; (Darner's F1 menu, else the launcher's). The game's F10 menu changes them from now on.\n\
@@ -399,11 +397,11 @@ mod tests {
         assert_eq!(line(&t, "frame_rate"), Some("60"));
         assert_eq!(line(&t, "texture_detail"), Some("2 levels down"));
         assert_eq!(line(&t, "upscaler_sharpening"), Some("off"));
-        assert_eq!(line(&t, "ray_tracing"), Some("off"));
+        assert_eq!(line(&t, "ray_tracing"), Some("on"), "the off switch renders rooms black for now");
         assert!(t.contains("[picture]"));
         let t = settings_text(&Settings::default(), &BTreeMap::new());
         assert_eq!(line(&t, "resolution"), Some("default"));
-        assert_eq!(line(&t, "ray_tracing"), Some("off"), "off unless asked for, as X2Win's other engines");
+        assert_eq!(line(&t, "ray_tracing"), Some("on"));
     }
 
     #[test]
