@@ -104,6 +104,10 @@ pub fn env(s: &Settings, menu: &BTreeMap<String, String>, dlss_dir: &Path) -> Ve
         ("LARP_DATA_DIR", data_dir().to_string_lossy().to_string()),
         ("LARP_CACHE_DIR", cache_dir().to_string_lossy().to_string()),
         ("LARP_CONTROLS", "mnk".to_owned()),
+        // The smoothness line a second and the frame times every 5 s: hitches in play are found
+        // afterwards (a few log lines; nothing on the picture).
+        ("LARP_SMOOTHNESS", "1".to_owned()),
+        ("LARP_FRAME_TIMES", "1".to_owned()),
         ("LARP_CONTROLS_INI", controls_file().to_string_lossy().to_string()),
     ];
     if dlss_dir.is_dir() {
