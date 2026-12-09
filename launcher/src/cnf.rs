@@ -113,22 +113,9 @@ pub fn env(s: &Settings, menu: &BTreeMap<String, String>, dlss_dir: &Path) -> Ve
     if dlss_dir.is_dir() {
         v.push(("LARP_DLSS_PATH", dlss_dir.to_string_lossy().to_string()));
     }
-    let frame_gen = s.get("NvFrameGen").parse::<u32>().ok().filter(|n| (2..=4).contains(n)).unwrap_or(0);
-    let dlss = match s.get("NvDlss") {
-        d @ ("dlaa" | "quality" | "balanced" | "performance") => d,
-        // Frame generation needs an upscaler of ours.
-        _ if frame_gen > 0 => "quality",
-        _ => "off",
-    };
-    match dlss {
-        "off" => v.push(("LARP_UPSCALER", "off".to_owned())),
-        d => {
-            v.push(("LARP_UPSCALER", "dlss".to_owned()));
-            v.push(("LARP_UPSCALER_SCALE", if d == "dlaa" { "native".to_owned() } else { d.to_owned() }));
-        }
-    }
-    // Frame generation is the F10 menu's (settings.ini, seeded from NvFrameGen by
-    // `seed_settings`): an environment value would fix it there, unchangeable in play.
+    // The upscaler, its mode and frame generation are the F10 menu's (settings.ini, seeded
+    // from NvDlss and NvFrameGen by `seed_settings`, [`menu_values`]): an environment
+    // value would fix them there, unchangeable in play.
     if menu.get("DARNER_SKIP_BINK").is_some_and(|b| b == "1") || s.get("SkipIntro") == "1" {
         v.push(("LARP_SKIP_INTRO", "1".to_owned()));
     }
@@ -180,8 +167,8 @@ pub fn settings_text(s: &Settings, menu: &BTreeMap<String, String>) -> String {
          texture_detail = {textures}\n\
          upscaler_sharpening = {sharpening}\n\
          ray_tracing = {rays}\n\
-         frame_generation = {fg}\n",
-        fg = frame_generation_value(s),
+         {owned}",
+        owned = menu_values(s).iter().map(|(k, v)| format!("{k} = {v}\n")).collect::<String>(),
     )
 }
 
@@ -193,17 +180,40 @@ fn frame_generation_value(s: &Settings) -> String {
     }
 }
 
+/// The launcher's choices the F10 menu owns, as settings.ini lines: `upscaler` and
+/// `upscaler_mode` from NvDlss (frame generation needs an upscaler of ours: quality when
+/// NvDlss is off), and `frame_generation` from NvFrameGen.
+pub fn menu_values(s: &Settings) -> Vec<(&'static str, String)> {
+    let fg = frame_generation_value(s);
+    let dlss = match s.get("NvDlss") {
+        d @ ("dlaa" | "quality" | "balanced" | "performance") => d,
+        _ if fg != "off" => "quality",
+        _ => "off",
+    };
+    let mut v = Vec::new();
+    if dlss == "off" {
+        v.push(("upscaler", "off".to_owned()));
+    } else {
+        v.push(("upscaler", "dlss".to_owned()));
+        v.push(("upscaler_mode", if dlss == "dlaa" { "native".to_owned() } else { dlss.to_owned() }));
+    }
+    v.push(("frame_generation", fg));
+    v
+}
+
 /// Writes [`settings_text`] where the F10 menu keeps its settings, unless that file is
 /// there already (it is the menu's from then on). True when it was written.
 pub fn seed_settings(s: &Settings) -> std::io::Result<bool> {
     let file = settings_file();
     if file.exists() {
-        // Written before frame generation was the menu's: put the launcher's choice in once.
+        // Written before these were the menu's: put the launcher's choices in once.
         let text = std::fs::read_to_string(&file)?;
-        let has = text.lines().any(|l| l.split('=').next().is_some_and(|k| k.trim() == "frame_generation"));
-        if !has {
+        let has = |key: &str| text.lines().any(|l| l.split('=').next().is_some_and(|k| k.trim() == key));
+        let missing: String =
+            menu_values(s).iter().filter(|(k, _)| !has(k)).map(|(k, v)| format!("{k} = {v}\n")).collect();
+        if !missing.is_empty() {
             let sep = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
-            std::fs::write(&file, format!("{text}{sep}frame_generation = {}\n", frame_generation_value(s)))?;
+            std::fs::write(&file, format!("{text}{sep}{missing}"))?;
         }
         return Ok(false);
     }
@@ -423,8 +433,10 @@ mod tests {
         menu.insert("DARNER_SKIP_BINK".to_owned(), "1".to_owned());
         let v = env(&s, &menu, Path::new(r"Z:\no such folder"));
         let get = |k: &str| v.iter().find(|(n, _)| *n == k).map(|(_, x)| x.as_str());
-        assert_eq!(get("LARP_UPSCALER"), Some("dlss"));
-        assert_eq!(get("LARP_UPSCALER_SCALE"), Some("performance"));
+        assert_eq!(get("LARP_UPSCALER"), None, "the F10 menu's, not fixed");
+        let m = menu_values(&s);
+        let mv = |k: &str| m.iter().find(|(n, _)| *n == k).map(|(_, x)| x.as_str());
+        assert_eq!((mv("upscaler"), mv("upscaler_mode"), mv("frame_generation")), (Some("dlss"), Some("performance"), Some("4x")));
         assert_eq!(get("LARP_FRAME_GENERATION"), None, "the F10 menu's, not fixed");
         assert_eq!(get("LARP_CONTROLS"), Some("mnk"));
         assert_eq!(get("LARP_SKIP_INTRO"), Some("1"));
@@ -436,10 +448,11 @@ mod tests {
         s.set("NvFrameGen", "2");
         let v = env(&s, &BTreeMap::new(), Path::new(r"Z:\no"));
         let get = |k: &str| v.iter().find(|(n, _)| *n == k).map(|(_, x)| x.as_str());
-        assert_eq!(get("LARP_UPSCALER_SCALE"), Some("quality"), "frame generation turns DLSS on");
+        assert!(menu_values(&s).contains(&("upscaler_mode", "quality".to_owned())), "frame generation turns DLSS on");
         assert_eq!(get("LARP_SKIP_INTRO"), None);
         let v = env(&Settings::default(), &BTreeMap::new(), Path::new(r"Z:\no"));
-        assert!(v.contains(&("LARP_UPSCALER", "off".to_owned())));
+        assert!(!v.iter().any(|(k, _)| k.starts_with("LARP_UPSCALER")));
+        assert!(menu_values(&Settings::default()).contains(&("upscaler", "off".to_owned())));
     }
 
     #[test]
