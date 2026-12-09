@@ -127,7 +127,8 @@ pub fn env(s: &Settings, menu: &BTreeMap<String, String>, dlss_dir: &Path) -> Ve
             v.push(("LARP_UPSCALER_SCALE", if d == "dlaa" { "native".to_owned() } else { d.to_owned() }));
         }
     }
-    v.push(("LARP_FRAME_GENERATION", if frame_gen > 0 { format!("{frame_gen}x") } else { "off".to_owned() }));
+    // Frame generation is the F10 menu's (settings.ini, seeded from NvFrameGen by
+    // `seed_settings`): an environment value would fix it there, unchangeable in play.
     if menu.get("DARNER_SKIP_BINK").is_some_and(|b| b == "1") || s.get("SkipIntro") == "1" {
         v.push(("LARP_SKIP_INTRO", "1".to_owned()));
     }
@@ -178,8 +179,18 @@ pub fn settings_text(s: &Settings, menu: &BTreeMap<String, String>) -> String {
          frame_rate = {fps}\n\
          texture_detail = {textures}\n\
          upscaler_sharpening = {sharpening}\n\
-         ray_tracing = {rays}\n"
+         ray_tracing = {rays}\n\
+         frame_generation = {fg}\n",
+        fg = frame_generation_value(s),
     )
+}
+
+/// settings.ini's `frame_generation` from the launcher's NvFrameGen (2 to 6 times).
+fn frame_generation_value(s: &Settings) -> String {
+    match s.get("NvFrameGen").parse::<u32>().ok().filter(|n| (2..=6).contains(n)) {
+        Some(n) => format!("{n}x"),
+        None => "off".to_owned(),
+    }
 }
 
 /// Writes [`settings_text`] where the F10 menu keeps its settings, unless that file is
@@ -187,6 +198,13 @@ pub fn settings_text(s: &Settings, menu: &BTreeMap<String, String>) -> String {
 pub fn seed_settings(s: &Settings) -> std::io::Result<bool> {
     let file = settings_file();
     if file.exists() {
+        // Written before frame generation was the menu's: put the launcher's choice in once.
+        let text = std::fs::read_to_string(&file)?;
+        let has = text.lines().any(|l| l.split('=').next().is_some_and(|k| k.trim() == "frame_generation"));
+        if !has {
+            let sep = if text.is_empty() || text.ends_with('\n') { "" } else { "\n" };
+            std::fs::write(&file, format!("{text}{sep}frame_generation = {}\n", frame_generation_value(s)))?;
+        }
         return Ok(false);
     }
     if let Some(d) = file.parent() {
@@ -407,7 +425,7 @@ mod tests {
         let get = |k: &str| v.iter().find(|(n, _)| *n == k).map(|(_, x)| x.as_str());
         assert_eq!(get("LARP_UPSCALER"), Some("dlss"));
         assert_eq!(get("LARP_UPSCALER_SCALE"), Some("performance"));
-        assert_eq!(get("LARP_FRAME_GENERATION"), Some("4x"));
+        assert_eq!(get("LARP_FRAME_GENERATION"), None, "the F10 menu's, not fixed");
         assert_eq!(get("LARP_CONTROLS"), Some("mnk"));
         assert_eq!(get("LARP_SKIP_INTRO"), Some("1"));
         assert_eq!(get("LARP_SKIP_BINK"), None, "the TVs' shows play");
@@ -421,7 +439,7 @@ mod tests {
         assert_eq!(get("LARP_UPSCALER_SCALE"), Some("quality"), "frame generation turns DLSS on");
         assert_eq!(get("LARP_SKIP_INTRO"), None);
         let v = env(&Settings::default(), &BTreeMap::new(), Path::new(r"Z:\no"));
-        assert!(v.contains(&("LARP_UPSCALER", "off".to_owned())) && v.contains(&("LARP_FRAME_GENERATION", "off".to_owned())));
+        assert!(v.contains(&("LARP_UPSCALER", "off".to_owned())));
     }
 
     #[test]
