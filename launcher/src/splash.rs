@@ -110,7 +110,7 @@ impl Splash {
         let row = rect.top() + rect.height() * 0.80;
         let text = match (self.shown, t) {
             (Some(_), _) => "Here we go",
-            (None, t) if t > 20.0 => "First start: getting the shaders ready. This can take a few minutes",
+            (None, t) if t > 20.0 => "Loading the shaders (about a minute; the first start takes longer)",
             _ => "Starting GTA VI",
         };
         let galley = painter.layout_no_wrap(text.to_owned(), font, DIM);
