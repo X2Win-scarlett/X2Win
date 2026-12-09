@@ -119,6 +119,12 @@ pub fn env(s: &Settings, menu: &BTreeMap<String, String>, dlss_dir: &Path) -> Ve
     if menu.get("DARNER_SKIP_BINK").is_some_and(|b| b == "1") || s.get("SkipIntro") == "1" {
         v.push(("LARP_SKIP_INTRO", "1".to_owned()));
     }
+    // Light without the title's ray tracing (only while ray tracing is off), as X2Win's Darner
+    // plays it: the stand-in at the launcher's strength (VICTORY_AMBIENT, else 0.8) and the air
+    // held to it; no reflection stand-in (it took garbage colours in Darner, 2026-11-28).
+    let ambient = s.get("VICTORY_AMBIENT").parse::<f32>().ok().filter(|a| a.is_finite() && *a >= 0.0).unwrap_or(0.8);
+    v.push(("LARP_AMBIENT", format!("{ambient}")));
+    v.push(("LARP_AMBIENT_AIR", "1".to_owned()));
     v
 }
 
