@@ -96,7 +96,8 @@ pub fn console(s: &Settings, menu: &BTreeMap<String, String>) -> &'static str {
 /// - DLSS (NvDlss): `LARP_UPSCALER` dlss and `LARP_UPSCALER_SCALE`, or off;
 /// - frame generation (NvFrameGen): `LARP_FRAME_GENERATION` 2x to 4x (it turns DLSS on);
 /// - mouse and keyboard: `LARP_CONTROLS=mnk` and the keys' file;
-/// - Darner's skipping of the intro movies (`DARNER_SKIP_BINK`): `LARP_SKIP_BINK`;
+/// - Darner's skipping of the intro movies (`DARNER_SKIP_BINK`): `LARP_SKIP_INTRO` (the intro alone:
+///   `LARP_SKIP_BINK=1` skips every movie that does not loop, the TVs' shows too, which stay green);
 /// - where the saves, the cache and NVIDIA's files are.
 pub fn env(s: &Settings, menu: &BTreeMap<String, String>, dlss_dir: &Path) -> Vec<(&'static str, String)> {
     let mut v: Vec<(&'static str, String)> = vec![
@@ -124,7 +125,7 @@ pub fn env(s: &Settings, menu: &BTreeMap<String, String>, dlss_dir: &Path) -> Ve
     }
     v.push(("LARP_FRAME_GENERATION", if frame_gen > 0 { format!("{frame_gen}x") } else { "off".to_owned() }));
     if menu.get("DARNER_SKIP_BINK").is_some_and(|b| b == "1") || s.get("SkipIntro") == "1" {
-        v.push(("LARP_SKIP_BINK", "1".to_owned()));
+        v.push(("LARP_SKIP_INTRO", "1".to_owned()));
     }
     v
 }
@@ -373,7 +374,8 @@ mod tests {
         assert_eq!(get("LARP_UPSCALER_SCALE"), Some("performance"));
         assert_eq!(get("LARP_FRAME_GENERATION"), Some("4x"));
         assert_eq!(get("LARP_CONTROLS"), Some("mnk"));
-        assert_eq!(get("LARP_SKIP_BINK"), Some("1"));
+        assert_eq!(get("LARP_SKIP_INTRO"), Some("1"));
+        assert_eq!(get("LARP_SKIP_BINK"), None, "the TVs' shows play");
         assert_eq!(get("LARP_DLSS_PATH"), None, "a folder that is not there is not passed");
         assert_eq!(get("LARP_DATA_DIR").map(PathBuf::from), Some(data_dir()), "X2Win's own saves");
 
@@ -382,7 +384,7 @@ mod tests {
         let v = env(&s, &BTreeMap::new(), Path::new(r"Z:\no"));
         let get = |k: &str| v.iter().find(|(n, _)| *n == k).map(|(_, x)| x.as_str());
         assert_eq!(get("LARP_UPSCALER_SCALE"), Some("quality"), "frame generation turns DLSS on");
-        assert_eq!(get("LARP_SKIP_BINK"), None);
+        assert_eq!(get("LARP_SKIP_INTRO"), None);
         let v = env(&Settings::default(), &BTreeMap::new(), Path::new(r"Z:\no"));
         assert!(v.contains(&("LARP_UPSCALER", "off".to_owned())) && v.contains(&("LARP_FRAME_GENERATION", "off".to_owned())));
     }
