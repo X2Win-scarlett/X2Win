@@ -198,7 +198,26 @@ pub fn seed_settings(s: &Settings) -> std::io::Result<bool> {
 
 /// Darner's bindings.ini mouse look over 8 ms (stick per pixel x 0.008 / seconds) as
 /// larp's `sensitivity` (x 0.00125 / seconds): the same speed.
-const SENSITIVITY_FROM_DARNER: f32 = 0.008 / 0.00125;
+/// Measured in play, not only worked out: at 0.008 / 0.00125 (6.4) the player found CNF's
+/// look about four times slower than Darner's and set 0.39 for Darner's 0.015 (2026-12-08).
+const SENSITIVITY_FROM_DARNER: f32 = 26.0;
+
+/// larp's `controls-driving.ini` (the driver's seat's whole key set) from Darner's
+/// `bindings-driving.ini`: its keys as they are, every larp default it does not name unbound.
+pub fn driving_seat_text(driving: &str) -> String {
+    let mut out = String::from("; Written by the X2Win launcher from your X2Win driving controls (Darner's
+; bindings-driving.ini): in the driver's seat these are all the keys.
+");
+    for line in controls_text(driving, None).lines() {
+        let key = line.split('=').next().unwrap_or("").trim();
+        if line.starts_with(';') || ["profile", "sensitivity", "keyboard_driving", "vehicle_auto_center"].contains(&key) {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
 
 /// larp's `controls.ini` from Darner's `bindings.ini` (`walking`) and
 /// `bindings-driving.ini` (`driving`, when there is one): the player's X2Win controls.
@@ -310,6 +329,18 @@ pub fn write_controls() -> std::io::Result<bool> {
     let walking_file = darner.clone().filter(|p| p.is_file());
     let driving_file = darner.map(|p| p.with_file_name("bindings-driving.ini")).filter(|p| p.is_file());
     let source_time = [walking_file.as_deref(), driving_file.as_deref()].into_iter().flatten().filter_map(modified).max();
+    // The driver's seat's own keys (larp's controls-driving.ini, X2Win's branch): Darner's
+    // bindings-driving.ini as it is, every key in a car as in Darner.
+    let wheel = file.with_file_name("controls-driving.ini");
+    if let Some(src) = driving_file.as_deref()
+        && (!wheel.is_file() || modified(&wheel) < modified(src))
+        && let Ok(text) = std::fs::read_to_string(src)
+    {
+        if let Some(d) = wheel.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        std::fs::write(&wheel, driving_seat_text(&text))?;
+    }
     if file.is_file() && (source_time.is_none() || modified(&file) >= source_time) {
         return Ok(false);
     }
@@ -344,7 +375,7 @@ mod tests {
     fn the_players_darner_keys_become_larps() {
         let t = controls_text(WALKING, Some(DRIVING));
         assert_eq!(line(&t, "profile"), Some("custom"), "a custom file: larp's profile must not replace the keys");
-        assert_eq!(line(&t, "sensitivity"), Some("0.096"), "0.015 in Darner is the same speed");
+        assert_eq!(line(&t, "sensitivity"), Some("0.390"), "0.015 in Darner is the speed the player chose in CNF");
         assert_eq!(line(&t, "A"), Some("Space, Enter"));
         assert_eq!(line(&t, "X"), Some("R"));
         assert_eq!(line(&t, "View"), Some("M"));
@@ -419,5 +450,22 @@ mod tests {
         s.set("Console", "series-s");
         assert_eq!(console(&s, &BTreeMap::new()), "series-s");
         assert_eq!(console(&Settings::default(), &BTreeMap::new()), "series-s");
+    }
+
+    #[test]
+    fn the_driving_seat_takes_darners_driving_keys_whole() {
+        let d = "MoveUp = Ctrl
+LT = S
+RT = W
+A = Mouse1, Enter
+RB = Space
+LS = E
+DpadLeft = Q, Left
+";
+        let t = driving_seat_text(d);
+        eprintln!("{t}");
+        assert!(t.lines().any(|l| l.trim() == "shoot_key = W"), "{t}");
+        assert!(t.lines().any(|l| l.trim() == "A = Mouse1, Enter"), "{t}");
+        assert!(!t.lines().any(|l| l.starts_with("sensitivity")), "{t}");
     }
 }
