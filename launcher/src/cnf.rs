@@ -310,9 +310,15 @@ pub fn controls_text(walking: &str, driving: Option<&str>) -> String {
         out.push_str(&format!("turbo = {t}\n"));
     }
     // larp's own keys that Darner did not have: off, so no key does something new.
-    for name in ["confirm", "cancel", "pause", "map", "interact", "melee", "walk", "focus"] {
+    for name in ["confirm", "cancel", "pause", "map", "interact", "melee", "walk"] {
         out.push_str(&format!("{name} = none\n"));
     }
+    // But Focus (both sticks at once, GTA VI's slow-motion aim) on CapsLock, larp's own key
+    // for it, when Darner's files leave CapsLock free: clicking both sticks from the keyboard
+    // (Shift + the middle mouse button) does not work.
+    let caps_taken = |text: &str| parse(text).iter().any(|(_, v)| keys(v).iter().any(|k| k.eq_ignore_ascii_case("CapsLock")));
+    let caps_free = !caps_taken(walking) && !driving.is_some_and(caps_taken);
+    out.push_str(&format!("focus = {}\n", if caps_free { "CapsLock" } else { "none" }));
     // In a car: Darner's driving keys for the horn (LS), the radio (D-pad left) and the
     // headlights (D-pad right), where they differ from the walking keys.
     let drive = driving.map(parse).unwrap_or_default();
