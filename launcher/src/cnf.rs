@@ -28,8 +28,20 @@ pub fn dir() -> PathBuf {
 }
 
 /// Its program, when built (`cargo build --release -p larp`).
+#[allow(dead_code)]
 pub fn exe() -> Option<PathBuf> {
-    let p = dir().join("target").join("release").join("larp.exe");
+    exe_of(crate::engine::Engine::Cnf)
+}
+
+/// A larp engine's folder: CNF's, or vodka's (X2Win's changes on vodka).
+pub fn dir_of(e: crate::engine::Engine) -> PathBuf {
+    if e == crate::engine::Engine::Vodka { root().join("engines").join("vodka-x2win") } else { dir() }
+}
+
+/// A larp engine's program, when built: larp.exe, vodka's vodka.exe.
+pub fn exe_of(e: crate::engine::Engine) -> Option<PathBuf> {
+    let name = if e == crate::engine::Engine::Vodka { "vodka.exe" } else { "larp.exe" };
+    let p = dir_of(e).join("target").join("release").join(name);
     p.is_file().then_some(p)
 }
 

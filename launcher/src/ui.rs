@@ -1429,10 +1429,22 @@ impl App {
                 ui.add_space(8.0);
                 // The old VIctory-NVIDIA only where it is still built (it can no longer be downloaded).
                 let width = ui.available_width();
-                if built.legacy || f.engine == 4 {
-                    segmented(ui, &mut f.engine, &["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)", "X2Win CNF", "VIctory-NVIDIA"], width.min(770.0));
-                } else {
-                    segmented(ui, &mut f.engine, &["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)", "X2Win CNF"], width.min(620.0));
+                {
+                    // The choices shown: X2Win Vodka where it is built, the old VIctory-NVIDIA only
+                    // where it is still built (it can no longer be downloaded).
+                    let labels = ["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)", "X2Win CNF", "VIctory-NVIDIA", "X2Win Vodka"];
+                    let shown: Vec<usize> = (0..labels.len())
+                        .filter(|&i| match i {
+                            4 => built.legacy || f.engine == 4,
+                            5 => built.vodka || f.engine == 5,
+                            _ => true,
+                        })
+                        .collect();
+                    let names: Vec<&str> = shown.iter().map(|&i| labels[i]).collect();
+                    let mut at = shown.iter().position(|&i| i == f.engine).unwrap_or(0);
+                    if segmented(ui, &mut at, &names, width.min(155.0 * names.len() as f32)).changed() {
+                        f.engine = shown[at];
+                    }
                 }
                 ui.add_space(8.0);
                 let (eng, why) = engine::resolve_with(engine::CHOICES[f.engine], &d.vendor, built);

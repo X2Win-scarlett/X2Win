@@ -55,7 +55,7 @@ impl Extra {
     pub fn works_with(&self, e: Engine) -> bool {
         let key = match e {
             Engine::X2Win => "amd",
-            Engine::Cnf => "nvidia",
+            Engine::Cnf | Engine::Vodka => "nvidia",
             Engine::Nvidia | Engine::Legacy => "darner",
         };
         self.engines.iter().any(|x| x == key)

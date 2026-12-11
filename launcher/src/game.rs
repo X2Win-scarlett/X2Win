@@ -111,7 +111,7 @@ pub fn start(settings: &mut Settings) -> Result<(Child, Engine), String> {
             .current_dir(root())
             .creation_flags(NO_WINDOW)
             .spawn(),
-        Engine::Cnf => cnf_command(settings, &exe, &log)?.spawn(),
+        Engine::Cnf | Engine::Vodka => cnf_command(engine, settings, &exe, &log)?.spawn(),
         Engine::Nvidia | Engine::Legacy => {
             let victory = engine::nvidia_exe(engine, &build).ok_or(format!("{} is not built: run Setup & Update.", engine.name()))?;
             // Darner's driving keys, from the Controls page, if they were never written
@@ -139,8 +139,8 @@ pub fn start(settings: &mut Settings) -> Result<(Child, Engine), String> {
 /// with the `LARP_*` variables of the launcher's choices (`crate::cnf::env`), its keys
 /// and, before its first start, its menu's settings from the player's X2Win ones. Its
 /// words go into the launcher's log for this start.
-fn cnf_command(settings: &Settings, exe: &std::path::Path, log: &std::path::Path) -> Result<Command, String> {
-    let larp = crate::cnf::exe().ok_or(format!("{} is not built: run Setup & Update.", Engine::Cnf.name()))?;
+fn cnf_command(engine: Engine, settings: &Settings, exe: &std::path::Path, log: &std::path::Path) -> Result<Command, String> {
+    let larp = crate::cnf::exe_of(engine).ok_or(format!("{} is not built: run Setup & Update.", engine.name()))?;
     crate::cnf::write_controls().map_err(|e| format!("Could not write X2Win (NVIDIA)'s controls.ini: {e}"))?;
     crate::cnf::seed_settings(settings).map_err(|e| format!("Could not write X2Win (NVIDIA)'s settings.ini: {e}"))?;
     let menu = crate::cnf::darner_menu();
@@ -153,12 +153,14 @@ fn cnf_command(settings: &Settings, exe: &std::path::Path, log: &std::path::Path
     }
     c.arg("run").arg(exe).arg("--execute").arg("--console").arg(crate::cnf::console(settings, &menu));
     c.envs(crate::cnf::env(settings, &menu, &engine::dlss_dir(Engine::Cnf)));
+    // Its own choice of saves (shared by default, as CNF's).
+    c.env("LARP_DATA_DIR", crate::settings::saves_dir_for(settings, engine.saves_key()));
     if let Ok(out) = std::fs::File::create(log) {
         if let Ok(err) = out.try_clone() {
             c.stdout(out).stderr(err);
         }
     }
-    c.current_dir(crate::cnf::dir()).creation_flags(NO_WINDOW);
+    c.current_dir(crate::cnf::dir_of(engine)).creation_flags(NO_WINDOW);
     Ok(c)
 }
 

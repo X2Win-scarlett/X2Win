@@ -23,6 +23,8 @@ pub enum Engine {
     Nvidia,
     /// The old VIctory-NVIDIA, where it is still built.
     Legacy,
+    /// X2Win Vodka: X2Win's changes on vodka (skuza-oss/vodka, a larp fork; engines\vodka-x2win).
+    Vodka,
 }
 
 /// launcher.ini's Engine values, in the settings page's order. "nvidia" is the
@@ -30,10 +32,10 @@ pub enum Engine {
 /// other NVIDIA choice. Darner was measured smoother (2026-12-08: 0 hitches and pauses
 /// a minute with its textures kept cut, against CNF's 1-1.4 and a 1.2 s freeze).
 /// "darner" (CNF's main days) is read as "nvidia".
-pub const CHOICES: [&str; 5] = ["auto", "x2win", "nvidia", "cnf", "victory-nvidia"];
+pub const CHOICES: [&str; 6] = ["auto", "x2win", "nvidia", "cnf", "victory-nvidia", "vodka"];
 
 /// Every engine, for the saves picker.
-pub const ALL: [Engine; 4] = [Engine::X2Win, Engine::Nvidia, Engine::Cnf, Engine::Legacy];
+pub const ALL: [Engine; 5] = [Engine::X2Win, Engine::Nvidia, Engine::Cnf, Engine::Vodka, Engine::Legacy];
 
 impl Engine {
     /// Its Engine value in launcher.ini.
@@ -44,6 +46,7 @@ impl Engine {
             Engine::Cnf => "cnf",
             Engine::Nvidia => "nvidia",
             Engine::Legacy => "victory-nvidia",
+            Engine::Vodka => "vodka",
         }
     }
 
@@ -55,7 +58,13 @@ impl Engine {
             Engine::Cnf => "cnf",
             Engine::Nvidia => "darner",
             Engine::Legacy => "victory-nvidia",
+            Engine::Vodka => "vodka",
         }
+    }
+
+    /// Whether it is larp (CNF / LarpCity) or a fork of it: started and set up alike.
+    pub fn is_larp(self) -> bool {
+        matches!(self, Engine::Cnf | Engine::Vodka)
     }
 
     pub fn name(self) -> &'static str {
@@ -64,6 +73,7 @@ impl Engine {
             Engine::Cnf => "X2Win CNF",
             Engine::Nvidia => "X2Win (NVIDIA)",
             Engine::Legacy => "VIctory-NVIDIA",
+            Engine::Vodka => "X2Win Vodka",
         }
     }
 }
@@ -78,6 +88,7 @@ pub fn nvidia_dir(e: Engine) -> PathBuf {
     root().join("engines").join(match e {
         Engine::Legacy => "victory-nvidia",
         Engine::Cnf => "cnf",
+        Engine::Vodka => "vodka-x2win",
         _ => "darner",
     })
 }
@@ -85,7 +96,7 @@ pub fn nvidia_dir(e: Engine) -> PathBuf {
 /// Where an engine's NVIDIA DLSS files are: X2Win (NVIDIA) uses Darner's
 /// (Get-NVIDIA-DLSS.cmd is Darner's), every other engine its own.
 fn files_dir(e: Engine) -> PathBuf {
-    nvidia_dir(if e == Engine::Cnf { Engine::Nvidia } else { e })
+    nvidia_dir(if e.is_larp() { Engine::Nvidia } else { e })
 }
 
 /// The folder with NVIDIA's Streamline and DLSS files, for LARP_DLSS_PATH.
@@ -107,8 +118,8 @@ pub fn nvidia_script(e: Engine) -> PathBuf {
 }
 
 pub fn nvidia_installed(e: Engine) -> bool {
-    if e == Engine::Cnf {
-        return crate::cnf::exe().is_some();
+    if e.is_larp() {
+        return crate::cnf::exe_of(e).is_some();
     }
     nvidia_exe(e, "diag").is_some() && nvidia_script(e).is_file()
 }
@@ -125,7 +136,7 @@ pub fn nvidia_files(e: Engine) -> bool {
 /// beside the saves (`crate::cnf::settings_file`).
 pub fn menu_file(e: Engine) -> PathBuf {
     match e {
-        Engine::Cnf => crate::cnf::settings_file(),
+        Engine::Cnf | Engine::Vodka => crate::cnf::settings_file(),
         Engine::Legacy => nvidia_dir(e).join("victory-settings.txt"),
         _ => nvidia_dir(e).join("darner-settings.txt"),
     }
@@ -137,6 +148,7 @@ pub struct Built {
     pub cnf: bool,
     pub darner: bool,
     pub legacy: bool,
+    pub vodka: bool,
 }
 
 pub fn built() -> Built {
@@ -144,6 +156,7 @@ pub fn built() -> Built {
         cnf: nvidia_installed(Engine::Cnf),
         darner: nvidia_installed(Engine::Nvidia),
         legacy: nvidia_installed(Engine::Legacy),
+        vodka: nvidia_installed(Engine::Vodka),
     }
 }
 
@@ -152,6 +165,8 @@ pub fn built() -> Built {
 pub fn resolve_with(choice: &str, vendor: &str, built: Built) -> (Engine, &'static str) {
     match choice {
         "x2win" => (Engine::X2Win, "chosen in Settings"),
+        "vodka" if built.vodka => (Engine::Vodka, "chosen in Settings"),
+        "vodka" if built.cnf => (Engine::Cnf, "X2Win Vodka is not built here, so X2Win CNF plays"),
         "victory-nvidia" if built.legacy => (Engine::Legacy, "chosen in Settings"),
         "victory-nvidia" if built.darner => (Engine::Nvidia, "VIctory-NVIDIA is not built here, so X2Win (NVIDIA) plays"),
         "victory-nvidia" if built.cnf => (Engine::Cnf, "VIctory-NVIDIA is not built here, so X2Win CNF plays"),
@@ -307,10 +322,10 @@ pub fn get_nvidia_files(e: Engine) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    const DARNER: Built = Built { cnf: false, darner: true, legacy: false };
-    const CNF: Built = Built { cnf: true, darner: true, legacy: false };
-    const NONE: Built = Built { cnf: false, darner: false, legacy: false };
-    const ALL: Built = Built { cnf: true, darner: true, legacy: true };
+    const DARNER: Built = Built { cnf: false, darner: true, legacy: false, vodka: false };
+    const CNF: Built = Built { cnf: true, darner: true, legacy: false, vodka: false };
+    const NONE: Built = Built { cnf: false, darner: false, legacy: false, vodka: false };
+    const ALL: Built = Built { cnf: true, darner: true, legacy: true, vodka: false };
 
     #[test]
     fn automatic_follows_the_card_and_what_is_installed() {
@@ -397,5 +412,22 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("to").join("slot1").join("save.bin")).unwrap(), b"abc");
         assert_eq!(std::fs::read(dir.join("to").join("index")).unwrap(), b"1");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod vodka_tests {
+    use super::*;
+
+    #[test]
+    fn vodka_is_a_larp_engine_with_its_own_folder_and_shared_saves_key() {
+        assert!(Engine::Vodka.is_larp() && Engine::Cnf.is_larp() && !Engine::Nvidia.is_larp());
+        assert!(nvidia_dir(Engine::Vodka).ends_with(r"engines\vodka-x2win"));
+        assert!(dlss_dir(Engine::Vodka).starts_with(nvidia_dir(Engine::Nvidia)), "vodka uses Darner's DLSS files");
+        assert_eq!(Engine::Vodka.key(), "vodka");
+        let built = Built { cnf: true, darner: true, legacy: false, vodka: true };
+        assert_eq!(resolve_with("vodka", "nvidia", built).0, Engine::Vodka);
+        assert_eq!(resolve_with("vodka", "nvidia", Built { vodka: false, ..built }).0, Engine::Cnf);
+        assert_eq!(resolve_with("auto", "nvidia", built).0, Engine::Cnf, "automatic stays on X2Win CNF");
     }
 }
