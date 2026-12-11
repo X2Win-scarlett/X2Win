@@ -1,7 +1,7 @@
-From 02aeb97084e1b01a6894e265e900648d62caf4ad Mon Sep 17 00:00:00 2001
+From 49578c152dab0681a5ab9c36505e95ca769883de Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 21:01:37 -0500
-Subject: [PATCH 06/28] Frame generation settings: method, multiplier, adaptive
+Subject: [PATCH 06/31] Frame generation settings: method, multiplier, adaptive
  target, latency, AML
 
 Defaults are SMAI, 4x, adaptive to 180 fps, low latency and AML on.
@@ -14,7 +14,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  3 files changed, 116 insertions(+), 2 deletions(-)
 
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index 24556eb..16bce0a 100644
+index 76f060b..d810261 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
 @@ -48,6 +48,17 @@ pub enum Target {
@@ -56,7 +56,7 @@ index 24556eb..16bce0a 100644
              | Target::TextureDetail
              | Target::NvapiCvv
              | Target::RayTracing
-@@ -409,7 +427,7 @@ pub const SETTINGS: &[Setting] = &[
+@@ -428,7 +446,7 @@ pub const SETTINGS: &[Setting] = &[
          key: "frame_generation",
          page: Page::Picture,
          label: "Frame generation",
@@ -65,7 +65,7 @@ index 24556eb..16bce0a 100644
          target: Target::FrameGeneration,
          choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0), c("5x", 4.0), c("6x", 5.0)],
          when: When::Now,
-@@ -425,6 +443,66 @@ pub const SETTINGS: &[Setting] = &[
+@@ -444,6 +462,66 @@ pub const SETTINGS: &[Setting] = &[
          when: When::Now,
          env: Some("LARP_FRAME_GENERATOR"),
      },
@@ -133,10 +133,10 @@ index 24556eb..16bce0a 100644
          key: "reflex",
          page: Page::Picture,
 diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
-index 164e26a..8302a72 100644
+index df3dd4b..bcb7bc4 100644
 --- a/crates/larp-hle/src/settings.rs
 +++ b/crates/larp-hle/src/settings.rs
-@@ -299,6 +299,14 @@ fn env(s: &Setting) -> Option<(String, f64)> {
+@@ -343,6 +343,14 @@ fn env(s: &Setting) -> Option<(String, f64)> {
              "1" | "on" | "true" | "yes" => Some(1.0),
              _ => None,
          },
@@ -151,7 +151,7 @@ index 164e26a..8302a72 100644
          Target::Language => {
              let trimmed = text.trim();
              if trimmed.eq_ignore_ascii_case("auto") || trimmed.eq_ignore_ascii_case("system") {
-@@ -339,6 +347,12 @@ fn ours(target: Target, value: Option<f64>) {
+@@ -419,6 +427,12 @@ fn ours(target: Target, value: Option<f64>) {
          Target::HudPlacement => larp_gpu::hud_layout::ask_placement(value.unwrap_or(0.0)),
          Target::HudScale => larp_gpu::hud_layout::ask_scale(value.unwrap_or(1.0)),
          Target::FrameGenerator => larp_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
@@ -164,7 +164,7 @@ index 164e26a..8302a72 100644
          Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
          Target::NvapiCvv => larp_gpu::nvapi::ask(value.is_some_and(|v| v >= 0.5)),
          Target::RayTracing => larp_gpu::rayswitch::ask_off(value.is_some_and(|v| v < 0.5)),
-@@ -394,6 +408,9 @@ fn ours_status(target: Target) -> String {
+@@ -476,6 +490,9 @@ fn ours_status(target: Target) -> String {
          Target::Exposure => larp_gpu::planes::exposure_status(),
          Target::HudPlacement | Target::HudScale => String::new(),
          Target::FrameGenerator => larp_gpu::dlssfg::status(),
@@ -174,7 +174,7 @@ index 164e26a..8302a72 100644
          Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
          Target::NvapiCvv => larp_gpu::nvapi::status(),
          Target::RayTracing => larp_gpu::rayswitch::status(),
-@@ -894,6 +911,10 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
+@@ -1049,6 +1066,10 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
              | Target::Exposure
              | Target::FrameGeneration
              | Target::FrameGenerator
@@ -185,7 +185,7 @@ index 164e26a..8302a72 100644
              | Target::TextureDetail
              | Target::NvapiCvv
              | Target::RayTracing
-@@ -941,6 +962,10 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
+@@ -1096,6 +1117,10 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
              | Target::Exposure
              | Target::FrameGeneration
              | Target::FrameGenerator
@@ -197,10 +197,10 @@ index 164e26a..8302a72 100644
              | Target::NvapiCvv
              | Target::RayTracing
 diff --git a/crates/larp-hle/src/settings/look.rs b/crates/larp-hle/src/settings/look.rs
-index 49d1d5b..260a5be 100644
+index 776b4bb..ef8abae 100644
 --- a/crates/larp-hle/src/settings/look.rs
 +++ b/crates/larp-hle/src/settings/look.rs
-@@ -118,7 +118,18 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
+@@ -120,7 +120,18 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
      (
          "look.tab.frames",
          &[

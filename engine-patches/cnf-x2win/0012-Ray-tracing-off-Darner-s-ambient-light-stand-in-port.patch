@@ -1,7 +1,7 @@
-From 9c5cfcd609223013c65d0993c564733d3edf2187 Mon Sep 17 00:00:00 2001
+From b27184ed04ecfa5dcd576b74f11ac9393930b3c7 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 00:08:16 -0500
-Subject: [PATCH 12/28] Ray tracing off: Darner's ambient light stand-in,
+Subject: [PATCH 12/31] Ray tracing off: Darner's ambient light stand-in,
  ported (LARP_AMBIENT, 0.9 by default)
 
 With ray tracing off the title's screen probes resolve to the sky's light
@@ -1631,10 +1631,10 @@ index 0000000..3a48a87
 +
 +}
 diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
-index 872bf04..ce32a0b 100644
+index efe2a37..61c16c1 100644
 --- a/crates/larp-gpu/src/draw.rs
 +++ b/crates/larp-gpu/src/draw.rs
-@@ -4217,6 +4217,12 @@ impl State {
+@@ -4519,6 +4519,12 @@ impl State {
              once!("dispatch: dropped, with a graphics pipeline");
              return;
          }
@@ -1647,7 +1647,7 @@ index 872bf04..ce32a0b 100644
          if !self.bind(list, p, true) {
              DROPPED.fetch_add(1, Ordering::Relaxed);
              return;
-@@ -4258,6 +4264,15 @@ impl State {
+@@ -4560,6 +4566,15 @@ impl State {
          #[cfg(feature = "diagnostics")]
          self.note_views(list, true, None);
          DISPATCHED.fetch_add(1, Ordering::Relaxed);
@@ -1663,7 +1663,7 @@ index 872bf04..ce32a0b 100644
      }
  
      /// With the pass recorder on (`crate::passrec`), before an execution of
-@@ -6842,6 +6857,12 @@ impl State {
+@@ -7171,6 +7186,12 @@ impl State {
              ));
              return false;
          }
@@ -1676,7 +1676,7 @@ index 872bf04..ce32a0b 100644
          let len = u64::from(stride) * u64::from(max.max(1));
          let Some(args) = self.memo.find(arguments, len, Asker::Indirect) else {
              why("arguments outside title buffers");
-@@ -6997,6 +7018,15 @@ impl State {
+@@ -7326,6 +7347,15 @@ impl State {
          } else {
              DRAWN.fetch_add(1, Ordering::Relaxed);
          }
@@ -1692,8 +1692,8 @@ index 872bf04..ce32a0b 100644
          true
      }
  }
-@@ -7995,3 +8025,426 @@ mod hud_scissors_reuse_tests {
-         assert_eq!(output.capacity(), capacity);
+@@ -8941,3 +8971,426 @@ mod table_word_tests {
+         assert!(!has_packed_shift(&[0, 123, 999_999, heap_word]));
      }
  }
 +
@@ -2120,7 +2120,7 @@ index 872bf04..ce32a0b 100644
 +    }
 +}
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index 7b60d07..6a7134d 100644
+index bde3c62..019e2b0 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
 @@ -20,6 +20,8 @@ pub mod framewaits;
@@ -2133,7 +2133,7 @@ index 7b60d07..6a7134d 100644
  mod texheap;
  mod barriers;
 diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
-index b29fb4e..07a4c05 100644
+index c99d8d0..4e12ac1 100644
 --- a/crates/larp-gpu/src/pipeline.rs
 +++ b/crates/larp-gpu/src/pipeline.rs
 @@ -61,6 +61,8 @@ pub(crate) struct Shader {
@@ -2153,7 +2153,7 @@ index b29fb4e..07a4c05 100644
                  translated: OnceLock::new(),
                  quad: OnceLock::new(),
              })
-@@ -378,6 +381,7 @@ pub(crate) fn quad_mask_stage(first: &Shader) -> Option<Arc<Shader>> {
+@@ -388,6 +391,7 @@ pub(crate) fn quad_mask_stage(first: &Shader) -> Option<Arc<Shader>> {
          // (not a program's hash: nothing is found by it)
          hash: format!("{}-quad-mask", first.hash),
          container: Vec::new(),

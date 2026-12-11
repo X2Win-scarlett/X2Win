@@ -1,7 +1,7 @@
-From 1822401f1c4ab11e5e7d0bb0ce1f5766b7f27fd5 Mon Sep 17 00:00:00 2001
+From 2617c86f64b16a48ea7db35afadfd2649e2c1691 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 00:48:27 -0500
-Subject: [PATCH 01/28] Bench hooks: scripted keys, smoothness log and capture
+Subject: [PATCH 01/31] Bench hooks: scripted keys, smoothness log and capture
  timing (off unless their env vars are set)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -17,10 +17,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 crates/larp-hle/src/modules/gameinput/benchkeys.rs
 
 diff --git a/crates/larp-gpu/src/capture.rs b/crates/larp-gpu/src/capture.rs
-index f357c01..fe86550 100644
+index d844cf2..ababf9c 100644
 --- a/crates/larp-gpu/src/capture.rs
 +++ b/crates/larp-gpu/src/capture.rs
-@@ -217,11 +217,26 @@ fn world_on() -> bool {
+@@ -223,11 +223,26 @@ fn world_on() -> bool {
  /// The first frame that ran 500 draws or more (`LARP_CAPTURE_WORLD`).
  static WORLD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
  
@@ -48,10 +48,10 @@ index f357c01..fe86550 100644
          && drawn.saturating_sub(before) >= 500
          && WORLD.compare_exchange(u64::MAX, frame, Relaxed, Relaxed).is_ok()
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index 353af08..8af7108 100644
+index 43d13d9..c4e903b 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -14274,6 +14274,34 @@ struct Presenter {
+@@ -15087,6 +15087,34 @@ struct Presenter {
      ahead: Vec<(HostList, u64)>,
      hwnd: HWND,
      meter: Meter,
@@ -86,7 +86,7 @@ index 353af08..8af7108 100644
  }
  
  /// The profiler's plots (`larp_tracy`), at each present: the frame's
-@@ -14433,11 +14461,64 @@ struct Meter {
+@@ -15246,11 +15274,64 @@ struct Meter {
      /// ([`Meter::intervals_line`]).
      presented: Option<std::time::Instant>,
      intervals: Vec<u32>,
@@ -151,7 +151,7 @@ index 353af08..8af7108 100644
  impl Meter {
      fn new() -> Self {
          let now = std::time::Instant::now();
-@@ -14450,6 +14531,7 @@ impl Meter {
+@@ -15263,6 +15344,7 @@ impl Meter {
              logged: now,
              presented: None,
              intervals: Vec::new(),
@@ -159,7 +159,7 @@ index 353af08..8af7108 100644
              caption: None,
              plots: Plots::new(),
          }
-@@ -14463,6 +14545,9 @@ impl Meter {
+@@ -15276,6 +15358,9 @@ impl Meter {
      /// one time to the next.
      fn intervals_line(&mut self) {
          let mut times = std::mem::take(&mut self.intervals);
@@ -169,7 +169,7 @@ index 353af08..8af7108 100644
          if times.len() >= 2 {
              let mut steps: Vec<u32> = times.windows(2).map(|w| w[0].abs_diff(w[1])).collect();
              times.sort_unstable();
-@@ -16811,7 +16896,7 @@ impl Host {
+@@ -17769,7 +17854,7 @@ impl Host {
          if !streamline
              && crate::dlssfg::present(self, &p.swap_chain, shown, &laid, [own.0, own.1], [width, height], format, read_now)
          {
@@ -178,7 +178,7 @@ index 353af08..8af7108 100644
              return Some(false);
          }
          // SAFETY: our swap chain, list and a live source texture.
-@@ -16940,7 +17025,7 @@ impl Host {
+@@ -17898,7 +17983,7 @@ impl Host {
                      present_ahead(flown, air, called.elapsed());
                  }
              }
@@ -187,7 +187,7 @@ index 353af08..8af7108 100644
              #[cfg(feature = "diagnostics")]
              return Some(probe.is_some_and(|b| crate::capture::black(&b)));
              #[cfg(not(feature = "diagnostics"))]
-@@ -17094,6 +17179,12 @@ impl Host {
+@@ -18068,6 +18153,12 @@ impl Host {
                  ahead: Vec::new(),
                  hwnd,
                  meter: Meter::new(),
@@ -201,10 +201,10 @@ index 353af08..8af7108 100644
          }
      }
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index 3ddd490..031023d 100644
+index 0bf0ac8..9ce8309 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
-@@ -60,6 +60,8 @@ pub mod fsr;
+@@ -61,6 +61,8 @@ pub mod fsr;
  mod fsrfg;
  mod mvfg;
  pub mod capture;
@@ -483,7 +483,7 @@ index 0000000..78f7832
 +    sorted[sorted.len() / 2]
 +}
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
-index 1d222b2..e1ea623 100644
+index 819224d..1c9fbc9 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
 @@ -30,6 +30,8 @@ mod taps;
@@ -495,7 +495,7 @@ index 1d222b2..e1ea623 100644
  mod sdl;
  mod stats;
  #[cfg(any(windows, test))]
-@@ -1867,15 +1869,20 @@ mod host {
+@@ -2018,15 +2020,20 @@ mod host {
  
      /// Keys held down while our process has focus, none without it.
      pub(super) fn keys() -> Vec<KeyState> {

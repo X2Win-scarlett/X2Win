@@ -1,7 +1,7 @@
-From a49d5fc1a1304726ff8eefd0280706c2ffe0551e Mon Sep 17 00:00:00 2001
+From 484147d6c133316b23d9d64a87f110e498384487 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 00:45:04 -0500
-Subject: [PATCH 14/28] DLSS is the default frame generation method again, as
+Subject: [PATCH 14/31] DLSS is the default frame generation method again, as
  the player chose
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -11,7 +11,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 5 insertions(+), 5 deletions(-)
 
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index 16bce0a..c867ac2 100644
+index d810261..dfcc9a6 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
 @@ -96,7 +96,7 @@ impl Target {

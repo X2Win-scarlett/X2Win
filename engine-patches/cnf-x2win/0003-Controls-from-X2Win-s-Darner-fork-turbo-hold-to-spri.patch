@@ -1,7 +1,7 @@
-From a1d501d5ecbe3146a88f22f6e4d729c6cbc4802a Mon Sep 17 00:00:00 2001
+From 38e0052ac3cc888273a841ffa4190f86373312b8 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 01:00:32 -0500
-Subject: [PATCH 03/28] Controls from X2Win's Darner fork: turbo (hold to
+Subject: [PATCH 03/31] Controls from X2Win's Darner fork: turbo (hold to
  sprint) and look keys
 
 controls.ini takes `turbo = LS`: a held key taps that pad button over and over,
@@ -17,10 +17,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 111 insertions(+), 1 deletion(-)
 
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
-index e1ea623..309b24e 100644
+index 1c9fbc9..7e706c4 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
-@@ -393,7 +393,7 @@ type Rumbler = Box<dyn FnMut(usize, u16, u16) + Send>;
+@@ -448,7 +448,7 @@ type Rumbler = Box<dyn FnMut(usize, u16, u16) + Send>;
  
  fn fallback(keys: &[KeyState]) -> PadState {
      if mouse::mnk_enabled() {
@@ -30,10 +30,10 @@ index e1ea623..309b24e 100644
      let on = |vk: u8| {
          if keys.iter().any(|k| k.virtual_key == vk) {
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 14fb478..44ad402 100644
+index 219f239..8d9fc58 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -545,6 +545,15 @@ struct Bindings {
+@@ -604,6 +604,15 @@ struct Bindings {
      right_drag_vks: Vec<u8>,
      /// Pilot-seat keys. None by default.
      flight: FlightBinds,
@@ -49,7 +49,7 @@ index 14fb478..44ad402 100644
  }
  
  fn parse_vk(name: &str) -> Option<u8> {
-@@ -956,6 +965,13 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
+@@ -993,6 +1002,13 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
      };
  
      Bindings {
@@ -63,7 +63,7 @@ index 14fb478..44ad402 100644
          buttons,
          focus_vks: key_for(&["focus"], 0x14),
          left_trigger_vk: single_key(&["lt", "aim_key"], b'Z'),
-@@ -987,6 +1003,73 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
+@@ -1028,6 +1044,73 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
      }
  }
  
@@ -137,7 +137,7 @@ index 14fb478..44ad402 100644
  /// Updates `key = value` inside an INI text in place while preserving comments,
  /// sections, and unrelated lines. Removes duplicate `aliases` so old alias keys
  /// cannot shadow a newly edited value.
-@@ -3803,6 +3886,8 @@ mod tests {
+@@ -4314,6 +4397,8 @@ mod tests {
  
      fn default_bindings() -> Bindings {
          Bindings {
@@ -146,7 +146,7 @@ index 14fb478..44ad402 100644
              buttons: vec![
                  (0x1B, MENU),
                  (b'V', VIEW),
-@@ -3880,6 +3965,31 @@ mod tests {
+@@ -4397,6 +4482,31 @@ mod tests {
          assert_eq!(keys_of(&bound, C::RightTrigger), vec![0x01]);
      }
  

@@ -1,0 +1,54 @@
+From b6a3bca7e5d9198344ff6dcf1beb2ec7b8e1b0f0 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 21:56:49 -0500
+Subject: [PATCH 31/31] Bicycles: GTA V's PC keys
+
+On a bicycle (the game's vehicle type 8) the handbrake key (Space) hops
+(B) and the Focus key (CapsLock) pedals faster (A) instead of Focus; W / S
+pedal and brake as at any wheel.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-hle/src/modules/gameinput/mouse.rs | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
+index bf5713a..fb1e573 100644
+--- a/crates/larp-hle/src/modules/gameinput/mouse.rs
++++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
+@@ -3339,6 +3339,14 @@ fn normalize_unit_circle(x: f32, y: f32) -> (f32, f32) {
+     if len > 1.0 { (x / len, y / len) } else { (x, y) }
+ }
+ 
++/// The game's vehicle type of a bicycle (`u32 [model info + 0x1dc]`).
++const VEHICLE_TYPE_BICYCLE: u32 = 8;
++
++/// Whether the vehicle last driven is a bicycle (callers check the driver's seat).
++fn on_bicycle() -> bool {
++    crate::vehicle::DRIVEN_TYPE.load(Ordering::Relaxed) == VEHICLE_TYPE_BICYCLE
++}
++
+ fn eval_buttons(
+     cfg: &Bindings,
+     keys: &[KeyState],
+@@ -3381,12 +3389,15 @@ fn eval_buttons(
+             buttons |= X;
+         }
+     }
++    // On a bicycle, GTA V's PC keys: the handbrake key (Space) hops (B) and the Focus key
++    // (CapsLock) pedals faster (A) instead of Focus. W / S pedal and brake as at any wheel.
++    let bicycle = driving && on_bicycle();
+     if handbrake_active && bound_vk_held(keys, mb, cfg.handbrake_vk) {
+-        buttons |= A;
++        buttons |= if bicycle { B } else { A };
+     }
+ 
+     if any_bound_vk_held(keys, mb, &cfg.focus_vks) {
+-        buttons |= LEFT_STICK | RIGHT_STICK;
++        buttons |= if bicycle { A } else { LEFT_STICK | RIGHT_STICK };
+     }
+ 
+     let mouse_claimed = |vk: u8| {
+-- 
+2.55.0.windows.5
+

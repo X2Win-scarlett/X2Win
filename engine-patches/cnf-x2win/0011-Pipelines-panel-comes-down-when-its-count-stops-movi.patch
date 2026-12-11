@@ -1,7 +1,7 @@
-From 48629f1e02891d3b270029c277c22f1477cca020 Mon Sep 17 00:00:00 2001
+From 4ac63f9adbe19906a1efc39cc7917dabb60735c7 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 00:02:12 -0500
-Subject: [PATCH 11/28] Pipelines panel comes down when its count stops moving
+Subject: [PATCH 11/31] Pipelines panel comes down when its count stops moving
  for 3 s
 
 It stayed on screen at its last numbers when a few pipelines were left waiting.
@@ -12,10 +12,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 16 insertions(+), 1 deletion(-)
 
 diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
-index 238cde9..1ef0a7d 100644
+index c906566..ceb8acb 100644
 --- a/crates/larp-gpu/src/pipeline/make.rs
 +++ b/crates/larp-gpu/src/pipeline/make.rs
-@@ -1633,6 +1633,11 @@ fn progress() {
+@@ -1969,6 +1969,11 @@ fn progress() {
          let mut batch_loaded_from = super::blobs::LOADED.load(Ordering::Relaxed);
          let mut empty_since: Option<Instant> = None;
          let mut shown: Option<(u64, u64, bool)> = None;
@@ -27,7 +27,7 @@ index 238cde9..1ef0a7d 100644
          let mut last_commit_sample = Instant::now();
          let mut commit_warning_active = false;
          loop {
-@@ -1714,7 +1719,16 @@ fn progress() {
+@@ -2056,7 +2061,16 @@ fn progress() {
              // In play (the title no longer held at its menu) a batch is shown only when it is
              // large: a room's or a show's few hundred pipelines load in the background, and the
              // panel coming up over and over was noise to the player (2026-12-08).
@@ -45,7 +45,7 @@ index 238cde9..1ef0a7d 100644
                  shown = Some((made, of, loading_cache));
                  crate::overlay::show_at_top(progress_panel(made, of, loading_cache));
              }
-@@ -2672,6 +2686,7 @@ mod tests {
+@@ -3255,6 +3269,7 @@ mod tests {
              stage,
              hash: name.to_owned(),
              container: Default::default(),

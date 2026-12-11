@@ -1,7 +1,7 @@
-From 0c22b3c69599154ba94c0e0f62b6919523eb54da Mon Sep 17 00:00:00 2001
+From c96cba2ea642c1f0a1eae1293cdced5a3d944476 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 19:43:41 -0500
-Subject: [PATCH 20/28] Hitch log: a line per hitch saying where its time went
+Subject: [PATCH 20/31] Hitch log: a line per hitch saying where its time went
  (LARP_HITCH_LOG, on by default)
 
 Each frame whose present-to-present gap is over twice the running median
@@ -56,10 +56,10 @@ index 66b4bdc..244ca0e 100644
          return sleep();
      }
 diff --git a/crates/larp-gpu/src/heaps.rs b/crates/larp-gpu/src/heaps.rs
-index a5a1444..db6ba9d 100644
+index 9316b32..f3b2b64 100644
 --- a/crates/larp-gpu/src/heaps.rs
 +++ b/crates/larp-gpu/src/heaps.rs
-@@ -183,8 +183,11 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
+@@ -244,8 +244,11 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
          Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
      };
      let mut heap: Option<ID3D12Heap> = None;
@@ -73,7 +73,7 @@ index a5a1444..db6ba9d 100644
      let Some(heap) = made.ok().and(heap) else {
          let mut pools = pools();
          let pool = &mut pools[kind as usize];
-@@ -357,8 +360,11 @@ pub(crate) fn buffer(
+@@ -402,8 +405,11 @@ pub(crate) fn buffer(
          ..Default::default()
      };
      let mut made: Option<ID3D12Resource> = None;
@@ -824,10 +824,10 @@ index 0000000..2c18ce1
 +    }
 +}
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index 44bec6b..85a07af 100644
+index 62e4c79..326de58 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -7048,6 +7048,7 @@ fn relay_wait(why: usize, done: impl Fn(&Line) -> bool) {
+@@ -7486,6 +7486,7 @@ fn relay_wait(why: usize, done: impl Fn(&Line) -> bool) {
      LATE_STATS[12].fetch_add(us, Ordering::Relaxed);
      LATE_WAITED[why.min(10)].fetch_add(us, Ordering::Relaxed);
      SUBMISSION_US[1].fetch_add(us, Ordering::Relaxed);
@@ -835,7 +835,7 @@ index 44bec6b..85a07af 100644
  }
  
  /// What the thread that lands flights fetches card copies' pieces with
-@@ -11184,7 +11185,9 @@ impl Host {
+@@ -11665,7 +11666,9 @@ impl Host {
                      writes.push((at, what, bytes, mark));
                  }
              }
@@ -846,7 +846,7 @@ index 44bec6b..85a07af 100644
              submitting(0, 0);
              #[cfg(feature = "diagnostics")]
              crate::copystat::submission_ends(lock, before);
-@@ -11313,6 +11316,9 @@ impl Host {
+@@ -11809,6 +11812,9 @@ impl Host {
          let gpu = prepared.elapsed();
          SUBMISSION_US[0].fetch_add((prepared - started).as_micros() as u64, Ordering::Relaxed);
          SUBMISSION_US[1].fetch_add(gpu.as_micros() as u64, Ordering::Relaxed);
@@ -856,7 +856,7 @@ index 44bec6b..85a07af 100644
          #[cfg(feature = "diagnostics")]
          crate::copystat::card_waited(gpu.as_micros() as u64, || {
              let pipelines: std::collections::BTreeSet<String> = runs
-@@ -16893,9 +16899,10 @@ impl Host {
+@@ -17851,9 +17857,10 @@ impl Host {
          // Streamline's frame generation (`crate::slfg`): the swap chain is
          // its own and generates at our present; larp's own stays out.
          let streamline = crate::slfg::live();
@@ -870,7 +870,7 @@ index 44bec6b..85a07af 100644
              p.counted(frame);
              return Some(false);
          }
-@@ -17013,6 +17020,7 @@ impl Host {
+@@ -17971,6 +17978,7 @@ impl Host {
              }
              {
                  let _zone = larp_tracy::zone!("swap chain Present");
@@ -878,7 +878,7 @@ index 44bec6b..85a07af 100644
                  let called = std::time::Instant::now();
                  if streamline {
                      crate::slfg::before_present(crate::reflex::presenting(), [width, height]);
-@@ -17862,8 +17870,11 @@ impl Host {
+@@ -18839,8 +18847,11 @@ impl Host {
              Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
          };
          let mut heap: Option<ID3D12Heap> = None;
@@ -892,7 +892,7 @@ index 44bec6b..85a07af 100644
          let heap = match made.ok().and(heap) {
              Some(heap) => heap,
              None => {
-@@ -17898,9 +17909,11 @@ impl Host {
+@@ -18910,9 +18921,11 @@ impl Host {
              ..Default::default()
          };
          let mut buffer: Option<ID3D12Resource> = None;
@@ -908,10 +908,10 @@ index 44bec6b..85a07af 100644
              Ok(()) => buffer,
              Err(e) => {
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index 6a7134d..ca205b2 100644
+index 019e2b0..702e164 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
-@@ -136,6 +136,8 @@ mod texture;
+@@ -139,6 +139,8 @@ mod texture;
  mod titleviews;
  pub mod planes;
  mod stall;
@@ -921,10 +921,10 @@ index 6a7134d..ca205b2 100644
  pub mod tablefill;
  mod vmcalls;
 diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
-index 9a021f8..6d014b1 100644
+index 5297fd7..2c449f5 100644
 --- a/crates/larp-gpu/src/list.rs
 +++ b/crates/larp-gpu/src/list.rs
-@@ -2378,6 +2378,7 @@ fn count_draw() {
+@@ -2444,6 +2444,7 @@ fn count_draw() {
      // Leave the native-frame and optional card timing measurements alone.
      if cfg!(feature = "diagnostics") { DRAWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
      crate::framewaits::happened(crate::framewaits::Then::Draw);
@@ -969,10 +969,10 @@ index 6c907ff..ee3badb 100644
              tracing::warn!(
                  error = ?made.err(),
 diff --git a/crates/larp-gpu/src/queue.rs b/crates/larp-gpu/src/queue.rs
-index 10fe341..2f4d638 100644
+index 2d5c3a0..1c49154 100644
 --- a/crates/larp-gpu/src/queue.rs
 +++ b/crates/larp-gpu/src/queue.rs
-@@ -760,6 +760,7 @@ extern "system" fn execute(this: This, count: u32, lists: *const This) {
+@@ -765,6 +765,7 @@ extern "system" fn execute(this: This, count: u32, lists: *const This) {
          return;
      }
      let _timed = crate::framewaits::call(crate::framewaits::Call::Execute);
@@ -980,7 +980,7 @@ index 10fe341..2f4d638 100644
      if let Some(host) = crate::host::host() {
          // SAFETY: the title passes `count` lists.
          let lists = unsafe { std::slice::from_raw_parts(lists, count as usize) };
-@@ -1172,6 +1173,9 @@ extern "system" fn present(
+@@ -1177,6 +1178,9 @@ extern "system" fn present(
      _parameters: *const u8,
  ) -> HRESULT {
      larp_tracy::title_thread_name("title: presents");
@@ -991,7 +991,7 @@ index 10fe341..2f4d638 100644
      let _timed = crate::framewaits::call(crate::framewaits::Call::Present);
      #[cfg(feature = "diagnostics")]
 diff --git a/crates/larp-gpu/src/resource.rs b/crates/larp-gpu/src/resource.rs
-index 27b7111..418e000 100644
+index 75fc1b2..ce7caf6 100644
 --- a/crates/larp-gpu/src/resource.rs
 +++ b/crates/larp-gpu/src/resource.rs
 @@ -1174,6 +1174,7 @@ pub(crate) extern "system" fn create_heap(
@@ -1002,7 +1002,7 @@ index 27b7111..418e000 100644
      // SAFETY: the title passes a description (null is tolerated).
      let Some(&desc) = (unsafe { desc.as_ref() }) else {
          return E_INVALIDARG;
-@@ -2341,6 +2342,7 @@ fn host_texture(
+@@ -2390,6 +2391,7 @@ fn host_texture(
      if desc.dimension == BUFFER {
          return None;
      }
@@ -1011,10 +1011,10 @@ index 27b7111..418e000 100644
      let d = host_desc(desc);
      const TARGET: u32 = 1;
 diff --git a/crates/larp-gpu/src/shader_cache.rs b/crates/larp-gpu/src/shader_cache.rs
-index 97f99ca..24db2e3 100644
+index 40ea284..dc90162 100644
 --- a/crates/larp-gpu/src/shader_cache.rs
 +++ b/crates/larp-gpu/src/shader_cache.rs
-@@ -111,6 +111,7 @@ fn translation(
+@@ -114,6 +114,7 @@ fn translation(
      id: &'static str,
      translate: impl Fn(&[u8]) -> Result<HostShader, String> + Send + Sync,
  ) -> Result<HostShader, String> {
@@ -1023,7 +1023,7 @@ index 97f99ca..24db2e3 100644
          Some(cache) => cached(
              cache,
 diff --git a/crates/larp-gpu/src/stall.rs b/crates/larp-gpu/src/stall.rs
-index dc6fb82..babb4d3 100644
+index 7689b75..589e98e 100644
 --- a/crates/larp-gpu/src/stall.rs
 +++ b/crates/larp-gpu/src/stall.rs
 @@ -89,6 +89,11 @@ struct Slot {
@@ -1203,10 +1203,10 @@ index 68914b8..b7c2ce0 100644
              return;
          }
 diff --git a/crates/larp-hle/src/modules/audio.rs b/crates/larp-hle/src/modules/audio.rs
-index 57c2a66..fea4de5 100644
+index 08fda29..9d27c0b 100644
 --- a/crates/larp-hle/src/modules/audio.rs
 +++ b/crates/larp-hle/src/modules/audio.rs
-@@ -937,6 +937,7 @@ impl Xma {
+@@ -1007,6 +1007,7 @@ impl Xma {
              return;
          }
          let start = Instant::now();
@@ -1215,10 +1215,10 @@ index 57c2a66..fea4de5 100644
          busy.extend((0..self.slots.len() as u32).filter(|&i| {
              self.slots[i as usize].state.load(Ordering::Acquire) != SLOT_INACTIVE
 diff --git a/crates/larp-hle/src/modules/dstorage.rs b/crates/larp-hle/src/modules/dstorage.rs
-index 584ca00..2231606 100644
+index 8eed8d4..917362a 100644
 --- a/crates/larp-hle/src/modules/dstorage.rs
 +++ b/crates/larp-hle/src/modules/dstorage.rs
-@@ -569,7 +569,10 @@ fn work(scheduler: &'static Scheduler) {
+@@ -683,7 +683,10 @@ fn work(scheduler: &'static Scheduler) {
          };
          drop(lanes);
          stats::started(job.queued);
@@ -1231,7 +1231,7 @@ index 584ca00..2231606 100644
          // queued read can enter staging without waiting on GPU upload scheduling.
          if matches!(job.into, Some(Destination::Buffer(_))) && job.staging > 0 {
 diff --git a/crates/larp-hle/src/modules/files.rs b/crates/larp-hle/src/modules/files.rs
-index a764450..4ab99e1 100644
+index ac198ae..98d90c3 100644
 --- a/crates/larp-hle/src/modules/files.rs
 +++ b/crates/larp-hle/src/modules/files.rs
 @@ -566,6 +566,8 @@ pub extern "system" fn ReadFile(
@@ -1243,14 +1243,14 @@ index a764450..4ab99e1 100644
      // Opened before the read; the consumers of the bytes are told once they
      // are in, whether the read succeeded or failed (part may be written).
      larp_gpu::kernel_write_begins(buffer as usize, len as usize);
-@@ -614,6 +616,7 @@ pub extern "system" fn ReadFile(
+@@ -620,6 +622,7 @@ fn fread_total(size: usize, count: usize) -> Option<usize> {
  /// partial last item are copied too, as the CRT leaves them.
  pub extern "C" fn fread(buffer: *mut u8, size: usize, count: usize, stream: File) -> usize {
      let read = host!("ucrtbase.dll", "fread": extern "C" fn(*mut u8, usize, usize, File) -> usize);
 +    let _hitch = larp_gpu::hitch::timed(larp_gpu::hitch::Sum::FileRead);
-     let total = size.saturating_mul(count);
-     if buffer.is_null() || total == 0 {
-         // The CRT's own checks and answer (EINVAL, or nothing to read).
+     // An overflowing request goes to the CRT as-is, like the null-buffer
+     // case below, never through the chunked copy with a saturated total:
+     // saturating to `usize::MAX` would stream the whole file past the
 -- 
 2.55.0.windows.5
 

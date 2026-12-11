@@ -1,7 +1,7 @@
-From f060b2784bc88dba5a809ec182eac70892167341 Mon Sep 17 00:00:00 2001
+From 98f37415dcc28048b846a1deb57924124acded77 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 01:10:22 -0500
-Subject: [PATCH 22/28] Driver's seat: a key held when the key set changes
+Subject: [PATCH 22/31] Driver's seat: a key held when the key set changes
  keeps its control
 
 Holding Q (the D-pad's left in the driving set) opens the radio wheel; the
@@ -12,14 +12,14 @@ until it is let go. Getting in latches nothing.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- .../larp-hle/src/modules/gameinput/mouse.rs   | 113 +++++++++++++++---
- 1 file changed, 99 insertions(+), 14 deletions(-)
+ .../larp-hle/src/modules/gameinput/mouse.rs   | 86 +++++++++++++++++++
+ 1 file changed, 86 insertions(+)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 626c4e9..c4919a8 100644
+index 46afd63..2653660 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -2002,6 +2002,64 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+@@ -2090,6 +2090,64 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
  /// sample found: the prompts ([`bound_keys`]) show its keys.
  static AT_WHEEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
  
@@ -84,35 +84,7 @@ index 626c4e9..c4919a8 100644
  fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
      use larp_core::pad::PadControl as C;
      // Virtual keys of the mouse buttons, as `prompts::key_label` names them.
-@@ -3329,13 +3387,6 @@ fn stronger(key: f32, mouse: f32) -> f32 {
- /// Builds a `PadState` from PC Mouse & Keyboard when `LARP_CONTROLS=mnk` or mouse is captured.
- pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
-     let cfg = load_config();
--    let on = |vk: u8| -> f32 {
--        if key_held(keys, vk) {
--            1.0
--        } else {
--            0.0
--        }
--    };
- 
-     let direct_active = crate::mousehook::active();
-     let captured = CAPTURED.load(Ordering::Relaxed);
-@@ -3350,13 +3401,6 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
-     } else {
-         0
-     };
--    let on_any = |vks: &[u8]| -> f32 {
--        if any_bound_vk_held(keys, mb, vks) {
--            1.0
--        } else {
--            0.0
--        }
--    };
- 
-     // Where the player sits, read only when a seat feature is on.
-     let force_on_foot = FORCE_ON_FOOT_MODE.load(Ordering::Relaxed);
-@@ -3382,10 +3426,30 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -3656,10 +3714,16 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
              if at_wheel { "the driving set" } else { "the on-foot set (a wheel, the phone or the map is open)" }
          );
      }
@@ -126,29 +98,16 @@ index 626c4e9..c4919a8 100644
 +    // taking the on-foot keys turned that Q into RB, closing the radio and firing.
 +    let keys_now = latch_held_keys(keys, &full, at_wheel, seat == crate::vehicle::Seat::Driver);
 +    let keys: &[KeyState] = &keys_now;
-+    let on = |vk: u8| -> f32 {
-+        if key_held(keys, vk) {
-+            1.0
-+        } else {
-+            0.0
-+        }
-+    };
-+    let on_any = |vks: &[u8]| -> f32 {
-+        if any_bound_vk_held(keys, mb, vks) {
-+            1.0
-+        } else {
-+            0.0
-+        }
-+    };
      let driving = !at_wheel
          && !(menu_in_car && cfg.at_wheel.is_some())
          && crate::vehicle::keyboard_driving()
-@@ -3567,6 +3631,27 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -3895,6 +3959,28 @@ pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
  mod tests {
      use super::*;
  
 +    #[test]
 +    fn a_key_held_across_a_set_change_keeps_its_control() {
++        let _guard = test_lock();
 +        let ks = |vks: &[u8]| -> Vec<KeyState> {
 +            vks.iter().map(|&v| KeyState { virtual_key: v, ..Default::default() }).collect()
 +        };
@@ -168,9 +127,9 @@ index 626c4e9..c4919a8 100644
 +        assert_eq!(latch_held_keys(&ks(&[b'Q']), &foot, false, false), ks(&[b'Q']));
 +    }
 +
-     static MOUSE_TEST_LOCK: Mutex<()> = Mutex::new(());
- 
      #[test]
+     #[cfg(windows)]
+     fn gamepad_cursor_hides_only_over_foreground_client_area() {
 -- 
 2.55.0.windows.5
 

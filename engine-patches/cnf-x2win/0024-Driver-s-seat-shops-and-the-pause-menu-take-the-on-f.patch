@@ -1,7 +1,7 @@
-From d11a20f137c6ddece15e1b5833ce66cf00f53325 Mon Sep 17 00:00:00 2001
+From 75b7646eba0b9942a2baeccfb15281bbe4628dda Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 02:15:10 -0500
-Subject: [PATCH 24/28] Driver's seat: shops and the pause menu take the
+Subject: [PATCH 24/31] Driver's seat: shops and the pause menu take the
  on-foot keys too
 
 The auto shop is entered at the wheel, so its menu read the driving keys
@@ -16,10 +16,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 27 insertions(+), 2 deletions(-)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index faf7190..b544e5c 100644
+index 1e9636a..a29ac23 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -3436,10 +3436,10 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -3724,10 +3724,10 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
      };
      // The driver's seat's own key set (X2Win, Darner's driving bindings): every key there
      // is that set's, and larp's keyboard driving keys stand aside.
@@ -33,10 +33,10 @@ index faf7190..b544e5c 100644
      if AT_WHEEL.swap(at_wheel, Ordering::Relaxed) != at_wheel && seat == crate::vehicle::Seat::Driver {
          tracing::info!(
 diff --git a/crates/larp-hle/src/mousehook.rs b/crates/larp-hle/src/mousehook.rs
-index d5a9322..6d183d5 100644
+index 277995e..add910e 100644
 --- a/crates/larp-hle/src/mousehook.rs
 +++ b/crates/larp-hle/src/mousehook.rs
-@@ -317,6 +317,31 @@ pub fn is_phone_active() -> bool {
+@@ -321,6 +321,31 @@ pub fn is_phone_active() -> bool {
      }
  }
  

@@ -1,7 +1,7 @@
-From 4180cba96f70865bbd762efc8e06e6d4dec4b4a0 Mon Sep 17 00:00:00 2001
+From 769ceafd1926fcf52ee75c88aa7bc318e3e5ff9b Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 18:15:44 -0500
-Subject: [PATCH 18/28] Phone and map in the car take the on-foot keys too
+Subject: [PATCH 18/31] Phone and map in the car take the on-foot keys too
 
 The phone is the HUD component joaat("cellphone") and the full map
 joaat("map"), found with LARP_HUD_LOG=1. While either (or the wheel) is
@@ -16,10 +16,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 9 insertions(+), 2 deletions(-)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 300a8e3..626c4e9 100644
+index e388762..46afd63 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -3374,7 +3374,14 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -3648,7 +3648,14 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
      // Q on the D-pad and Ctrl on the stick).
      let menu_in_car = map_open || wheel_open || crate::mousehook::is_phone_active();
      let at_wheel = seat == crate::vehicle::Seat::Driver && cfg.at_wheel.is_some() && !menu_in_car;
@@ -36,10 +36,10 @@ index 300a8e3..626c4e9 100644
          (Some(w), true) => Arc::clone(w),
          _ => cfg,
 diff --git a/crates/larp-hle/src/mousehook.rs b/crates/larp-hle/src/mousehook.rs
-index 5c4f18b..d5a9322 100644
+index d4fd6dc..277995e 100644
 --- a/crates/larp-hle/src/mousehook.rs
 +++ b/crates/larp-hle/src/mousehook.rs
-@@ -290,7 +290,7 @@ unsafe fn hud_comp_visible(base: usize, entries: u64, count: usize, hash: u32) -
+@@ -294,7 +294,7 @@ unsafe fn hud_comp_visible(base: usize, entries: u64, count: usize, hash: u32) -
  
  /// The phone's HUD components (name hashes), found with `LARP_HUD_LOG=1`; more can be
  /// given in `LARP_PHONE_HUD` (hex, comma-separated).
