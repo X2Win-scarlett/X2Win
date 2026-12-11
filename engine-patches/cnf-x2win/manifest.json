@@ -5,8 +5,8 @@
                 ],
     "bundle":  "larp",
     "base_commit":  "cc87ef841f62ecbb421258c662a156ce0e08e13e",
-    "result_tree":  "87e58e5bb0759007616cf26d416a029003c88780",
-    "source_commit":  "c444de568fac499f1d8943838383f5c5842b91cd",
+    "result_tree":  "7fb6c3bf50d0a77cb483e38ad0f3df3aef694313",
+    "source_commit":  "ca898e150ef33fd93b72d970cce10c31998e33c6",
     "patches":  [
                     {
                         "file":  "0001-Bench-hooks-scripted-keys-smoothness-log-and-capture.patch",
@@ -135,6 +135,10 @@
                     {
                         "file":  "0032-PC-keys-H-headlights-G-quick-throw-X-shoulder-Ctrl-d.patch",
                         "sha256":  "5d1d49dd6585b938b0c113642538669ca3682d4859274e37754d38d06848951d"
+                    },
+                    {
+                        "file":  "0033-Diagnostics-build-frame-generation-report-counts-the.patch",
+                        "sha256":  "bfd87c5b8205055a17be54a7153724889aa88a4a44b3da8018644d6e654bd977"
                     }
                 ]
 }
