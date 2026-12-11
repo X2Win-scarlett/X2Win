@@ -1,0 +1,121 @@
+From 2e8a6ce64a452e0af71677d9ae4ab0f41a8ce9eb Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 22:11:39 -0500
+Subject: [PATCH 08/28] CNF is "X2Win CNF" on its windows; DLSS frame
+ generation stays the default for now
+
+The window and version resource said "X2Win (NVIDIA)", the Darner fork's name;
+DARNER_PRODUCT_NAME is no longer read. The Suite/SMAI methods are chosen only
+when asked for until SMAI has run on the card, so the player's own 4x DLSS
+frame generation is unchanged by this build. The card-name test lists the
+X2Win generator.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ apps/larp/build.rs               | 13 ++++++-------
+ crates/larp-core/src/lib.rs      |  7 ++-----
+ crates/larp-game/src/settings.rs |  2 +-
+ crates/larp-gpu/src/xfg/mod.rs   | 10 ++++++----
+ 4 files changed, 15 insertions(+), 17 deletions(-)
+
+diff --git a/apps/larp/build.rs b/apps/larp/build.rs
+index 7927e55..6ee760f 100644
+--- a/apps/larp/build.rs
++++ b/apps/larp/build.rs
+@@ -119,15 +119,14 @@ fn icon() {
+ }
+ 
+ /// The program's name and version as Windows shows them (Task Manager, the file's Properties):
+-/// a VS_VERSIONINFO resource. `LARP_PRODUCT_NAME`, else `DARNER_PRODUCT_NAME`, else
+-/// "X2Win (NVIDIA)" (as `larp_core::PRODUCT_NAME`).
++/// a VS_VERSIONINFO resource. `LARP_PRODUCT_NAME`, else "X2Win CNF" (as
++/// `larp_core::PRODUCT_NAME`).
+ fn version_info() -> Vec<u8> {
+     println!("cargo:rerun-if-env-changed=LARP_PRODUCT_NAME");
+-    println!("cargo:rerun-if-env-changed=DARNER_PRODUCT_NAME");
+-    let name = ["LARP_PRODUCT_NAME", "DARNER_PRODUCT_NAME"]
+-        .iter()
+-        .find_map(|k| std::env::var(k).ok().filter(|n| !n.trim().is_empty()))
+-        .unwrap_or_else(|| "X2Win (NVIDIA)".to_owned());
++    let name = std::env::var("LARP_PRODUCT_NAME")
++        .ok()
++        .filter(|n| !n.trim().is_empty())
++        .unwrap_or_else(|| "X2Win CNF".to_owned());
+     let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
+     let mut parts = version.split(['.', '-']).map(|p| p.parse::<u16>().unwrap_or(0));
+     let (a, b, c) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+diff --git a/crates/larp-core/src/lib.rs b/crates/larp-core/src/lib.rs
+index 2c8a489..d92c49e 100644
+--- a/crates/larp-core/src/lib.rs
++++ b/crates/larp-core/src/lib.rs
+@@ -16,13 +16,10 @@ pub use config::Config;
+ 
+ /// X2Win: the name the program shows on its windows (the title's, the layer's own) and in
+ /// its version resource (`apps/larp/build.rs`). `LARP_PRODUCT_NAME` at build time, else
+-/// `DARNER_PRODUCT_NAME` (X2Win's build sets it for every engine), else "X2Win (NVIDIA)".
++/// "X2Win CNF", the launcher's name for this engine ("X2Win (NVIDIA)" is the Darner fork's).
+ pub const PRODUCT_NAME: &str = match option_env!("LARP_PRODUCT_NAME") {
+     Some(name) => name,
+-    None => match option_env!("DARNER_PRODUCT_NAME") {
+-        Some(name) => name,
+-        None => "X2Win (NVIDIA)",
+-    },
++    None => "X2Win CNF",
+ };
+ pub use policy::{PolicyError, ensure_outside_repo};
+ 
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index 16bce0a..c867ac2 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -96,7 +96,7 @@ impl Target {
+             Target::Reflex => Some("on"),
+             Target::FrameGeneration => Some("off"),
+             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
+-            Target::FrameGenMethod => Some("smai"),
++            Target::FrameGenMethod => Some("dlss"),
+             Target::FrameGenTargetFps => Some("180"),
+             Target::FrameGenLowLatency | Target::FrameGenAml => Some("on"),
+             Target::TextureDetail => Some("full"),
+diff --git a/crates/larp-gpu/src/xfg/mod.rs b/crates/larp-gpu/src/xfg/mod.rs
+index f66d83f..7244317 100644
+--- a/crates/larp-gpu/src/xfg/mod.rs
++++ b/crates/larp-gpu/src/xfg/mod.rs
+@@ -154,7 +154,9 @@ pub fn parse_switch(text: &str) -> Option<bool> {
+     }
+ }
+ 
+-const DEFAULT_METHOD: Method = Method::Smai;
++// DLSS (the player's own frame generation) until SMAI has run on the card; then `Method::Smai`, the
++// player's choice (2026-12-08).
++const DEFAULT_METHOD: Method = Method::Dlss;
+ const DEFAULT_TARGET_FPS: u32 = 180;
+ 
+ static METHOD: AtomicU32 = AtomicU32::new(DEFAULT_METHOD as u32);
+@@ -162,7 +164,7 @@ static TARGET_FPS: AtomicU32 = AtomicU32::new(DEFAULT_TARGET_FPS);
+ static LOW_LATENCY: AtomicBool = AtomicBool::new(true);
+ static AML: AtomicBool = AtomicBool::new(true);
+ 
+-/// Asks for a method (`None`: the default, SMAI); taken at the title's next present.
++/// Asks for a method (`None`: the default, [`DEFAULT_METHOD`]); taken at the title's next present.
+ pub fn ask_method(method: Option<Method>) {
+     METHOD.store(method.unwrap_or(DEFAULT_METHOD) as u32, Relaxed);
+ }
+@@ -884,12 +886,12 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn the_defaults_are_smai_adaptive_180_low_latency_and_aml() {
++    fn the_defaults_are_dlss_adaptive_180_low_latency_and_aml() {
+         ask_method(None);
+         ask_target_fps(None);
+         ask_low_latency(None);
+         ask_aml(None);
+-        assert_eq!(method(), Method::Smai);
++        assert_eq!(method(), DEFAULT_METHOD);
+         assert_eq!(target_fps(), 180);
+         assert!(low_latency());
+         assert!(aml_on());
+-- 
+2.55.0.windows.5
+

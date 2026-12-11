@@ -1,0 +1,196 @@
+From ebbbe09590ec231bdd106659350e823c72c656fc Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 10:20:50 -0500
+Subject: [PATCH 16/28] Ray tracing off: the opaque reflections' miss program
+ runs under the estimate (LARP_RAYMISS_ESTIMATED, on by default)
+
+Left out, the texels its rays did not resolve kept earlier frames' bytes:
+black/white speckle on shiny surfaces (car trim, rocker panels). Run raw
+(LARP_RAYMISS_KEEP=1) it lights floors and eyes indoors with the sky, a
+blue-white glow. Now, with ray tracing off, LARP_RAYMISS_KEEP unset and the
+ambient stand-in on, the program runs and the reflection stand-in follows it
+(LARP_AMBIENT_SPECULAR defaults to 1,0 when unset), so its sky light is
+replaced by the indirect-light estimate along the reflected direction.
+LARP_RAYMISS_ESTIMATED=0 returns to leaving it out; LARP_RAYMISS_KEEP=1 is
+still the title's raw program. Ray tracing on: unchanged.
+
+Port of Darner's DARNER_RAYMISS_ESTIMATED (commit f0d1027e by
+Jesper-Andersson, itself BaRian29's fork commit 5c212d21b, fork PR #3580),
+reusing the stand-in ported in 9c5cfcd. Logs once when the path is taken.
+
+Co-authored-by: Jesper-Andersson <5511771+Jesper-Andersson@users.noreply.github.com>
+Co-authored-by: BaRian29 <BaRian29@users.noreply.github.com>
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/ambient.rs | 75 ++++++++++++++++++++++++++++++++--
+ crates/larp-gpu/src/draw.rs    | 28 +++++++++----
+ 2 files changed, 91 insertions(+), 12 deletions(-)
+
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index 3a48a87..ee75761 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -72,7 +72,9 @@
+ //! the eyes and floors are in, and blue). `LARP_AMBIENT_SPECULAR` puts in,
+ //! right after that program, the same estimate taken along the reflected
+ //! direction ([`Role::Miss`]); the screen-space resolve that comes next
+-//! still writes what it found over it.
++//! still writes what it found over it. With ray tracing off it is on by
++//! default (`1,0`) through `LARP_RAYMISS_ESTIMATED` ([`raymiss_estimated`]),
++//! which also runs the opaque layer's miss program under it.
+ 
+ use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+ 
+@@ -332,15 +334,60 @@ fn parse_specular(set: &str) -> Option<Specular> {
+     Some(Specular { share, sky })
+ }
+ 
+-/// Whether the reflection stand-in is asked for (`LARP_AMBIENT_SPECULAR`): only then does
+-/// anything follow a dispatch of the miss program.
++/// Whether the reflection stand-in is on (`LARP_AMBIENT_SPECULAR`, or its default under
++/// [`raymiss_estimated`]): only then does anything follow a dispatch of the miss program.
+ pub(crate) fn specular_on() -> bool {
+     specular().is_some()
+ }
+ 
++/// `LARP_RAYMISS_ESTIMATED` (on unless set to `0`): with ray tracing off, the reflections' miss
++/// program for opaque surfaces runs under the reflection stand-in, its sky light replaced by the
++/// estimate along the reflected direction (`draw.rs`, `sky_miss_left_out`), instead of being left
++/// out. Left out, the texels its rays did not resolve keep earlier frames' bytes, read by shiny
++/// surfaces as black and white speckle (car trim, rocker panels); run raw (`LARP_RAYMISS_KEEP=1`),
++/// it lights floors and eyes indoors with the sky, a blue-white glow. Port of Darner's
++/// `DARNER_RAYMISS_ESTIMATED=1` (commit f0d1027e, itself BaRian29's fork commit 5c212d21b, fork
++/// PR #3580), on by default here as it was in BaRian29's fork.
++pub(crate) fn raymiss_estimated() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| estimated_from(std::env::var_os("LARP_RAYMISS_ESTIMATED").as_deref()))
++}
++
++/// [`raymiss_estimated`] from the switch as set: only `0` turns it off.
++fn estimated_from(env: Option<&std::ffi::OsStr>) -> bool {
++    env.is_none_or(|v| v.to_str().is_none_or(|v| v.trim() != "0"))
++}
++
++/// The reflection stand-in that [`raymiss_estimated`] brings when `LARP_AMBIENT_SPECULAR` is
++/// unset: all of the estimate and none of the title's sky (Darner's presets,
++/// `DARNER_AMBIENT_SPECULAR=1`). Only with the switch on, `LARP_RAYMISS_KEEP` unset (set, it
++/// decides, `1` being the title's raw program), ray tracing off and the diffuse stand-in on
++/// (its points are the estimate; `LARP_AMBIENT=0` keeps everything as the title has it).
++fn default_specular(estimated: bool, keep_set: bool, rays_off: bool, ambient: bool) -> Option<Specular> {
++    (estimated && !keep_set && rays_off && ambient).then_some(Specular { share: 1.0, sky: 0.0 })
++}
++
+ fn specular() -> Option<Specular> {
+     static SET: OnceLock<Option<Specular>> = OnceLock::new();
+-    *SET.get_or_init(|| parse_specular(&std::env::var("LARP_AMBIENT_SPECULAR").unwrap_or_default()))
++    *SET.get_or_init(|| match std::env::var_os("LARP_AMBIENT_SPECULAR") {
++        Some(v) => parse_specular(&v.to_string_lossy()),
++        None => {
++            let estimated = raymiss_estimated();
++            let keep_set = std::env::var_os("LARP_RAYMISS_KEEP").is_some();
++            let off = rays_off();
++            let ambient = set() != Set::Off;
++            let s = default_specular(estimated, keep_set, off, ambient);
++            tracing::info!(
++                on = s.is_some(),
++                estimated,
++                keep_set,
++                ray_tracing_off = off,
++                ambient,
++                "reflections' miss program for opaque surfaces under the estimate (LARP_RAYMISS_ESTIMATED; LARP_AMBIENT_SPECULAR unset: 1,0 while on)"
++            );
++            s
++        }
++    })
+ }
+ 
+ /// `LARP_AMBIENT_ONCE=1`: the estimate is one bounce of the light the
+@@ -1413,6 +1460,26 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn raymiss_estimated_is_on_unless_zero() {
++        use std::ffi::OsStr;
++        assert!(estimated_from(None));
++        assert!(estimated_from(Some(OsStr::new("1"))));
++        assert!(estimated_from(Some(OsStr::new(""))));
++        assert!(!estimated_from(Some(OsStr::new("0"))));
++        assert!(!estimated_from(Some(OsStr::new(" 0 "))));
++    }
++
++    #[test]
++    fn the_estimated_miss_brings_the_reflection_stand_in_only_with_rays_off_and_no_keep() {
++        let full = Some(Specular { share: 1.0, sky: 0.0 });
++        assert_eq!(default_specular(true, false, true, true), full);
++        assert_eq!(default_specular(false, false, true, true), None);
++        assert_eq!(default_specular(true, true, true, true), None);
++        assert_eq!(default_specular(true, false, false, true), None);
++        assert_eq!(default_specular(true, false, true, false), None);
++    }
++
+     #[test]
+     fn settings() {
+         // CNF: unset is the default share; set but empty or 0 is off.
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index ce32a0b..4a2a371 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -4217,8 +4217,8 @@ impl State {
+             once!("dispatch: dropped, with a graphics pipeline");
+             return;
+         }
+-        // Ray tracing off: the reflections' miss program for opaque surfaces is left out
+-        // (`crate::ambient`, Darner's `sky_miss_left_out`).
++        // Ray tracing off: the reflections' miss program for opaque surfaces is left out unless
++        // it runs under the estimate (`crate::ambient`, Darner's `sky_miss_left_out`).
+         if self.sky_miss_left_out(p) {
+             Self::note_sky_miss_left_out();
+             return;
+@@ -8074,17 +8074,29 @@ impl State {
+     /// transparent layer's runs; water's are kept.
+     ///
+     /// With ray tracing on, a ray that reaches it missed for real: it runs. `LARP_RAYMISS_KEEP=1`
+-    /// runs it always, `0` never. `LARP_RAYMISS_ESTIMATED=1` runs it with ray tracing off too,
+-    /// while the reflection stand-in (`LARP_AMBIENT_SPECULAR`) follows it; so does
+-    /// `LARP_AMBIENT_SPECULAR_FILL=1`.
++    /// runs it always (the title's raw program), `0` never. Unset, with ray tracing off it runs
++    /// under the reflection stand-in (`LARP_RAYMISS_ESTIMATED`, on unless `0`: Darner's
++    /// `DARNER_RAYMISS_ESTIMATED=1`, `crate::ambient::raymiss_estimated`), which replaces its sky
++    /// light with the estimate; so does `LARP_AMBIENT_SPECULAR_FILL=1`.
++    /// `LARP_RAYMISS_ESTIMATED=0` leaves it out, as before.
+     fn sky_miss_left_out(&self, p: &HostPipeline) -> bool {
+         static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+         p.stages.first().and_then(|s| s.shader.ambient) == Some(crate::ambient::Role::Miss)
+             && self.miss_layer(p) == crate::ambient::MISS_OPAQUE
+             && miss_left_out(*ASKED.get_or_init(|| std::env::var_os("LARP_RAYMISS_KEEP").map(|v| v != "0")), crate::ambient::rays_off(), || {
+-                (std::env::var_os("LARP_RAYMISS_ESTIMATED").is_some_and(|v| v == "1") && crate::ambient::specular_on()
++                let estimated = (crate::ambient::raymiss_estimated() && crate::ambient::specular_on()
+                     || crate::ambient::fill_asked())
+-                    && crate::ambient::on(crate::ambient::Role::Miss)
++                    && crate::ambient::on(crate::ambient::Role::Miss);
++                if estimated {
++                    static SAID: std::sync::Once = std::sync::Once::new();
++                    SAID.call_once(|| {
++                        tracing::info!(
++                            "reflections' miss program for opaque surfaces runs under the estimate (ray tracing off; \
++                             LARP_RAYMISS_ESTIMATED=0 leaves it out, LARP_RAYMISS_KEEP=1 runs it raw)"
++                        )
++                    });
++                }
++                estimated
+             })
+     }
+ 
+@@ -8099,7 +8111,7 @@ impl State {
+             Some(since) if now.duration_since(since).as_secs_f32() >= 10.0 => {
+                 *last = Some(now);
+                 tracing::info!(
+-                    "reflections' miss program for opaque surfaces left out (ray tracing off; LARP_RAYMISS_KEEP=1 runs it): \
++                    "reflections' miss program for opaque surfaces left out (ray tracing off; LARP_RAYMISS_ESTIMATED=0 or no estimate): \
+                      {} dispatches in the last {:.0} s",
+                     SKY_MISS_LEFT_OUT.swap(0, Ordering::Relaxed),
+                     now.duration_since(since).as_secs_f32()
+-- 
+2.55.0.windows.5
+

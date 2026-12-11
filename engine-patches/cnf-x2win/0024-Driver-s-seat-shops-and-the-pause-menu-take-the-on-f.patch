@@ -1,0 +1,73 @@
+From d11a20f137c6ddece15e1b5833ce66cf00f53325 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 02:15:10 -0500
+Subject: [PATCH 24/28] Driver's seat: shops and the pause menu take the
+ on-foot keys too
+
+The auto shop is entered at the wheel, so its menu read the driving keys
+(Ctrl is the stick there) and holding Ctrl did not back out. A shop menu,
+the pause menu or the title's front end now switch the seat to the on-foot
+keys like the wheel, phone and map.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../larp-hle/src/modules/gameinput/mouse.rs   |  4 +--
+ crates/larp-hle/src/mousehook.rs              | 25 +++++++++++++++++++
+ 2 files changed, 27 insertions(+), 2 deletions(-)
+
+diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
+index faf7190..b544e5c 100644
+--- a/crates/larp-hle/src/modules/gameinput/mouse.rs
++++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
+@@ -3436,10 +3436,10 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+     };
+     // The driver's seat's own key set (X2Win, Darner's driving bindings): every key there
+     // is that set's, and larp's keyboard driving keys stand aside.
+-    // A wheel, the phone or the map open in the driver's seat takes the on-foot keys, as
++    // A wheel, the phone, the map, a shop or the pause menu open in the driver's seat takes the on-foot keys, as
+     // on foot: Q turns the wheel's pages, Ctrl backs out of the phone (the driving set has
+     // Q on the D-pad and Ctrl on the stick).
+-    let menu_in_car = map_open || wheel_open || crate::mousehook::is_phone_active();
++    let menu_in_car = map_open || wheel_open || crate::mousehook::is_menu_active();
+     let at_wheel = seat == crate::vehicle::Seat::Driver && cfg.at_wheel.is_some() && !menu_in_car;
+     if AT_WHEEL.swap(at_wheel, Ordering::Relaxed) != at_wheel && seat == crate::vehicle::Seat::Driver {
+         tracing::info!(
+diff --git a/crates/larp-hle/src/mousehook.rs b/crates/larp-hle/src/mousehook.rs
+index d5a9322..6d183d5 100644
+--- a/crates/larp-hle/src/mousehook.rs
++++ b/crates/larp-hle/src/mousehook.rs
+@@ -317,6 +317,31 @@ pub fn is_phone_active() -> bool {
+     }
+ }
+ 
++/// Whether a menu the keys should read as on foot is open: the pause menu, the title's
++/// front end, a shop (the auto shop is entered at the wheel), or the phone or map.
++pub fn is_menu_active() -> bool {
++    let base = BASE.load(Ordering::Acquire);
++    if base == 0 {
++        return false;
++    }
++    // SAFETY: `BASE` is set only for the known build; the RVAs lie in its `.data`.
++    unsafe {
++        if *((base + UI_FRONTEND_ACTIVE) as *const u8) != 0
++            || *((base + USER_PAUSE) as *const u8) != 0
++            || *((base + MENU_PAUSE) as *const u8) != 0
++        {
++            return true;
++        }
++        if let Some((entries, count)) = hud_table(base)
++            && (hud_comp_visible(base, entries, count, HUD_SHOP_MENU)
++                || hud_comp_visible(base, entries, count, HUD_PAUSE_MENU))
++        {
++            return true;
++        }
++    }
++    is_phone_active()
++}
++
+ /// The HUD components shown now, by name hash (`LARP_HUD_LOG=1` logs their changes).
+ pub fn visible_hud() -> Vec<u32> {
+     let base = BASE.load(Ordering::Acquire);
+-- 
+2.55.0.windows.5
+

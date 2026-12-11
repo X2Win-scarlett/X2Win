@@ -1,0 +1,99 @@
+From 55daab608126ac83a707f2e1738114d6d08e0735 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 01:22:39 -0500
+Subject: [PATCH 23/28] Scroll wheel zooms scopes and binoculars while aiming
+
+GTA VI zooms a scope with the D-pad's up / down held. While the left trigger
+is held (aiming), each wheel notch now holds up (in) or down (out) for
+150 ms; not aiming, the wheel is still the D-pad's left / right.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../larp-hle/src/modules/gameinput/mouse.rs   | 50 ++++++++++++++++---
+ 1 file changed, 43 insertions(+), 7 deletions(-)
+
+diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
+index c4919a8..faf7190 100644
+--- a/crates/larp-hle/src/modules/gameinput/mouse.rs
++++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
+@@ -2060,6 +2060,29 @@ fn latch_held_keys(keys: &[KeyState], full: &Bindings, at_wheel: bool, in_seat:
+     out
+ }
+ 
++/// How long one notch of the wheel holds the D-pad's up or down while aiming (zoom).
++const WHEEL_ZOOM_HOLD_US: u64 = 150_000;
++
++/// The D-pad bits the wheel presses now: `wheel` is the scroll since the last poll (up
++/// positive), `aiming` the left trigger held. Aiming, each notch holds up (in) or down (out)
++/// for [`WHEEL_ZOOM_HOLD_US`] (the title zooms while it is held); otherwise one poll of left
++/// or right, as before.
++fn wheel_buttons(wheel: i32, aiming: bool, now_us: u64) -> u32 {
++    static ZOOM: std::sync::Mutex<(u32, u64)> = std::sync::Mutex::new((0, 0));
++    let mut z = ZOOM.lock().unwrap_or_else(|e| e.into_inner());
++    if !aiming {
++        *z = (0, 0);
++        return if wheel > 0 { LEFT } else if wheel < 0 { RIGHT } else { 0 };
++    }
++    if wheel != 0 {
++        let bit = if wheel > 0 { UP } else { DOWN };
++        let notches = (wheel.unsigned_abs() as u64).div_ceil(120).max(1);
++        let from = if z.0 == bit { z.1.max(now_us) } else { now_us };
++        *z = (bit, from + notches * WHEEL_ZOOM_HOLD_US);
++    }
++    if z.0 != 0 && now_us < z.1 { z.0 } else { 0 }
++}
++
+ fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+     use larp_core::pad::PadControl as C;
+     // Virtual keys of the mouse buttons, as `prompts::key_label` names them.
+@@ -3485,13 +3508,6 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+         eval_buttons(&cfg, keys, mb, driving, cinematic, direct_active)
+     };
+ 
+-    let wheel = WHEEL_ACCUM.swap(0, Ordering::Relaxed);
+-    if wheel > 0 {
+-        buttons |= LEFT;
+-    } else if wheel < 0 {
+-        buttons |= RIGHT;
+-    }
+-
+     // Triggers: a mouse-button bind (e.g. `rt = Mouse4`) is read from the
+     // mouse buttons; the hard LMB/RMB claims only stand while that trigger
+     // is not itself bound to a mouse button, so rebinding a trigger frees
+@@ -3534,6 +3550,11 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+         );
+     }
+ 
++    // The scroll wheel: the D-pad's left / right (weapons, stations), and while aiming its
++    // up / down held a moment per notch, the scope's and the binoculars' zoom.
++    let wheel = WHEEL_ACCUM.swap(0, Ordering::Relaxed);
++    buttons |= wheel_buttons(wheel, left_trigger > 0.5, super::now());
++
+     // The world map's clicks (`crate::mapmouse`): short presses of A, B, X,
+     // LB, RB and the triggers.
+     let map = crate::mapmouse::pad();
+@@ -3631,6 +3652,21 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn aiming_the_wheel_holds_the_dpad_up_or_down_for_zoom() {
++        assert_eq!(wheel_buttons(120, false, 0), LEFT);
++        assert_eq!(wheel_buttons(-120, false, 0), RIGHT);
++        assert_eq!(wheel_buttons(0, false, 0), 0);
++        assert_eq!(wheel_buttons(120, true, 1_000_000), UP);
++        assert_eq!(wheel_buttons(0, true, 1_100_000), UP);
++        assert_eq!(wheel_buttons(0, true, 1_200_000), 0);
++        assert_eq!(wheel_buttons(-240, true, 2_000_000), DOWN);
++        assert_eq!(wheel_buttons(0, true, 2_250_000), DOWN);
++        assert_eq!(wheel_buttons(0, true, 2_350_000), 0);
++        assert_eq!(wheel_buttons(-120, true, 3_000_000), DOWN);
++        assert_eq!(wheel_buttons(0, false, 3_050_000), 0, "letting go of aim ends the zoom");
++    }
++
+     #[test]
+     fn a_key_held_across_a_set_change_keeps_its_control() {
+         let ks = |vks: &[u8]| -> Vec<KeyState> {
+-- 
+2.55.0.windows.5
+

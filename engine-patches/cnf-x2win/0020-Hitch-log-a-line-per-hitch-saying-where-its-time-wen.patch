@@ -1,0 +1,1256 @@
+From 0c22b3c69599154ba94c0e0f62b6919523eb54da Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 19:43:41 -0500
+Subject: [PATCH 20/28] Hitch log: a line per hitch saying where its time went
+ (LARP_HITCH_LOG, on by default)
+
+Each frame whose present-to-present gap is over twice the running median
+and over 90 ms gets one INFO line, `hitch: <ms> ms at t=<s> ...`, said at
+the next present: the frame's time line (the present before returned,
+first draw, first ExecuteCommandLists), the title's stretch before its
+first draw, time in our calls (ExecuteCommandLists, present, Signal,
+Wait, frame-event wait, submissions' CPU preparing and card waits, swap
+chain / frame generation Present), every wait the stall reporter notes
+(locks, card, line, pipelines, guard faults), host objects made
+(textures, buffers, heaps, shader translations), and in the HLE file
+reads, the title's Sleep, XMA passes and DirectStorage requests. The one
+longest operation that overlapped the gap is named (three for a pause
+over 150 ms) from a ring of those of 2 ms or more.
+
+Sums are kept per thread in the stall reporter's slots (plain stores);
+timing is two performance-counter reads around waits, system calls and
+object creation only, and nothing is allocated except on a hitch.
+LARP_HITCH_LOG=0 turns it off.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/framewaits.rs       |   1 +
+ crates/larp-gpu/src/heaps.rs            |  14 +-
+ crates/larp-gpu/src/hitch.rs            | 730 ++++++++++++++++++++++++
+ crates/larp-gpu/src/host.rs             |  31 +-
+ crates/larp-gpu/src/lib.rs              |   2 +
+ crates/larp-gpu/src/list.rs             |   1 +
+ crates/larp-gpu/src/ownedslab.rs        |   7 +-
+ crates/larp-gpu/src/poolheap.rs         |   7 +-
+ crates/larp-gpu/src/queue.rs            |   4 +
+ crates/larp-gpu/src/resource.rs         |   2 +
+ crates/larp-gpu/src/shader_cache.rs     |   1 +
+ crates/larp-gpu/src/stall.rs            |  59 +-
+ crates/larp-gpu/src/submitzones.rs      |  33 +-
+ crates/larp-hle/src/modules/audio.rs    |   1 +
+ crates/larp-hle/src/modules/dstorage.rs |   5 +-
+ crates/larp-hle/src/modules/files.rs    |   3 +
+ 16 files changed, 876 insertions(+), 25 deletions(-)
+ create mode 100644 crates/larp-gpu/src/hitch.rs
+
+diff --git a/crates/larp-gpu/src/framewaits.rs b/crates/larp-gpu/src/framewaits.rs
+index 66b4bdc..244ca0e 100644
+--- a/crates/larp-gpu/src/framewaits.rs
++++ b/crates/larp-gpu/src/framewaits.rs
+@@ -248,6 +248,7 @@ thread_local! {
+ /// The title called `Sleep(ms)` from `at` (the return address's offset in
+ /// its image; 0: from below it), and `sleep` makes the call.
+ pub fn title_sleep(at: usize, ms: u32, sleep: impl FnOnce()) {
++    let _hitch = crate::hitch::timed(crate::hitch::Sum::TitleSleep);
+     if !crate::cardzones::times() {
+         return sleep();
+     }
+diff --git a/crates/larp-gpu/src/heaps.rs b/crates/larp-gpu/src/heaps.rs
+index a5a1444..db6ba9d 100644
+--- a/crates/larp-gpu/src/heaps.rs
++++ b/crates/larp-gpu/src/heaps.rs
+@@ -183,8 +183,11 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
+         Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
+     };
+     let mut heap: Option<ID3D12Heap> = None;
+-    // SAFETY: plain creation.
+-    let made = unsafe { device.CreateHeap(&desc, &mut heap) };
++    let made = {
++        let _hitch = crate::hitch::timed(crate::hitch::Sum::HeapMake);
++        // SAFETY: plain creation.
++        unsafe { device.CreateHeap(&desc, &mut heap) }
++    };
+     let Some(heap) = made.ok().and(heap) else {
+         let mut pools = pools();
+         let pool = &mut pools[kind as usize];
+@@ -357,8 +360,11 @@ pub(crate) fn buffer(
+         ..Default::default()
+     };
+     let mut made: Option<ID3D12Resource> = None;
+-    // SAFETY: a heap of ours and a piece of it nothing else lies in.
+-    let placed = unsafe { device.CreatePlacedResource(&heap, at, &desc, state, None, &mut made) };
++    let placed = {
++        let _hitch = crate::hitch::timed(crate::hitch::Sum::BufferMake);
++        // SAFETY: a heap of ours and a piece of it nothing else lies in.
++        unsafe { device.CreatePlacedResource(&heap, at, &desc, state, None, &mut made) }
++    };
+     let Some(buffer) = placed.as_ref().ok().and(made) else {
+         give(kind as usize, number, at, len);
+         static SAID: std::sync::Once = std::sync::Once::new();
+diff --git a/crates/larp-gpu/src/hitch.rs b/crates/larp-gpu/src/hitch.rs
+new file mode 100644
+index 0000000..2c18ce1
+--- /dev/null
++++ b/crates/larp-gpu/src/hitch.rs
+@@ -0,0 +1,730 @@
++//! The hitch log (`LARP_HITCH_LOG`, on unless `0`): for each frame whose
++//! time from present to present is a hitch (over twice the running median
++//! and over [`HITCH_MS`]), one `hitch:` line that says where that time
++//! went, as far as the layer sees it.
++//!
++//! What is measured, and where:
++//!
++//! - The frame's own time line: the title's present of the frame before
++//!   (entered and returned, `queue.rs` `present`, [`present`]), the first
++//!   draw or dispatch the title records after it (`list.rs`, [`drew`]),
++//!   its first `ExecuteCommandLists` ([`submitted`]), and the present of
++//!   this frame. The stretch from the present's return to the first draw
++//!   is the title's own work (game logic, streaming) less what of ours it
++//!   called meanwhile.
++//! - Sums ([`Sum`]): time spent and times counted, per thread in the
++//!   stall reporter's slots (`crate::stall`, two plain stores into the
++//!   thread's own line), added up at each present, a frame's being the
++//!   difference. They are the title's calls into the layer
++//!   (`crate::submitzones` places, outermost only), the submissions' CPU
++//!   preparing and card waits (where the frame line's `SUBMISSION_US`
++//!   counts them), the swap chain's or frame generation's present, every
++//!   wait the stall reporter notes (`crate::stall::doing`: locks, the
++//!   card, the line of flights, pipelines made or waited for, guard
++//!   faults), host objects made (textures, buffers, heaps, shader
++//!   translations), and in the HLE the title's file reads and `Sleep`, the
++//!   XMA decoder's passes and DirectStorage requests.
++//! - Long ones ([`RING_MIN_MS`] or more): each also kept, with its thread
++//!   and when it began, in a ring ([`RING`]); the line names the one that
++//!   overlapped the hitch most, or for a pause (over [`PAUSE_MS`]) the
++//!   three that did.
++//!
++//! The line is said at the present after the hitch's, so that an
++//! operation that ended just after it is seen. Sums of different threads
++//! add up (two threads waiting 50 ms each sum to 100), and some nest (a
++//! submission's card wait is inside its `ExecuteCommandLists`, a guards'
++//! lock wait inside a guard fault): each says where its time went, not a
++//! share of the frame.
++//!
++//! The cost: one read of the performance counter at each end of what is
++//! timed (all of it waits, system calls or object creation, a few
++//! hundred a frame), the sums' add-up once a frame (the slots taken times
++//! [`SUMS`]), and nothing allocated but on a hitch.
++
++use std::sync::Mutex;
++use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
++
++/// A gap is a hitch over this many times the running median...
++const HITCH_TIMES: f64 = 2.0;
++/// ...and over this.
++const HITCH_MS: f64 = 90.0;
++/// A hitch over this is a pause: the three longest operations it
++/// overlapped are named.
++const PAUSE_MS: f64 = 150.0;
++/// Gaps the running median is taken over.
++const RECENT: usize = 64;
++/// Gaps seen before any is judged (the first frames are loads).
++const WARM: usize = 16;
++/// Operations this long or longer are kept in the [`RING`].
++const RING_MIN_MS: f64 = 2.0;
++/// Operations kept at most (some seconds of them at 20 frames a second).
++const RING: usize = 1024;
++
++/// What the hitch log sums ([`timed`], [`add_us`]).
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++#[repr(usize)]
++pub enum Sum {
++    // The title's calls into the layer (outermost only).
++    Execute,
++    Present,
++    Signal,
++    Wait,
++    FrameWait,
++    // Inside them.
++    /// A submission's CPU preparing (`SUBMISSION_US[0]`).
++    SubmitCpu,
++    /// A submission's wait for the card (`SUBMISSION_US[1]`).
++    GpuWait,
++    /// The swap chain's `Present`, or frame generation's present.
++    Swap,
++    // The stall reporter's notes (`crate::stall::Doing`).
++    GuardsLock,
++    JournalLock,
++    ReadingWait,
++    ChangeWait,
++    Handler,
++    CardWait,
++    LineWait,
++    WideWait,
++    PipelineWait,
++    PipelineMake,
++    // Host objects made.
++    TextureMake,
++    BufferMake,
++    HeapMake,
++    /// A shader's translation (or its read from the cache).
++    ShaderTranslate,
++    // The HLE.
++    /// The title's `ReadFile` and `fread`.
++    FileRead,
++    /// The title's `Sleep`.
++    TitleSleep,
++    /// A pass of the XMA decoder (its own thread).
++    XmaDecode,
++    /// A DirectStorage request run (its workers).
++    Storage,
++}
++
++/// [`Sum`]s there are.
++pub const SUMS: usize = 26;
++
++const NAMES: [&str; SUMS] = [
++    "ExecuteCommandLists",
++    "present",
++    "Signal",
++    "Wait",
++    "frame-event wait",
++    "preparing submissions",
++    "submissions waiting for the card",
++    "swap chain or frame generation Present",
++    "guards' lock",
++    "journal's lock",
++    "reading while the mapping changes",
++    "mapping change waiting for reads",
++    "guard faults",
++    "card (fence)",
++    "line of flights",
++    "wide refresh jobs",
++    "pipeline made by another thread",
++    "pipeline made here",
++    "textures",
++    "buffers",
++    "heaps",
++    "shader translations",
++    "file reads",
++    "the title's Sleep",
++    "XMA decoding passes",
++    "DirectStorage requests",
++];
++
++impl Sum {
++    /// The stall reporter's wait `what` as a sum (none for idle).
++    pub(crate) fn of_doing(what: crate::stall::Doing) -> Option<Sum> {
++        use crate::stall::Doing;
++        Some(match what {
++            Doing::Nothing | Doing::Idle => return None,
++            Doing::GuardsLock => Sum::GuardsLock,
++            Doing::JournalLock => Sum::JournalLock,
++            Doing::ReadingWait => Sum::ReadingWait,
++            Doing::ChangeWait => Sum::ChangeWait,
++            Doing::Handler => Sum::Handler,
++            Doing::CardWait => Sum::CardWait,
++            Doing::LineWait => Sum::LineWait,
++            Doing::WideWait => Sum::WideWait,
++            Doing::PipelineWait => Sum::PipelineWait,
++            Doing::PipelineMake => Sum::PipelineMake,
++        })
++    }
++
++    fn from(i: usize) -> Sum {
++        const ALL: [Sum; SUMS] = [
++            Sum::Execute,
++            Sum::Present,
++            Sum::Signal,
++            Sum::Wait,
++            Sum::FrameWait,
++            Sum::SubmitCpu,
++            Sum::GpuWait,
++            Sum::Swap,
++            Sum::GuardsLock,
++            Sum::JournalLock,
++            Sum::ReadingWait,
++            Sum::ChangeWait,
++            Sum::Handler,
++            Sum::CardWait,
++            Sum::LineWait,
++            Sum::WideWait,
++            Sum::PipelineWait,
++            Sum::PipelineMake,
++            Sum::TextureMake,
++            Sum::BufferMake,
++            Sum::HeapMake,
++            Sum::ShaderTranslate,
++            Sum::FileRead,
++            Sum::TitleSleep,
++            Sum::XmaDecode,
++            Sum::Storage,
++        ];
++        ALL[i.min(SUMS - 1)]
++    }
++
++    /// Whether a long one is kept in the ring: not the title's `Sleep`
++    /// (its polls of a millisecond would fill it), not the card waits the
++    /// stall notes keep already.
++    fn ringed(self) -> bool {
++        !matches!(self, Sum::TitleSleep | Sum::GpuWait)
++    }
++}
++
++/// `LARP_HITCH_LOG`: on unless `0`, `off`, `false` or `no`.
++pub fn on() -> bool {
++    // 0: not read yet, 1: off, 2: on.
++    static ON: AtomicU8 = AtomicU8::new(0);
++    match ON.load(Relaxed) {
++        0 => {
++            let on = on_from(std::env::var_os("LARP_HITCH_LOG").as_deref());
++            ON.store(if on { 2 } else { 1 }, Relaxed);
++            on
++        }
++        n => n == 2,
++    }
++}
++
++/// [`on`] from the variable as set.
++fn on_from(value: Option<&std::ffi::OsStr>) -> bool {
++    value.and_then(|v| v.to_str()).is_none_or(|v| {
++        !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no")
++    })
++}
++
++/// The performance counter.
++#[inline]
++pub fn ticks() -> u64 {
++    let mut now = 0i64;
++    // SAFETY: a plain query into a local.
++    unsafe { windows_sys::Win32::System::Performance::QueryPerformanceCounter(&mut now) };
++    now as u64
++}
++
++/// The performance counter's ticks a second.
++fn hz() -> u64 {
++    static HZ: AtomicU64 = AtomicU64::new(0);
++    match HZ.load(Relaxed) {
++        0 => {
++            let mut hz = 0i64;
++            // SAFETY: a plain query into a local.
++            unsafe { windows_sys::Win32::System::Performance::QueryPerformanceFrequency(&mut hz) };
++            let hz = (hz as u64).max(1);
++            HZ.store(hz, Relaxed);
++            hz
++        }
++        hz => hz,
++    }
++}
++
++fn ms(ticks: u64, hz: u64) -> f64 {
++    ticks as f64 * 1000.0 / hz as f64
++}
++
++/// Something being timed until this is dropped ([`timed`]).
++#[must_use]
++pub struct Timed {
++    sum: Sum,
++    /// When it began; 0: not timed.
++    began: u64,
++}
++
++impl Timed {
++    /// Nothing timed.
++    pub(crate) fn off() -> Timed {
++        Timed { sum: Sum::Execute, began: 0 }
++    }
++}
++
++/// `sum` is timed until what this returns is dropped.
++#[inline]
++pub fn timed(sum: Sum) -> Timed {
++    if !on() {
++        return Timed::off();
++    }
++    Timed { sum, began: ticks() }
++}
++
++impl Drop for Timed {
++    fn drop(&mut self) {
++        if self.began != 0 {
++            ended(self.sum, self.began, ticks());
++        }
++    }
++}
++
++/// `sum` took `us` microseconds, ending now (where a time is measured
++/// already).
++pub(crate) fn add_us(sum: Sum, us: u64) {
++    add_us_before(sum, us, 0);
++}
++
++/// `sum` took `us` microseconds, ending `before` microseconds ago.
++pub(crate) fn add_us_before(sum: Sum, us: u64, before: u64) {
++    if !on() {
++        return;
++    }
++    let hz = hz();
++    let to_ticks = |us: u64| us.saturating_mul(hz) / 1_000_000;
++    let end = ticks().saturating_sub(to_ticks(before));
++    ended(sum, end.saturating_sub(to_ticks(us)), end);
++}
++
++/// `sum` ran from `began` to `end`: summed in this thread's slot, and kept
++/// in the ring if long.
++fn ended(sum: Sum, began: u64, end: u64) {
++    let span = end.saturating_sub(began);
++    crate::stall::sum(sum as usize, span);
++    if sum.ringed() && ms(span, hz()) >= RING_MIN_MS {
++        keep(sum, began, span);
++    }
++}
++
++/// A long operation in the ring: when it began (0: free or being
++/// written), its ticks, and its sum and thread (sum << 32 | thread).
++struct Kept {
++    began: AtomicU64,
++    span: AtomicU64,
++    what: AtomicU64,
++}
++
++static KEPT: [Kept; RING] =
++    [const { Kept { began: AtomicU64::new(0), span: AtomicU64::new(0), what: AtomicU64::new(0) } }; RING];
++static NEXT: AtomicU64 = AtomicU64::new(0);
++
++fn keep(sum: Sum, began: u64, span: u64) {
++    // SAFETY: a plain query.
++    let thread = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
++    let k = &KEPT[(NEXT.fetch_add(1, Relaxed) as usize) % RING];
++    // A reader that meets the entry while it is written skips it or reads
++    // it torn: a diagnostic's line, not worth a lock.
++    k.began.store(0, Relaxed);
++    k.span.store(span, Relaxed);
++    k.what.store(((sum as u64) << 32) | u64::from(thread), Relaxed);
++    k.began.store(began.max(1), Relaxed);
++}
++
++/// A long operation as read from the ring.
++#[derive(Clone, Copy, Debug, PartialEq)]
++struct Op {
++    sum: Sum,
++    thread: u32,
++    began: u64,
++    span: u64,
++    /// Its ticks inside the window it was looked for in.
++    inside: u64,
++}
++
++/// The (up to) `N` operations of `ops` that overlap `[from, to]` most,
++/// longest overlap first.
++fn overlapping<const N: usize>(ops: impl Iterator<Item = (Sum, u32, u64, u64)>, from: u64, to: u64) -> [Option<Op>; N] {
++    let mut top: [Option<Op>; N] = [None; N];
++    for (sum, thread, began, span) in ops {
++        let end = began.saturating_add(span);
++        let inside = end.min(to).saturating_sub(began.max(from));
++        if inside == 0 {
++            continue;
++        }
++        let op = Op { sum, thread, began, span, inside };
++        // Insertion into the sorted few.
++        let mut carry = Some(op);
++        for slot in top.iter_mut() {
++            match (*slot, carry) {
++                (_, None) => break,
++                (None, c) => {
++                    *slot = c;
++                    carry = None;
++                }
++                (Some(s), Some(c)) if c.inside > s.inside => {
++                    *slot = Some(c);
++                    carry = Some(s);
++                }
++                _ => {}
++            }
++        }
++    }
++    top
++}
++
++/// The ring's entries as they are now.
++fn kept() -> impl Iterator<Item = (Sum, u32, u64, u64)> {
++    KEPT.iter().filter_map(|k| {
++        let began = k.began.load(Relaxed);
++        if began == 0 {
++            return None;
++        }
++        let what = k.what.load(Relaxed);
++        Some((Sum::from((what >> 32) as usize), what as u32, began, k.span.load(Relaxed)))
++    })
++}
++
++/// When the title's first draw or dispatch, and its first
++/// `ExecuteCommandLists`, came after the last present began (0: none yet).
++static FIRST_DRAW: AtomicU64 = AtomicU64::new(0);
++static FIRST_SUBMIT: AtomicU64 = AtomicU64::new(0);
++/// When the title's last present returned.
++static PRESENT_OUT: AtomicU64 = AtomicU64::new(0);
++
++/// The title recorded a draw or dispatch: one load, and a store once a
++/// frame.
++#[inline]
++pub(crate) fn drew() {
++    if on() && FIRST_DRAW.load(Relaxed) == 0 {
++        let _ = FIRST_DRAW.compare_exchange(0, ticks(), Relaxed, Relaxed);
++    }
++}
++
++/// The title called `ExecuteCommandLists`.
++#[inline]
++pub(crate) fn submitted() {
++    if on() && FIRST_SUBMIT.load(Relaxed) == 0 {
++        let _ = FIRST_SUBMIT.compare_exchange(0, ticks(), Relaxed, Relaxed);
++    }
++}
++
++/// A hitch whose line waits for the next present.
++#[derive(Clone, Copy)]
++struct Hitch {
++    /// The window: the present before's beginning and this one's.
++    from: u64,
++    to: u64,
++    /// When the present before returned, the first draw and the first
++    /// submission came (0: not in the window).
++    out: u64,
++    draw: u64,
++    submit: u64,
++    median_ms: f64,
++    /// Seconds since the first present.
++    t: f64,
++    /// The present's number (the hitch log's own count).
++    present: u64,
++    /// The sums' difference over the window.
++    sums: [[u64; 2]; SUMS],
++}
++
++struct State {
++    first: u64,
++    last: u64,
++    presents: u64,
++    at_last: [[u64; 2]; SUMS],
++    recent: [f32; RECENT],
++    seen: usize,
++    pending: Option<Hitch>,
++}
++
++static STATE: Mutex<State> = Mutex::new(State {
++    first: 0,
++    last: 0,
++    presents: 0,
++    at_last: [[0; 2]; SUMS],
++    recent: [0.0; RECENT],
++    seen: 0,
++    pending: None,
++});
++
++/// The title's present, until what this returns is dropped ([`present`]).
++#[must_use]
++pub(crate) struct Presenting {
++    timed: Timed,
++}
++
++impl Drop for Presenting {
++    fn drop(&mut self) {
++        if self.timed.began != 0 {
++            PRESENT_OUT.store(ticks(), Relaxed);
++        }
++    }
++}
++
++/// The title's present begins: the gap since the last is judged, and the
++/// line of a hitch at the present before is said.
++pub(crate) fn present() -> Presenting {
++    if !on() {
++        return Presenting { timed: Timed::off() };
++    }
++    let now = ticks();
++    let hz = hz();
++    // A present on another thread meanwhile waits (once a frame).
++    let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
++    if let Some(h) = s.pending.take() {
++        say(&h, hz);
++    }
++    let mut totals = [[0u64; 2]; SUMS];
++    crate::stall::sums(&mut totals);
++    if s.first == 0 {
++        s.first = now;
++    } else {
++        let gap = ms(now.saturating_sub(s.last), hz);
++        let median = median(&s.recent, s.seen.min(RECENT));
++        if s.seen >= WARM && is_hitch(gap, median) {
++            let mut sums = [[0u64; 2]; SUMS];
++            for ((d, n), b) in sums.iter_mut().zip(&totals).zip(&s.at_last) {
++                *d = [n[0].wrapping_sub(b[0]), n[1].wrapping_sub(b[1])];
++            }
++            let within = |at: u64| if at >= s.last && at <= now { at } else { 0 };
++            s.pending = Some(Hitch {
++                from: s.last,
++                to: now,
++                out: within(PRESENT_OUT.load(Relaxed)),
++                draw: within(FIRST_DRAW.load(Relaxed)),
++                submit: within(FIRST_SUBMIT.load(Relaxed)),
++                median_ms: median,
++                t: ms(now - s.first, hz) / 1000.0,
++                present: s.presents,
++                sums,
++            });
++        }
++        let at = s.seen % RECENT;
++        s.recent[at] = gap as f32;
++        s.seen += 1;
++    }
++    s.at_last = totals;
++    s.last = now;
++    s.presents += 1;
++    drop(s);
++    FIRST_DRAW.store(0, Relaxed);
++    FIRST_SUBMIT.store(0, Relaxed);
++    Presenting { timed: Timed { sum: Sum::Present, began: now } }
++}
++
++/// Whether a gap of `gap` ms is a hitch against the running median.
++fn is_hitch(gap: f64, median: f64) -> bool {
++    gap > HITCH_MS && gap > HITCH_TIMES * median
++}
++
++/// The median of the first `n` of `recent` (no allocation).
++fn median(recent: &[f32; RECENT], n: usize) -> f64 {
++    if n == 0 {
++        return 0.0;
++    }
++    let mut sorted = *recent;
++    let sorted = &mut sorted[..n];
++    sorted.sort_unstable_by(f32::total_cmp);
++    f64::from(sorted[n / 2])
++}
++
++/// Says the line of hitch `h`.
++fn say(h: &Hitch, hz: u64) {
++    let pause = ms(h.to - h.from, hz) > PAUSE_MS;
++    let ops: Vec<Op> = if pause {
++        overlapping::<3>(kept(), h.from, h.to).into_iter().flatten().collect()
++    } else {
++        overlapping::<1>(kept(), h.from, h.to).into_iter().flatten().collect()
++    };
++    let names: Vec<String> = ops.iter().map(|o| crate::stall::name_of(o.thread)).collect();
++    tracing::info!("{}", line(h, &ops, &names, hz));
++}
++
++/// The `hitch:` line of `h`, with `ops` the long operations it overlapped
++/// (and their threads' names).
++fn line(h: &Hitch, ops: &[Op], names: &[String], hz: u64) -> String {
++    use std::fmt::Write;
++    let gap = ms(h.to - h.from, hz);
++    let at = |t: u64| if t == 0 { "-".to_owned() } else { format!("+{:.1}", ms(t - h.from, hz)) };
++    let mut s = format!(
++        "hitch: {gap:.1} ms at t={:.3} (median {:.1} ms, present {}{}): the present before returned at {}, first draw {}, \
++         first ExecuteCommandLists {}",
++        h.t,
++        h.median_ms,
++        h.present,
++        if gap > PAUSE_MS { ", a pause" } else { "" },
++        at(h.out),
++        at(h.draw),
++        at(h.submit),
++    );
++    // The title's own stretch: from the present's return to its first
++    // draw (or to this present, if it drew nothing).
++    if h.out != 0 {
++        let until = if h.draw > h.out { h.draw } else if h.draw == 0 { h.to } else { h.out };
++        let _ = write!(s, "; title before its first draw {:.1} ms", ms(until - h.out, hz));
++        if h.draw > h.out {
++            let _ = write!(s, ", drawing to this present {:.1} ms", ms(h.to - h.draw, hz));
++        }
++    }
++    let group = |s: &mut String, title: &str, from: Sum, to: Sum, always: bool| {
++        let parts: Vec<String> = (from as usize..=to as usize)
++            .filter_map(|i| {
++                let [t, n] = h.sums[i];
++                let took = ms(t, hz);
++                ((always && n > 0) || took >= 0.1).then(|| format!("{} {took:.1} ({n})", NAMES[i]))
++            })
++            .collect();
++        if !parts.is_empty() {
++            let _ = write!(s, "; {title}: {}", parts.join(", "));
++        }
++    };
++    group(&mut s, "in our calls (ms, calls)", Sum::Execute, Sum::Swap, true);
++    group(&mut s, "waits noted (all threads)", Sum::GuardsLock, Sum::PipelineMake, false);
++    group(&mut s, "made", Sum::TextureMake, Sum::ShaderTranslate, false);
++    group(&mut s, "HLE (all threads)", Sum::FileRead, Sum::Storage, false);
++    if !ops.is_empty() {
++        let named: Vec<String> = ops
++            .iter()
++            .zip(names.iter().map(String::as_str).chain(std::iter::repeat("")))
++            .map(|(o, name)| {
++                format!(
++                    "{} {:.1} ms ({:.1} in the gap, from {}) on thread {}{}",
++                    NAMES[o.sum as usize],
++                    ms(o.span, hz),
++                    ms(o.inside, hz),
++                    if o.began >= h.from { format!("+{:.1}", ms(o.began - h.from, hz)) } else { format!("-{:.1}", ms(h.from - o.began, hz)) },
++                    o.thread,
++                    if name.is_empty() { String::new() } else { format!(" \"{name}\"") },
++                )
++            })
++            .collect();
++        let _ = write!(s, "; longest overlapping: {}", named.join("; "));
++    }
++    s
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn on_unless_set_to_an_off_word() {
++        use std::ffi::OsStr;
++        assert!(on_from(None));
++        assert!(on_from(Some(OsStr::new("1"))));
++        assert!(on_from(Some(OsStr::new(""))));
++        assert!(!on_from(Some(OsStr::new("0"))));
++        assert!(!on_from(Some(OsStr::new("0 "))));
++        assert!(!on_from(Some(OsStr::new("Off"))));
++    }
++
++    #[test]
++    fn a_hitch_is_over_twice_the_median_and_over_90_ms() {
++        assert!(is_hitch(100.0, 45.0));
++        assert!(!is_hitch(89.0, 20.0));
++        assert!(!is_hitch(120.0, 70.0));
++        let mut recent = [0.0f32; RECENT];
++        recent[..5].copy_from_slice(&[50.0, 40.0, 45.0, 300.0, 44.0]);
++        assert_eq!(median(&recent, 5), 45.0);
++        assert_eq!(median(&recent, 0), 0.0);
++    }
++
++    #[test]
++    fn the_operations_overlapping_most_come_first() {
++        let ops = [
++            (Sum::PipelineMake, 1, 100, 50), // 100..150: 50 inside
++            (Sum::FileRead, 2, 0, 120),      // 0..120: 20 inside
++            (Sum::CardWait, 3, 140, 100),    // 140..240: 60 inside
++            (Sum::HeapMake, 4, 300, 10),     // outside
++        ];
++        let top = overlapping::<3>(ops.into_iter(), 100, 200);
++        let got: Vec<(Sum, u64)> = top.iter().flatten().map(|o| (o.sum, o.inside)).collect();
++        assert_eq!(got, vec![(Sum::CardWait, 60), (Sum::PipelineMake, 50), (Sum::FileRead, 20)]);
++        let one = overlapping::<1>(ops.into_iter(), 100, 200);
++        assert_eq!(one[0].map(|o| o.sum), Some(Sum::CardWait));
++    }
++
++    #[test]
++    fn names_and_sums_line_up() {
++        for i in 0..SUMS {
++            assert_eq!(Sum::from(i) as usize, i);
++        }
++        assert_eq!(Sum::Storage as usize, SUMS - 1);
++    }
++
++    #[test]
++    fn timed_work_is_summed_in_the_threads_slot() {
++        let mut before = [[0u64; 2]; SUMS];
++        crate::stall::sums(&mut before);
++        {
++            let _t = timed(Sum::ShaderTranslate);
++            std::thread::sleep(std::time::Duration::from_millis(3));
++        }
++        let mut after = [[0u64; 2]; SUMS];
++        crate::stall::sums(&mut after);
++        let i = Sum::ShaderTranslate as usize;
++        assert!(after[i][1] > before[i][1]);
++        assert!(ms(after[i][0] - before[i][0], hz()) >= 2.5);
++        // Long enough for the ring.
++        assert!(kept().any(|(s, _, _, span)| s == Sum::ShaderTranslate && ms(span, hz()) >= 2.5));
++    }
++
++    #[test]
++    fn a_long_gap_after_even_ones_is_kept_with_its_sums() {
++        let sleep = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
++        for _ in 0..=WARM {
++            drop(present());
++            sleep(5);
++        }
++        assert!(STATE.lock().unwrap().pending.is_none());
++        drop(present());
++        drew();
++        {
++            let _t = timed(Sum::FileRead);
++            sleep(100);
++        }
++        drop(present());
++        let h = STATE.lock().unwrap().pending.expect("the 100 ms gap is a hitch");
++        let hz = hz();
++        assert!(ms(h.to - h.from, hz) >= 95.0);
++        assert!(h.median_ms < 45.0);
++        assert!(h.out >= h.from && h.draw >= h.out && h.submit == 0);
++        assert_eq!(h.sums[Sum::FileRead as usize][1], 1);
++        assert!(ms(h.sums[Sum::FileRead as usize][0], hz) >= 95.0);
++        assert_eq!(h.sums[Sum::Present as usize][1], 1);
++        // Said (and so taken) at the next present.
++        drop(present());
++        assert!(STATE.lock().unwrap().pending.is_none());
++    }
++
++    #[test]
++    fn the_line_says_where_the_time_went() {
++        let hz = 10_000_000; // 10 MHz: 10,000 ticks a millisecond
++        let t = |ms: u64| 1_000_000_000 + ms * 10_000;
++        let mut sums = [[0u64; 2]; SUMS];
++        sums[Sum::Execute as usize] = [150_000, 24];
++        sums[Sum::Present as usize] = [31_000, 1];
++        sums[Sum::PipelineMake as usize] = [300_000, 2];
++        sums[Sum::FileRead as usize] = [1_200_000, 12];
++        let h = Hitch {
++            from: t(0),
++            to: t(312),
++            out: t(3),
++            draw: t(250),
++            submit: t(251),
++            median_ms: 45.0,
++            t: 123.456,
++            present: 5678,
++            sums,
++        };
++        let ops = [Op { sum: Sum::FileRead, thread: 77, began: t(10), span: 2_000_000, inside: 2_000_000 }];
++        let line = line(&h, &ops, &["title worker".to_owned()], hz);
++        assert!(line.starts_with("hitch: 312.0 ms at t=123.456 (median 45.0 ms, present 5678, a pause)"), "{line}");
++        assert!(line.contains("returned at +3.0, first draw +250.0, first ExecuteCommandLists +251.0"), "{line}");
++        assert!(line.contains("title before its first draw 247.0 ms, drawing to this present 62.0 ms"), "{line}");
++        assert!(line.contains("in our calls (ms, calls): ExecuteCommandLists 15.0 (24), present 3.1 (1)"), "{line}");
++        assert!(line.contains("waits noted (all threads): pipeline made here 30.0 (2)"), "{line}");
++        assert!(line.contains("HLE (all threads): file reads 120.0 (12)"), "{line}");
++        assert!(line.contains("longest overlapping: file reads 200.0 ms (200.0 in the gap, from +10.0) on thread 77 \"title worker\""), "{line}");
++    }
++}
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 44bec6b..85a07af 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -7048,6 +7048,7 @@ fn relay_wait(why: usize, done: impl Fn(&Line) -> bool) {
+     LATE_STATS[12].fetch_add(us, Ordering::Relaxed);
+     LATE_WAITED[why.min(10)].fetch_add(us, Ordering::Relaxed);
+     SUBMISSION_US[1].fetch_add(us, Ordering::Relaxed);
++    crate::hitch::add_us(crate::hitch::Sum::GpuWait, us);
+ }
+ 
+ /// What the thread that lands flights fetches card copies' pieces with
+@@ -11184,7 +11185,9 @@ impl Host {
+                     writes.push((at, what, bytes, mark));
+                 }
+             }
+-            SUBMISSION_US[0].fetch_add((prepared - started).saturating_sub(settled).as_micros() as u64, Ordering::Relaxed);
++            let us = (prepared - started).saturating_sub(settled).as_micros() as u64;
++            SUBMISSION_US[0].fetch_add(us, Ordering::Relaxed);
++            crate::hitch::add_us(crate::hitch::Sum::SubmitCpu, us);
+             submitting(0, 0);
+             #[cfg(feature = "diagnostics")]
+             crate::copystat::submission_ends(lock, before);
+@@ -11313,6 +11316,9 @@ impl Host {
+         let gpu = prepared.elapsed();
+         SUBMISSION_US[0].fetch_add((prepared - started).as_micros() as u64, Ordering::Relaxed);
+         SUBMISSION_US[1].fetch_add(gpu.as_micros() as u64, Ordering::Relaxed);
++        // The hitch log: the CPU preparing, then the card's wait.
++        crate::hitch::add_us_before(crate::hitch::Sum::SubmitCpu, (prepared - started).as_micros() as u64, gpu.as_micros() as u64);
++        crate::hitch::add_us(crate::hitch::Sum::GpuWait, gpu.as_micros() as u64);
+         #[cfg(feature = "diagnostics")]
+         crate::copystat::card_waited(gpu.as_micros() as u64, || {
+             let pipelines: std::collections::BTreeSet<String> = runs
+@@ -16893,9 +16899,10 @@ impl Host {
+         // Streamline's frame generation (`crate::slfg`): the swap chain is
+         // its own and generates at our present; larp's own stays out.
+         let streamline = crate::slfg::live();
+-        if !streamline
+-            && crate::dlssfg::present(self, &p.swap_chain, shown, &laid, [own.0, own.1], [width, height], format, read_now)
+-        {
++        if !streamline && {
++            let _hitch = crate::hitch::timed(crate::hitch::Sum::Swap);
++            crate::dlssfg::present(self, &p.swap_chain, shown, &laid, [own.0, own.1], [width, height], format, read_now)
++        } {
+             p.counted(frame);
+             return Some(false);
+         }
+@@ -17013,6 +17020,7 @@ impl Host {
+             }
+             {
+                 let _zone = larp_tracy::zone!("swap chain Present");
++                let _hitch = crate::hitch::timed(crate::hitch::Sum::Swap);
+                 let called = std::time::Instant::now();
+                 if streamline {
+                     crate::slfg::before_present(crate::reflex::presenting(), [width, height]);
+@@ -17862,8 +17870,11 @@ impl Host {
+             Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
+         };
+         let mut heap: Option<ID3D12Heap> = None;
+-        // SAFETY: plain creation.
+-        let made = unsafe { self.device.CreateHeap(&desc, &mut heap) };
++        let made = {
++            let _hitch = crate::hitch::timed(crate::hitch::Sum::HeapMake);
++            // SAFETY: plain creation.
++            unsafe { self.device.CreateHeap(&desc, &mut heap) }
++        };
+         let heap = match made.ok().and(heap) {
+             Some(heap) => heap,
+             None => {
+@@ -17898,9 +17909,11 @@ impl Host {
+             ..Default::default()
+         };
+         let mut buffer: Option<ID3D12Resource> = None;
+-        // SAFETY: plain creation in a live heap.
+-        let made =
+-            unsafe { self.device.CreatePlacedResource(heap, from, &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut buffer) };
++        let made = {
++            let _hitch = crate::hitch::timed(crate::hitch::Sum::BufferMake);
++            // SAFETY: plain creation in a live heap.
++            unsafe { self.device.CreatePlacedResource(heap, from, &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut buffer) }
++        };
+         match made {
+             Ok(()) => buffer,
+             Err(e) => {
+diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
+index 6a7134d..ca205b2 100644
+--- a/crates/larp-gpu/src/lib.rs
++++ b/crates/larp-gpu/src/lib.rs
+@@ -136,6 +136,8 @@ mod texture;
+ mod titleviews;
+ pub mod planes;
+ mod stall;
++/// `LARP_HITCH_LOG` (on unless `0`): a `hitch:` line saying where a hitch's time went.
++pub mod hitch;
+ pub mod streamed;
+ pub mod tablefill;
+ mod vmcalls;
+diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
+index 9a021f8..6d014b1 100644
+--- a/crates/larp-gpu/src/list.rs
++++ b/crates/larp-gpu/src/list.rs
+@@ -2378,6 +2378,7 @@ fn count_draw() {
+     // Leave the native-frame and optional card timing measurements alone.
+     if cfg!(feature = "diagnostics") { DRAWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
+     crate::framewaits::happened(crate::framewaits::Then::Draw);
++    crate::hitch::drew();
+ }
+ 
+ /// `ExecuteIndirect(signature, max count, arguments, offset, count buffer,
+diff --git a/crates/larp-gpu/src/ownedslab.rs b/crates/larp-gpu/src/ownedslab.rs
+index 250a09f..79999ad 100644
+--- a/crates/larp-gpu/src/ownedslab.rs
++++ b/crates/larp-gpu/src/ownedslab.rs
+@@ -185,8 +185,11 @@ fn make() -> Option<ID3D12Heap> {
+         Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
+     };
+     let mut heap: Option<ID3D12Heap> = None;
+-    // SAFETY: plain creation.
+-    let made = unsafe { host.device.CreateHeap(&desc, &mut heap) };
++    let made = {
++        let _hitch = crate::hitch::timed(crate::hitch::Sum::HeapMake);
++        // SAFETY: plain creation.
++        unsafe { host.device.CreateHeap(&desc, &mut heap) }
++    };
+     let Some(heap) = made.as_ref().ok().and(heap) else {
+         static SAID: std::sync::Once = std::sync::Once::new();
+         SAID.call_once(|| {
+diff --git a/crates/larp-gpu/src/poolheap.rs b/crates/larp-gpu/src/poolheap.rs
+index 6c907ff..ee3badb 100644
+--- a/crates/larp-gpu/src/poolheap.rs
++++ b/crates/larp-gpu/src/poolheap.rs
+@@ -394,8 +394,11 @@ fn lay_out(members: &BTreeMap<usize, Member>, range: (usize, usize), placement:
+             Flags: flags[n],
+         };
+         let mut heap: Option<ID3D12Heap> = None;
+-        // SAFETY: plain creation.
+-        let made = unsafe { host.device.CreateHeap(&desc, &mut heap) };
++        let made = {
++            let _hitch = crate::hitch::timed(crate::hitch::Sum::HeapMake);
++            // SAFETY: plain creation.
++            unsafe { host.device.CreateHeap(&desc, &mut heap) }
++        };
+         let Some(heap) = made.as_ref().ok().and(heap) else {
+             tracing::warn!(
+                 error = ?made.err(),
+diff --git a/crates/larp-gpu/src/queue.rs b/crates/larp-gpu/src/queue.rs
+index 10fe341..2f4d638 100644
+--- a/crates/larp-gpu/src/queue.rs
++++ b/crates/larp-gpu/src/queue.rs
+@@ -760,6 +760,7 @@ extern "system" fn execute(this: This, count: u32, lists: *const This) {
+         return;
+     }
+     let _timed = crate::framewaits::call(crate::framewaits::Call::Execute);
++    crate::hitch::submitted();
+     if let Some(host) = crate::host::host() {
+         // SAFETY: the title passes `count` lists.
+         let lists = unsafe { std::slice::from_raw_parts(lists, count as usize) };
+@@ -1172,6 +1173,9 @@ extern "system" fn present(
+     _parameters: *const u8,
+ ) -> HRESULT {
+     larp_tracy::title_thread_name("title: presents");
++    // The hitch log's present: the gap since the last judged, the call
++    // timed (`crate::hitch`).
++    let _hitch = crate::hitch::present();
+     let _zones = crate::submitzones::enter(crate::submitzones::Place::Present);
+     let _timed = crate::framewaits::call(crate::framewaits::Call::Present);
+     #[cfg(feature = "diagnostics")]
+diff --git a/crates/larp-gpu/src/resource.rs b/crates/larp-gpu/src/resource.rs
+index 27b7111..418e000 100644
+--- a/crates/larp-gpu/src/resource.rs
++++ b/crates/larp-gpu/src/resource.rs
+@@ -1174,6 +1174,7 @@ pub(crate) extern "system" fn create_heap(
+     iid: *const Iid,
+     out: *mut This,
+ ) -> HRESULT {
++    let _hitch = crate::hitch::timed(crate::hitch::Sum::HeapMake);
+     // SAFETY: the title passes a description (null is tolerated).
+     let Some(&desc) = (unsafe { desc.as_ref() }) else {
+         return E_INVALIDARG;
+@@ -2341,6 +2342,7 @@ fn host_texture(
+     if desc.dimension == BUFFER {
+         return None;
+     }
++    let _hitch = crate::hitch::timed(crate::hitch::Sum::TextureMake);
+     let host = crate::host::host()?;
+     let d = host_desc(desc);
+     const TARGET: u32 = 1;
+diff --git a/crates/larp-gpu/src/shader_cache.rs b/crates/larp-gpu/src/shader_cache.rs
+index 97f99ca..24db2e3 100644
+--- a/crates/larp-gpu/src/shader_cache.rs
++++ b/crates/larp-gpu/src/shader_cache.rs
+@@ -111,6 +111,7 @@ fn translation(
+     id: &'static str,
+     translate: impl Fn(&[u8]) -> Result<HostShader, String> + Send + Sync,
+ ) -> Result<HostShader, String> {
++    let _hitch = crate::hitch::timed(crate::hitch::Sum::ShaderTranslate);
+     match CACHE.get() {
+         Some(cache) => cached(
+             cache,
+diff --git a/crates/larp-gpu/src/stall.rs b/crates/larp-gpu/src/stall.rs
+index dc6fb82..babb4d3 100644
+--- a/crates/larp-gpu/src/stall.rs
++++ b/crates/larp-gpu/src/stall.rs
+@@ -89,6 +89,11 @@ struct Slot {
+     /// (diagnostics; only the thread itself counts, with a plain store).
+     #[cfg(feature = "diagnostics")]
+     counts: [AtomicU64; 2],
++    /// The hitch log's sums of this thread ([`crate::hitch::Sum`]): per
++    /// sum, the performance counter's ticks spent and the times counted,
++    /// only ever added to, by the thread itself with plain stores (no
++    /// line is shared between threads that add: [`sum`]).
++    sums: [[AtomicU64; 2]; crate::hitch::SUMS],
+ }
+ 
+ static SLOT: [Slot; SLOTS] = [const {
+@@ -99,9 +104,46 @@ static SLOT: [Slot; SLOTS] = [const {
+         since: AtomicU64::new(0),
+         #[cfg(feature = "diagnostics")]
+         counts: [const { AtomicU64::new(0) }; 2],
++        sums: [const { [const { AtomicU64::new(0) }; 2] }; crate::hitch::SUMS],
+     }
+ }; SLOTS];
+ 
++/// The hitch log's sums of the threads past the last slot (added with a
++/// shared `fetch_add`: only threads that found no slot come here).
++static BEYOND: [[AtomicU64; 2]; crate::hitch::SUMS] = [const { [const { AtomicU64::new(0) }; 2] }; crate::hitch::SUMS];
++
++/// Adds `ticks` (and one to the count) to this thread's sum `which` of the
++/// hitch log ([`crate::hitch`]): two plain stores into the thread's own
++/// slot.
++pub(crate) fn sum(which: usize, ticks: u64) {
++    match slot() {
++        Some(s) => {
++            let [t, n] = &s.sums[which];
++            t.store(t.load(Relaxed).wrapping_add(ticks), Relaxed);
++            n.store(n.load(Relaxed).wrapping_add(1), Relaxed);
++        }
++        None => {
++            BEYOND[which][0].fetch_add(ticks, Relaxed);
++            BEYOND[which][1].fetch_add(1, Relaxed);
++        }
++    }
++}
++
++/// Every thread's sums of the hitch log so far, added up ([`sum`]): what
++/// a frame took is the difference of two of these.
++pub(crate) fn sums(out: &mut [[u64; 2]; crate::hitch::SUMS]) {
++    let taken = (TAKEN.load(Relaxed) as usize).min(SLOTS);
++    for (i, o) in out.iter_mut().enumerate() {
++        *o = [BEYOND[i][0].load(Relaxed), BEYOND[i][1].load(Relaxed)];
++    }
++    for s in &SLOT[..taken] {
++        for (o, [t, n]) in out.iter_mut().zip(&s.sums) {
++            o[0] = o[0].wrapping_add(t.load(Relaxed));
++            o[1] = o[1].wrapping_add(n.load(Relaxed));
++        }
++    }
++}
++
+ /// The process's clock in milliseconds ([`now_ms`]) as the thread that
+ /// watches for stalls last read it (every 100 ms): what a note stores,
+ /// with no clock read of its own. One run: 8,346 notes and 26,239 locks
+@@ -150,6 +192,10 @@ fn slot() -> Option<&'static Slot> {
+ /// What [`doing`] returns: puts the slot back as it was when dropped.
+ pub(crate) struct Noted {
+     before: Option<(u32, u64, u64)>,
++    /// The hitch log's timing of the wait ([`crate::hitch::Timed`]; off
++    /// for [`Doing::Idle`]).
++    #[allow(dead_code)]
++    timed: crate::hitch::Timed,
+     /// The profiler's zone of it (`larp_tracy`).
+     #[allow(dead_code)]
+     zone: larp_tracy::Zone,
+@@ -192,8 +238,15 @@ impl Drop for Noted {
+ /// line, the time from [`COARSE`].
+ pub(crate) fn doing(what: Doing, arg: u64) -> Noted {
+     let zone = zone(what);
++    // Timed only here, where a thread is about to block or is in a guard
++    // fault's handler: two reads of the performance counter beside a wait
++    // or an exception's dispatch.
++    let timed = match crate::hitch::Sum::of_doing(what) {
++        Some(sum) => crate::hitch::timed(sum),
++        None => crate::hitch::Timed::off(),
++    };
+     let Some(s) = slot() else {
+-        return Noted { before: None, zone };
++        return Noted { before: None, timed, zone };
+     };
+     #[cfg(feature = "diagnostics")]
+     s.counts[0].store(s.counts[0].load(Relaxed) + 1, Relaxed);
+@@ -201,7 +254,7 @@ pub(crate) fn doing(what: Doing, arg: u64) -> Noted {
+     s.arg.store(arg, Relaxed);
+     s.since.store(coarse(), Relaxed);
+     s.what.store(what as u32, Relaxed);
+-    Noted { before: Some(before), zone }
++    Noted { before: Some(before), timed, zone }
+ }
+ 
+ /// Diagnostics: notes made ([`doing`]) and locks taken ([`took`]) since
+@@ -328,7 +381,7 @@ fn stacks(why: &str) {
+ }
+ 
+ /// The name a thread was given (`SetThreadDescription`), if any.
+-fn name_of(thread: u32) -> String {
++pub(crate) fn name_of(thread: u32) -> String {
+     use windows_sys::Win32::Foundation::CloseHandle;
+     use windows_sys::Win32::System::Threading::{GetThreadDescription, OpenThread, THREAD_QUERY_LIMITED_INFORMATION};
+     // SAFETY: a handle opened and closed here; the description is the
+diff --git a/crates/larp-gpu/src/submitzones.rs b/crates/larp-gpu/src/submitzones.rs
+index 68914b8..b7c2ce0 100644
+--- a/crates/larp-gpu/src/submitzones.rs
++++ b/crates/larp-gpu/src/submitzones.rs
+@@ -87,6 +87,23 @@ pub(crate) enum Kind {
+ thread_local! {
+     /// The zone of the stage this thread is in.
+     static STAGE: RefCell<Option<Zone>> = const { RefCell::new(None) };
++    /// Whether this thread is inside a title call the hitch log times
++    /// ([`hitch_sum`]): only the outermost is timed.
++    static TIMING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++}
++
++/// The hitch log's sum of the title's call `place` (`crate::hitch`): its
++/// queue calls and the frame event wait. The present is timed by
++/// `crate::hitch::present`.
++fn hitch_sum(place: Place) -> Option<crate::hitch::Sum> {
++    use crate::hitch::Sum;
++    Some(match place {
++        Place::Queue => Sum::Execute,
++        Place::Signal => Sum::Signal,
++        Place::Wait => Sum::Wait,
++        Place::FrameWait => Sum::FrameWait,
++        _ => return None,
++    })
+ }
+ 
+ fn of(place: Place) -> Zone {
+@@ -129,30 +146,38 @@ fn of(place: Place) -> Zone {
+ pub(crate) struct Opened {
+     zone: Option<Zone>,
+     outer: Option<Zone>,
++    /// The hitch log's timing of an outermost title call ([`hitch_sum`]).
++    hitch: Option<crate::hitch::Timed>,
+ }
+ 
+ /// In `place` until the guard goes.
+ pub(crate) fn enter(place: Place) -> Opened {
++    let hitch = hitch_sum(place)
++        .filter(|_| crate::hitch::on() && !TIMING.with(|t| t.replace(true)))
++        .map(crate::hitch::timed);
+     if !larp_tracy::ON {
+-        return Opened { zone: None, outer: None };
++        return Opened { zone: None, outer: None, hitch };
+     }
+     let zone = of(place);
+     let outer = STAGE.with(|s| s.take());
+-    Opened { zone: Some(zone), outer }
++    Opened { zone: Some(zone), outer, hitch }
+ }
+ 
+ /// `Host::submit` until the guard goes: its first stage is the lock.
+ pub(crate) fn submission() -> Opened {
+     if !larp_tracy::ON {
+-        return Opened { zone: None, outer: None };
++        return Opened { zone: None, outer: None, hitch: None };
+     }
+     let zone = larp_tracy::zone!("submission");
+     let outer = STAGE.with(|s| s.replace(Some(of(Place::Lock))));
+-    Opened { zone: Some(zone), outer }
++    Opened { zone: Some(zone), outer, hitch: None }
+ }
+ 
+ impl Drop for Opened {
+     fn drop(&mut self) {
++        if self.hitch.take().is_some() {
++            TIMING.with(|t| t.set(false));
++        }
+         if !larp_tracy::ON {
+             return;
+         }
+diff --git a/crates/larp-hle/src/modules/audio.rs b/crates/larp-hle/src/modules/audio.rs
+index 57c2a66..fea4de5 100644
+--- a/crates/larp-hle/src/modules/audio.rs
++++ b/crates/larp-hle/src/modules/audio.rs
+@@ -937,6 +937,7 @@ impl Xma {
+             return;
+         }
+         let start = Instant::now();
++        let _hitch = larp_gpu::hitch::timed(larp_gpu::hitch::Sum::XmaDecode);
+         busy.clear();
+         busy.extend((0..self.slots.len() as u32).filter(|&i| {
+             self.slots[i as usize].state.load(Ordering::Acquire) != SLOT_INACTIVE
+diff --git a/crates/larp-hle/src/modules/dstorage.rs b/crates/larp-hle/src/modules/dstorage.rs
+index 584ca00..2231606 100644
+--- a/crates/larp-hle/src/modules/dstorage.rs
++++ b/crates/larp-hle/src/modules/dstorage.rs
+@@ -569,7 +569,10 @@ fn work(scheduler: &'static Scheduler) {
+         };
+         drop(lanes);
+         stats::started(job.queued);
+-        let result = execute(&job.request, job.into.as_ref());
++        let result = {
++            let _hitch = larp_gpu::hitch::timed(larp_gpu::hitch::Sum::Storage);
++            execute(&job.request, job.into.as_ref())
++        };
+         // Release source staging budget before synchronous mip landing so another
+         // queued read can enter staging without waiting on GPU upload scheduling.
+         if matches!(job.into, Some(Destination::Buffer(_))) && job.staging > 0 {
+diff --git a/crates/larp-hle/src/modules/files.rs b/crates/larp-hle/src/modules/files.rs
+index a764450..4ab99e1 100644
+--- a/crates/larp-hle/src/modules/files.rs
++++ b/crates/larp-hle/src/modules/files.rs
+@@ -566,6 +566,8 @@ pub extern "system" fn ReadFile(
+     overlapped: *mut c_void,
+ ) -> i32 {
+     use windows_sys::Win32::Foundation::{ERROR_IO_PENDING, GetLastError, SetLastError};
++    // The hitch log's time of the title's file reads (`larp_gpu::hitch`).
++    let _hitch = larp_gpu::hitch::timed(larp_gpu::hitch::Sum::FileRead);
+     // Opened before the read; the consumers of the bytes are told once they
+     // are in, whether the read succeeded or failed (part may be written).
+     larp_gpu::kernel_write_begins(buffer as usize, len as usize);
+@@ -614,6 +616,7 @@ pub extern "system" fn ReadFile(
+ /// partial last item are copied too, as the CRT leaves them.
+ pub extern "C" fn fread(buffer: *mut u8, size: usize, count: usize, stream: File) -> usize {
+     let read = host!("ucrtbase.dll", "fread": extern "C" fn(*mut u8, usize, usize, File) -> usize);
++    let _hitch = larp_gpu::hitch::timed(larp_gpu::hitch::Sum::FileRead);
+     let total = size.saturating_mul(count);
+     if buffer.is_null() || total == 0 {
+         // The CRT's own checks and answer (EINVAL, or nothing to read).
+-- 
+2.55.0.windows.5
+

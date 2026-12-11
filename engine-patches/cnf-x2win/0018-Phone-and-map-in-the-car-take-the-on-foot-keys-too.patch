@@ -1,0 +1,53 @@
+From 4180cba96f70865bbd762efc8e06e6d4dec4b4a0 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 18:15:44 -0500
+Subject: [PATCH 18/28] Phone and map in the car take the on-foot keys too
+
+The phone is the HUD component joaat("cellphone") and the full map
+joaat("map"), found with LARP_HUD_LOG=1. While either (or the wheel) is
+shown in the driver's seat the on-foot key set is used, and each switch is
+logged. Seen in a run with the player's keys: phone, wheel and map each
+switch to the on-foot set and back.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-hle/src/modules/gameinput/mouse.rs | 9 ++++++++-
+ crates/larp-hle/src/mousehook.rs               | 2 +-
+ 2 files changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
+index 300a8e3..626c4e9 100644
+--- a/crates/larp-hle/src/modules/gameinput/mouse.rs
++++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
+@@ -3374,7 +3374,14 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+     // Q on the D-pad and Ctrl on the stick).
+     let menu_in_car = map_open || wheel_open || crate::mousehook::is_phone_active();
+     let at_wheel = seat == crate::vehicle::Seat::Driver && cfg.at_wheel.is_some() && !menu_in_car;
+-    AT_WHEEL.store(at_wheel, Ordering::Relaxed);
++    if AT_WHEEL.swap(at_wheel, Ordering::Relaxed) != at_wheel && seat == crate::vehicle::Seat::Driver {
++        tracing::info!(
++            map = map_open,
++            wheel = wheel_open,
++            "keys in the driver's seat: {}",
++            if at_wheel { "the driving set" } else { "the on-foot set (a wheel, the phone or the map is open)" }
++        );
++    }
+     let cfg = match (&cfg.at_wheel, at_wheel) {
+         (Some(w), true) => Arc::clone(w),
+         _ => cfg,
+diff --git a/crates/larp-hle/src/mousehook.rs b/crates/larp-hle/src/mousehook.rs
+index 5c4f18b..d5a9322 100644
+--- a/crates/larp-hle/src/mousehook.rs
++++ b/crates/larp-hle/src/mousehook.rs
+@@ -290,7 +290,7 @@ unsafe fn hud_comp_visible(base: usize, entries: u64, count: usize, hash: u32) -
+ 
+ /// The phone's HUD components (name hashes), found with `LARP_HUD_LOG=1`; more can be
+ /// given in `LARP_PHONE_HUD` (hex, comma-separated).
+-const HUD_PHONE: &[u32] = &[];
++const HUD_PHONE: &[u32] = &[0xc44a_10d7, 0x8646_b488]; // joaat("cellphone"), joaat("map"): seen in a run, 2026-12-09
+ 
+ /// Whether the title shows the phone (and no pause menu).
+ pub fn is_phone_active() -> bool {
+-- 
+2.55.0.windows.5
+

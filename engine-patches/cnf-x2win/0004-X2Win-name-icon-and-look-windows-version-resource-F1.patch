@@ -1,0 +1,361 @@
+From fcd536f365e87ba1bbb0b7b2402c571a1912f585 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 01:04:09 -0500
+Subject: [PATCH 04/28] X2Win name, icon and look: windows, version resource,
+ F10 menu and stats panel
+
+The title's window and the layer's own are named "X2Win (NVIDIA)" (LARP_PRODUCT_NAME,
+else DARNER_PRODUCT_NAME, at build time) and carry the program's icon, X2Win's own
+logo from the file LARP_ICON or DARNER_ICON names (X2Win's .cargo/config.toml
+sets it), written with a version resource as X2Win's Darner does. The F10 menu
+and the stats panel take the launcher's palette (pink into orange on dark violet)
+and the menu's title says X2Win. The caption still names the LarpCity release, and
+the README credits LarpCity, CNF's larp, VIctory and Darner (all GPL-3.0).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ README.md                                    |  29 +++++
+ apps/larp/build.rs                           | 130 +++++++++++++++++++
+ crates/larp-core/src/lib.rs                  |  11 ++
+ crates/larp-gpu/src/host.rs                  |   4 +-
+ crates/larp-gpu/src/overlay/painted/paint.rs |   8 +-
+ crates/larp-hle/src/modules/lifecycle.rs     |  21 +++
+ crates/larp-hle/src/settings/look.rs         |  27 ++--
+ 7 files changed, 213 insertions(+), 17 deletions(-)
+
+diff --git a/README.md b/README.md
+index 3b0fc88..f9ea304 100644
+--- a/README.md
++++ b/README.md
+@@ -1,3 +1,32 @@
++# X2Win (NVIDIA): X2Win's fork of LarpCity
++
++This branch (`x2win`) is the engine X2Win's launcher plays with on NVIDIA cards. It is
++**LarpCity v1.2.5** (github.com/larpcity/larp, mirrored at github.com/gamingwithhomie/larp),
++itself built on CNF's original `larp` and on [VIctory](https://github.com/Marvisak/VIctory),
++with X2Win's changes on top, several of them ported from X2Win's fork of
++**Darner** (codefloe.com/TrustNo1/Darner). All of these are GPL-3.0-or-later, and so is this
++fork: the full credits of LarpCity follow below, unchanged.
++
++What X2Win adds:
++
++- **Ray tracing off switch**: `LARP_RAY_TRACING=off`, or `ray_tracing = off` in `settings.ini`
++  (F10, from the next start). No ray-tracing structures are built on the card and every ray
++  misses, as Darner with ray tracing off (`crates/larp-gpu/src/rayswitch.rs`).
++- **X2Win's name, icon and colours**: the windows are named "X2Win (NVIDIA)" and carry X2Win's
++  logo (`LARP_ICON` / `DARNER_ICON` at build time, `LARP_PRODUCT_NAME` / `DARNER_PRODUCT_NAME`
++  for the name); the F10 menu and the stats panel take X2Win's launcher palette. The window's
++  caption still says which LarpCity release it is built on, and the program and its settings
++  keep LarpCity's names (`larp.exe`, `settings.ini`, `controls.ini`, `LARP_*`).
++- **Controls from X2Win's Darner**: `turbo = LS` in `controls.ini` (a held key taps that pad
++  button: hold to sprint) and the look keys (`look_left` ... or Darner's `LookLeft` ...: keys
++  that push the right stick, for hotwiring and other interaction minigames).
++- Bench hooks used by X2Win's measurements (off unless their variables are set).
++
++The X2Win launcher writes `controls.ini` from the player's X2Win controls and starts
++`larp.exe run <game> --execute --console <series-s|series-x>` with `LARP_*` variables.
++
++---
++
+ # LarpCity (`larp`)
+ 
+ [![CI](https://github.com/larpcity/larp/actions/workflows/ci.yml/badge.svg)](https://github.com/larpcity/larp/actions/workflows/ci.yml)
+diff --git a/apps/larp/build.rs b/apps/larp/build.rs
+index 037e90d..7927e55 100644
+--- a/apps/larp/build.rs
++++ b/apps/larp/build.rs
+@@ -48,10 +48,140 @@ fn main() {
+         // its first use, after `agility::choose` set it in `main`.
+         println!("cargo:rustc-link-arg-bins=/DELAYLOAD:d3d12.dll");
+         println!("cargo:rustc-link-arg-bins=delayimp.lib");
++        icon();
+     }
+     replacements();
+ }
+ 
++/// X2Win: the program's icon and name, as X2Win's Darner fork puts them in (`apps/darner/build.rs`
++/// there): the icon file `LARP_ICON` names, else `DARNER_ICON` (X2Win's `.cargo/config.toml` sets
++/// it to the icon `scripts/make-icon.ps1` makes from X2Win's own logo), written with a version
++/// resource into a `.res` handed to the linker, so no resource compiler is needed. Without an
++/// icon file there is no icon, and the version resource still goes in.
++fn icon() {
++    println!("cargo:rerun-if-env-changed=LARP_ICON");
++    println!("cargo:rerun-if-env-changed=DARNER_ICON");
++    let file = std::env::var_os("LARP_ICON").or_else(|| std::env::var_os("DARNER_ICON")).map(PathBuf::from);
++    if let Some(file) = &file {
++        println!("cargo:rerun-if-changed={}", file.display());
++    }
++    let ico = file.and_then(|f| std::fs::read(f).ok()).unwrap_or_default();
++    fn entry(out: &mut Vec<u8>, kind: u16, id: u16, data: &[u8]) {
++        out.extend((data.len() as u32).to_le_bytes());
++        out.extend(32u32.to_le_bytes());
++        for n in [0xFFFF, kind, 0xFFFF, id] {
++            out.extend(n.to_le_bytes());
++        }
++        out.extend(0u32.to_le_bytes()); // data version
++        out.extend(0x1030u16.to_le_bytes()); // moveable, pure, discardable
++        out.extend(0x0409u16.to_le_bytes()); // language
++        out.extend([0u8; 8]); // version, characteristics
++        out.extend(data);
++        while !out.len().is_multiple_of(4) {
++            out.push(0);
++        }
++    }
++    let mut res = Vec::new();
++    entry(&mut res, 0, 0, &[]);
++    let word = |at: usize| u16::from_le_bytes([ico[at], ico[at + 1]]) as usize;
++    let long = |at: usize| u32::from_le_bytes([ico[at], ico[at + 1], ico[at + 2], ico[at + 3]]) as usize;
++    if ico.len() >= 6 && word(0) == 0 && word(2) == 1 && ico.len() >= 6 + 16 * word(4) {
++        let count = word(4);
++        let mut group = ico[..6].to_vec();
++        let mut pictures = Vec::new();
++        let mut whole = true;
++        for i in 0..count {
++            let at = 6 + 16 * i;
++            let (size, offset) = (long(at + 8), long(at + 12));
++            let Some(picture) = ico.get(offset..offset + size) else {
++                whole = false;
++                break;
++            };
++            pictures.push(picture);
++            group.extend(&ico[at..at + 12]);
++            group.extend((i as u16 + 1).to_le_bytes());
++        }
++        if whole {
++            for (i, picture) in pictures.iter().enumerate() {
++                entry(&mut res, 3, i as u16 + 1, picture);
++            }
++            entry(&mut res, 14, 1, &group);
++        } else {
++            println!("cargo:warning=the icon file is cut short: no icon");
++        }
++    } else if !ico.is_empty() {
++        println!("cargo:warning=the icon file is not an icon: no icon");
++    }
++    entry(&mut res, 16, 1, &version_info());
++    let out = Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("larp-icon.res");
++    std::fs::write(&out, res).expect("the .res is written into OUT_DIR");
++    println!("cargo:rustc-link-arg-bins={}", out.display());
++}
++
++/// The program's name and version as Windows shows them (Task Manager, the file's Properties):
++/// a VS_VERSIONINFO resource. `LARP_PRODUCT_NAME`, else `DARNER_PRODUCT_NAME`, else
++/// "X2Win (NVIDIA)" (as `larp_core::PRODUCT_NAME`).
++fn version_info() -> Vec<u8> {
++    println!("cargo:rerun-if-env-changed=LARP_PRODUCT_NAME");
++    println!("cargo:rerun-if-env-changed=DARNER_PRODUCT_NAME");
++    let name = ["LARP_PRODUCT_NAME", "DARNER_PRODUCT_NAME"]
++        .iter()
++        .find_map(|k| std::env::var(k).ok().filter(|n| !n.trim().is_empty()))
++        .unwrap_or_else(|| "X2Win (NVIDIA)".to_owned());
++    let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
++    let mut parts = version.split(['.', '-']).map(|p| p.parse::<u16>().unwrap_or(0));
++    let (a, b, c) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0));
++    let ms = (u32::from(a) << 16) | u32::from(b);
++    let ls = u32::from(c) << 16;
++    fn pad(v: &mut Vec<u8>) {
++        while !v.len().is_multiple_of(4) {
++            v.push(0);
++        }
++    }
++    fn wide(s: &str) -> Vec<u8> {
++        s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
++    }
++    // One block: length, value length, type (1: text), key, then its value and children,
++    // each on a 4-byte boundary.
++    fn node(key: &str, kind: u16, value: &[u8], value_len: u16, children: &[Vec<u8>]) -> Vec<u8> {
++        let mut v = vec![0, 0];
++        v.extend(value_len.to_le_bytes());
++        v.extend(kind.to_le_bytes());
++        v.extend(wide(key));
++        pad(&mut v);
++        v.extend(value);
++        for child in children {
++            pad(&mut v);
++            v.extend(child);
++        }
++        let len = v.len() as u16;
++        v[..2].copy_from_slice(&len.to_le_bytes());
++        v
++    }
++    let text = |key: &str, value: &str| {
++        let w = wide(value);
++        node(key, 1, &w, (w.len() / 2) as u16, &[])
++    };
++    let mut fixed = Vec::new();
++    for n in [0xFEEF_04BDu32, 0x0001_0000, ms, ls, ms, ls, 0x3F, 0, 0x0004_0004, 1, 0, 0, 0] {
++        fixed.extend(n.to_le_bytes());
++    }
++    let strings = [
++        text("FileDescription", &name),
++        text("ProductName", &name),
++        text("FileVersion", &version),
++        text("ProductVersion", &version),
++        text("CompanyName", "X2Win, built on CNF/LarpCity and Darner (GPL-3.0)"),
++        text("InternalName", "larp"),
++        text("OriginalFilename", "larp.exe"),
++    ];
++    let table = node("040904b0", 1, &[], 0, &strings);
++    let string_info = node("StringFileInfo", 1, &[], 0, &[table]);
++    let translation = node("Translation", 0, &0x04b0_0409u32.to_le_bytes(), 4, &[]);
++    let var_info = node("VarFileInfo", 1, &[], 0, &[translation]);
++    node("VS_VERSION_INFO", 0, &fixed, fixed.len() as u16, &[string_info, var_info])
++}
++
+ /// A replacement's stage names and dxc's target profiles.
+ const STAGES: [(&str, &str); 4] = [("compute", "cs_6_6"), ("pixel", "ps_6_6"), ("vertex", "vs_6_6"), ("mesh", "ms_6_6")];
+ 
+diff --git a/crates/larp-core/src/lib.rs b/crates/larp-core/src/lib.rs
+index 3d71ac7..2c8a489 100644
+--- a/crates/larp-core/src/lib.rs
++++ b/crates/larp-core/src/lib.rs
+@@ -13,6 +13,17 @@ pub mod policy;
+ pub mod switch;
+ 
+ pub use config::Config;
++
++/// X2Win: the name the program shows on its windows (the title's, the layer's own) and in
++/// its version resource (`apps/larp/build.rs`). `LARP_PRODUCT_NAME` at build time, else
++/// `DARNER_PRODUCT_NAME` (X2Win's build sets it for every engine), else "X2Win (NVIDIA)".
++pub const PRODUCT_NAME: &str = match option_env!("LARP_PRODUCT_NAME") {
++    Some(name) => name,
++    None => match option_env!("DARNER_PRODUCT_NAME") {
++        Some(name) => name,
++        None => "X2Win (NVIDIA)",
++    },
++};
+ pub use policy::{PolicyError, ensure_outside_repo};
+ 
+ /// Native ultrawide output selected and verified by the runner before GPU startup.
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 8af7108..44bec6b 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -18539,10 +18539,12 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
+             bottom: height as i32,
+         };
+         AdjustWindowRect(&mut rect, WS_OVERLAPPEDWINDOW, false)?;
++        // X2Win: the program's name on the layer's own window.
++        let name: Vec<u16> = larp_core::PRODUCT_NAME.encode_utf16().chain(Some(0)).collect();
+         CreateWindowExW(
+             WINDOW_EX_STYLE(0),
+             CLASS,
+-            w!("larp"),
++            PCWSTR(name.as_ptr()),
+             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+             CW_USEDEFAULT,
+             CW_USEDEFAULT,
+diff --git a/crates/larp-gpu/src/overlay/painted/paint.rs b/crates/larp-gpu/src/overlay/painted/paint.rs
+index a57fa9b..dbe7efb 100644
+--- a/crates/larp-gpu/src/overlay/painted/paint.rs
++++ b/crates/larp-gpu/src/overlay/painted/paint.rs
+@@ -17,7 +17,7 @@ pub(super) struct Snapshot {
+     pub(super) height: u32,
+ }
+ 
+-// Palette (sRGB 0..255), the settings menu's.
+-pub(super) const O_WHITE: [u8; 3] = [255, 255, 255];
+-pub(super) const O_LABEL: [u8; 3] = [213, 162, 212];
+-pub(super) const O_CYAN: [u8; 3] = [253, 116, 175];
++// Palette (sRGB 0..255), the settings menu's: X2Win's (launcher/src/ui.rs).
++pub(super) const O_WHITE: [u8; 3] = [244, 238, 255];
++pub(super) const O_LABEL: [u8; 3] = [206, 196, 228];
++pub(super) const O_CYAN: [u8; 3] = [255, 46, 147];
+diff --git a/crates/larp-hle/src/modules/lifecycle.rs b/crates/larp-hle/src/modules/lifecycle.rs
+index 169a730..a275ac9 100644
+--- a/crates/larp-hle/src/modules/lifecycle.rs
++++ b/crates/larp-hle/src/modules/lifecycle.rs
+@@ -284,9 +284,30 @@ fn hook(hwnd: HWND) {
+         }
+     }
+     super::theme::apply(hwnd);
++    brand(hwnd);
+     detach_ime(hwnd);
+ }
+ 
++/// X2Win: [`larp_core::PRODUCT_NAME`] and the program's own icon (the first in its resources:
++/// X2Win's logo, `apps/larp/build.rs`) on the title's top-level window, as X2Win's Darner did.
++/// The caption the layer writes every second starts from this text (`larp_gpu::host`).
++fn brand(hwnd: HWND) {
++    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
++    let name: Vec<u16> = larp_core::PRODUCT_NAME.encode_utf16().chain(Some(0)).collect();
++    // SAFETY: a window this thread created; the icon is the program's own resource, or none.
++    unsafe {
++        if !wm::GetParent(hwnd).is_null() {
++            return;
++        }
++        wm::SetWindowTextW(hwnd, name.as_ptr());
++        let icon = wm::LoadIconW(GetModuleHandleW(std::ptr::null()), std::ptr::without_provenance(1));
++        if !icon.is_null() {
++            wm::SendMessageW(hwnd, wm::WM_SETICON, wm::ICON_BIG as usize, icon as isize);
++            wm::SendMessageW(hwnd, wm::WM_SETICON, wm::ICON_SMALL as usize, icon as isize);
++        }
++    }
++}
++
+ /// Detaches the Windows IME from `hwnd` so CJK input methods (MS Pinyin,
+ /// Sogou, etc.) never pop up candidate boxes or intercept WASD/Shift keys
+ /// during gameplay. Opt out with `LARP_IME_DETACH=0`.
+diff --git a/crates/larp-hle/src/settings/look.rs b/crates/larp-hle/src/settings/look.rs
+index 4fba224..49d1d5b 100644
+--- a/crates/larp-hle/src/settings/look.rs
++++ b/crates/larp-hle/src/settings/look.rs
+@@ -861,7 +861,8 @@ fn view(s: &State) -> View {
+     };
+     View {
+         chinese,
+-        title: t("look.title").to_owned(),
++        // X2Win's name where the title says LarpCity's (credited in the README and the log).
++        title: t("look.title").replacen("LARPCITY", "X2WIN", 1),
+         tabs: tabs.iter().map(|t_| upper(t(t_.name), chinese)).collect(),
+         tab,
+         lines,
+@@ -979,16 +980,18 @@ pub(super) fn show(s: &State) -> bool {
+ 
+ type Rgb = (u8, u8, u8);
+ 
+-const PLUM_TL: Rgb = (0x5A, 0x2E, 0x63);
+-const PLUM_BL: Rgb = (0x45, 0x24, 0x56);
+-const PLUM_TR: Rgb = (0x92, 0x4D, 0x8A);
+-const PLUM_BR: Rgb = (0x5B, 0x25, 0x65);
+-const WHITE: Rgb = (0xFF, 0xFF, 0xFF);
++// X2Win's colours, the launcher's (launcher/src/ui.rs): dark violet behind, pink running
++// into orange on what is picked (LarpCity's plum and pink before).
++const PLUM_TL: Rgb = (34, 20, 58);
++const PLUM_BL: Rgb = (18, 12, 32);
++const PLUM_TR: Rgb = (60, 30, 84);
++const PLUM_BR: Rgb = (26, 16, 44);
++const WHITE: Rgb = (244, 238, 255);
+ const IVORY: Rgb = (0xFB, 0xF3, 0xED);
+-const LILAC: Rgb = (0xD5, 0xA2, 0xD4);
+-const INK: Rgb = (0x24, 0x00, 0x38);
+-const PINK: Rgb = (0xFD, 0x74, 0xAF);
+-const DIM: Rgb = (0xB8, 0x9C, 0xC0);
++const ORANGE: Rgb = (255, 140, 66);
++const INK: Rgb = (12, 8, 22);
++const PINK: Rgb = (255, 46, 147);
++const DIM: Rgb = (170, 158, 196);
+ 
+ const TITLE_FACE: &str = "Bahnschrift SemiBold Condensed";
+ const HEAD_FACE: &str = "Bahnschrift SemiBold Condensed";
+@@ -1618,7 +1621,7 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
+                 let picked = i == v.picked;
+                 let ink = if picked { INK } else if *dim { DIM } else { WHITE };
+                 if picked {
+-                    c.gradient(geo.x(lx0), geo.y(y0 + 2.0), geo.x(lx1), geo.y(y1 - 2.0), IVORY, LILAC);
++                    c.gradient(geo.x(lx0), geo.y(y0 + 2.0), geo.x(lx1), geo.y(y1 - 2.0), PINK, ORANGE);
+                 } else {
+                     c.rect(geo.x(lx0), geo.y(y1) - line_t, geo.x(950.0), geo.y(y1), WHITE, 0.18, false);
+                 }
+@@ -1722,7 +1725,7 @@ fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
+             yy += 86.0;
+         }
+         let ly = yy - 86.0 + 53.0;
+-        c.gradient(geo.x(480.0), geo.y(ly), geo.x(1130.0), geo.y(ly) + geo.s(2.0).max(1.0), PINK, mix_rgb(PINK, (0x72, 0x3A, 0x60), 0.8));
++        c.gradient(geo.x(480.0), geo.y(ly), geo.x(1130.0), geo.y(ly) + geo.s(2.0).max(1.0), PINK, ORANGE);
+         let mut ty = ly + 45.0;
+         for l in c.wrap(&v.words.reset_text, help_font, geo.s(620.0)) {
+             c.text(geo.x(480.0), geo.y(ty), &l, help_font, WHITE);
+-- 
+2.55.0.windows.5
+

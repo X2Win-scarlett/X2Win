@@ -1,0 +1,183 @@
+From a1d501d5ecbe3146a88f22f6e4d729c6cbc4802a Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 01:00:32 -0500
+Subject: [PATCH 03/28] Controls from X2Win's Darner fork: turbo (hold to
+ sprint) and look keys
+
+controls.ini takes `turbo = LS`: a held key taps that pad button over and over,
+as GTA VI sprints by tapping the left stick's click. `look_left`, `look_right`,
+`look_up` and `look_down` (or Darner's LookLeft ... names) push the right stick
+while held, for interaction minigames such as hotwiring; the mouse steers it
+otherwise. Both are unbound unless the file names them.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-hle/src/modules/gameinput.rs      |   2 +-
+ .../larp-hle/src/modules/gameinput/mouse.rs   | 110 ++++++++++++++++++
+ 2 files changed, 111 insertions(+), 1 deletion(-)
+
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index e1ea623..309b24e 100644
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -393,7 +393,7 @@ type Rumbler = Box<dyn FnMut(usize, u16, u16) + Send>;
+ 
+ fn fallback(keys: &[KeyState]) -> PadState {
+     if mouse::mnk_enabled() {
+-        return mouse::mnk_pad(keys);
++        return mouse::x2win_pad(mouse::mnk_pad(keys), keys);
+     }
+     let on = |vk: u8| {
+         if keys.iter().any(|k| k.virtual_key == vk) {
+diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
+index 14fb478..44ad402 100644
+--- a/crates/larp-hle/src/modules/gameinput/mouse.rs
++++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
+@@ -545,6 +545,15 @@ struct Bindings {
+     right_drag_vks: Vec<u8>,
+     /// Pilot-seat keys. None by default.
+     flight: FlightBinds,
++    /// X2Win (from its Darner fork): pad buttons a held key taps over and over
++    /// (`turbo = LS` in controls.ini): GTA VI sprints by tapping the left stick's
++    /// click, so holding the sprint key sprints as on PC. None by default.
++    turbo: u32,
++    /// X2Win (from its Darner fork): keys that push the right stick (`look_left`,
++    /// `look_right`, `look_up`, `look_down`; Darner's `LookLeft` ...), held for
++    /// interaction minigames such as hotwiring. While one is held the keys steer the
++    /// right stick, else the mouse does. None by default.
++    look: [Vec<u8>; 4],
+ }
+ 
+ fn parse_vk(name: &str) -> Option<u8> {
+@@ -956,6 +965,13 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
+     };
+ 
+     Bindings {
++        turbo: turbo_buttons(custom.get("turbo").map(String::as_str).unwrap_or("")),
++        look: [
++            optional_keys(&["look_left", "lookleft"]),
++            optional_keys(&["look_right", "lookright"]),
++            optional_keys(&["look_up", "lookup"]),
++            optional_keys(&["look_down", "lookdown"]),
++        ],
+         buttons,
+         focus_vks: key_for(&["focus"], 0x14),
+         left_trigger_vk: single_key(&["lt", "aim_key"], b'Z'),
+@@ -987,6 +1003,73 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
+     }
+ }
+ 
++/// The pad buttons `turbo = LS, A` names (Darner's bindings.ini names); unknown names
++/// are skipped.
++fn turbo_buttons(text: &str) -> u32 {
++    let mut bits = 0;
++    for name in text.split(',') {
++        bits |= match name.trim().to_ascii_lowercase().as_str() {
++            "a" => A,
++            "b" => B,
++            "x" => X,
++            "y" => Y,
++            "lb" => LEFT_SHOULDER,
++            "rb" => RIGHT_SHOULDER,
++            "ls" | "l3" => LEFT_STICK,
++            "rs" | "r3" => RIGHT_STICK,
++            "menu" => MENU,
++            "view" => VIEW,
++            "dpadup" | "dpad_up" => UP,
++            "dpaddown" | "dpad_down" => DOWN,
++            "dpadleft" | "dpad_left" => LEFT,
++            "dpadright" | "dpad_right" => RIGHT,
++            _ => 0,
++        };
++    }
++    bits
++}
++
++/// A press every this many ms while a turbo button is held, down for half of it:
++/// about as fast as a thumb taps.
++const TURBO_PERIOD_MS: u128 = 110;
++
++/// Whether a turbo button held since `since` is down at `now`: down at once, then up
++/// and down again every half period.
++fn turbo_phase(since: Instant, now: Instant) -> bool {
++    (now.duration_since(since).as_millis() % TURBO_PERIOD_MS) < TURBO_PERIOD_MS / 2
++}
++
++/// X2Win's additions to the mouse and keyboard pad: the look keys steer the right stick
++/// while one is held, and the turbo buttons (`turbo` in controls.ini) pulse while held.
++pub(super) fn x2win_pad(mut pad: PadState, keys: &[KeyState]) -> PadState {
++    static SINCE: Mutex<[Option<Instant>; 32]> = Mutex::new([None; 32]);
++    let cfg = load_config();
++    let held = |vks: &[u8]| if vks.iter().any(|&vk| key_held(keys, vk)) { 1.0 } else { 0.0 };
++    let (x, y) = (held(&cfg.look[1]) - held(&cfg.look[0]), held(&cfg.look[2]) - held(&cfg.look[3]));
++    if x != 0.0 || y != 0.0 {
++        pad.right_x = x;
++        pad.right_y = y;
++    }
++    let turbo = cfg.turbo;
++    if turbo == 0 {
++        return pad;
++    }
++    let now = Instant::now();
++    let mut since = SINCE.lock().unwrap_or_else(|e| e.into_inner());
++    for bit in 0..32 {
++        let mask = 1u32 << bit;
++        if turbo & mask == 0 {
++            continue;
++        }
++        if pad.buttons & mask == 0 {
++            since[bit] = None;
++        } else if !turbo_phase(*since[bit].get_or_insert(now), now) {
++            pad.buttons &= !mask;
++        }
++    }
++    pad
++}
++
+ /// Updates `key = value` inside an INI text in place while preserving comments,
+ /// sections, and unrelated lines. Removes duplicate `aliases` so old alias keys
+ /// cannot shadow a newly edited value.
+@@ -3803,6 +3886,8 @@ mod tests {
+ 
+     fn default_bindings() -> Bindings {
+         Bindings {
++            turbo: 0,
++            look: Default::default(),
+             buttons: vec![
+                 (0x1B, MENU),
+                 (b'V', VIEW),
+@@ -3880,6 +3965,31 @@ mod tests {
+         assert_eq!(keys_of(&bound, C::RightTrigger), vec![0x01]);
+     }
+ 
++    #[test]
++    fn turbo_names_buttons_and_taps_them_while_held() {
++        assert_eq!(turbo_buttons("LS"), LEFT_STICK);
++        assert_eq!(turbo_buttons("ls, A"), LEFT_STICK | A);
++        assert_eq!(turbo_buttons("Sprint"), 0);
++        assert_eq!(turbo_buttons(""), 0);
++        let t = Instant::now();
++        assert!(turbo_phase(t, t));
++        assert!(!turbo_phase(t, t + std::time::Duration::from_millis(60)));
++        assert!(turbo_phase(t, t + std::time::Duration::from_millis(115)));
++    }
++
++    #[test]
++    fn darner_look_keys_and_turbo_are_read() {
++        let mut custom = HashMap::new();
++        custom.insert("lookleft".to_owned(), "J, 0x64".to_owned());
++        custom.insert("look_up".to_owned(), "I".to_owned());
++        custom.insert("turbo".to_owned(), "LS".to_owned());
++        let b = build_bindings(&custom);
++        assert_eq!(b.look[0], vec![b'J', 0x64]);
++        assert_eq!(b.look[2], vec![b'I']);
++        assert!(b.look[1].is_empty() && b.look[3].is_empty());
++        assert_eq!(b.turbo, LEFT_STICK);
++    }
++
+     #[test]
+     fn parse_vk_supports_extended_keys() {
+         assert_eq!(parse_vk("SHIFT"), Some(0x10));
+-- 
+2.55.0.windows.5
+

@@ -1,0 +1,193 @@
+From f66f4b5715dbe6b0e8bd717b73b527550f47f04c Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 16:17:49 -0500
+Subject: [PATCH 17/28] Car menus take the on-foot keys; reflection estimate
+ opt-in again
+
+In the driver's seat, an open weapon wheel, map or phone now uses the
+on-foot key set instead of the driving one, so Q turns the wheel's pages
+and Ctrl backs out as on foot. The phone's HUD hash is still to be found:
+LARP_HUD_LOG=1 logs HUD components shown and hidden, and LARP_PHONE_HUD
+takes hashes until it is known.
+
+LARP_RAYMISS_ESTIMATED is off unless set to 1: the first long play with
+it on by default ended in a GPU device removal (0x887A0005) after 48 min.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/ambient.rs                | 15 +++---
+ .../larp-hle/src/modules/gameinput/mouse.rs   | 31 +++++++++++-
+ crates/larp-hle/src/mousehook.rs              | 49 +++++++++++++++++++
+ 3 files changed, 86 insertions(+), 9 deletions(-)
+
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index ee75761..644d522 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -340,22 +340,23 @@ pub(crate) fn specular_on() -> bool {
+     specular().is_some()
+ }
+ 
+-/// `LARP_RAYMISS_ESTIMATED` (on unless set to `0`): with ray tracing off, the reflections' miss
++/// `LARP_RAYMISS_ESTIMATED` (off unless set to `1`): with ray tracing off, the reflections' miss
+ /// program for opaque surfaces runs under the reflection stand-in, its sky light replaced by the
+ /// estimate along the reflected direction (`draw.rs`, `sky_miss_left_out`), instead of being left
+ /// out. Left out, the texels its rays did not resolve keep earlier frames' bytes, read by shiny
+ /// surfaces as black and white speckle (car trim, rocker panels); run raw (`LARP_RAYMISS_KEEP=1`),
+ /// it lights floors and eyes indoors with the sky, a blue-white glow. Port of Darner's
+ /// `DARNER_RAYMISS_ESTIMATED=1` (commit f0d1027e, itself BaRian29's fork commit 5c212d21b, fork
+-/// PR #3580), on by default here as it was in BaRian29's fork.
++/// PR #3580). Off by default since 2026-12-09: the first long play with it on ended in a GPU
++/// device removal (0x887A0005) after 48 minutes, and Darner's own presets leave it off too.
+ pub(crate) fn raymiss_estimated() -> bool {
+     static ON: OnceLock<bool> = OnceLock::new();
+     *ON.get_or_init(|| estimated_from(std::env::var_os("LARP_RAYMISS_ESTIMATED").as_deref()))
+ }
+ 
+-/// [`raymiss_estimated`] from the switch as set: only `0` turns it off.
++/// [`raymiss_estimated`] from the switch as set: only `1` turns it on.
+ fn estimated_from(env: Option<&std::ffi::OsStr>) -> bool {
+-    env.is_none_or(|v| v.to_str().is_none_or(|v| v.trim() != "0"))
++    env.is_some_and(|v| v.to_str().is_some_and(|v| v.trim() == "1"))
+ }
+ 
+ /// The reflection stand-in that [`raymiss_estimated`] brings when `LARP_AMBIENT_SPECULAR` is
+@@ -1461,11 +1462,11 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn raymiss_estimated_is_on_unless_zero() {
++    fn raymiss_estimated_is_off_unless_one() {
+         use std::ffi::OsStr;
+-        assert!(estimated_from(None));
++        assert!(!estimated_from(None));
+         assert!(estimated_from(Some(OsStr::new("1"))));
+-        assert!(estimated_from(Some(OsStr::new(""))));
++        assert!(!estimated_from(Some(OsStr::new(""))));
+         assert!(!estimated_from(Some(OsStr::new("0"))));
+         assert!(!estimated_from(Some(OsStr::new(" 0 "))));
+     }
+diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
+index 1a7ef1d..300a8e3 100644
+--- a/crates/larp-hle/src/modules/gameinput/mouse.rs
++++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
+@@ -3302,6 +3302,25 @@ fn apply_flight_overrides(
+     }
+ }
+ 
++/// `LARP_HUD_LOG=1`: logs each HUD component the title shows or hides, by name hash,
++/// to find the ones the keys should follow (the phone, the wheel).
++fn log_hud_changes() {
++    static ON: std::sync::LazyLock<bool> =
++        std::sync::LazyLock::new(|| std::env::var("LARP_HUD_LOG").is_ok_and(|v| v == "1"));
++    static LAST: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
++    if !*ON {
++        return;
++    }
++    let now = crate::mousehook::visible_hud();
++    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
++    let shown: Vec<String> = now.iter().filter(|h| !last.contains(h)).map(|h| format!("{h:#010x}")).collect();
++    let hidden: Vec<String> = last.iter().filter(|h| !now.contains(h)).map(|h| format!("{h:#010x}")).collect();
++    if !shown.is_empty() || !hidden.is_empty() {
++        tracing::info!(shown = %shown.join(" "), hidden = %hidden.join(" "), "HUD components changed");
++    }
++    *last = now;
++}
++
+ /// Of a key axis and a mouse axis, the one pushed further.
+ fn stronger(key: f32, mouse: f32) -> f32 {
+     if mouse.abs() > key.abs() { mouse } else { key }
+@@ -3324,6 +3343,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+     MAP_OPEN_HINT.store(map_open, Ordering::Relaxed);
+     LAST_MAP_POLL_US.store(super::now(), Ordering::Release);
+     let wheel_open = crate::mousehook::refresh_radial_wheel_cache();
++    log_hud_changes();
+ 
+     let mb = if captured {
+         MOUSE_BUTTONS.load(Ordering::Relaxed)
+@@ -3349,13 +3369,20 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+     };
+     // The driver's seat's own key set (X2Win, Darner's driving bindings): every key there
+     // is that set's, and larp's keyboard driving keys stand aside.
+-    let at_wheel = seat == crate::vehicle::Seat::Driver && cfg.at_wheel.is_some();
++    // A wheel, the phone or the map open in the driver's seat takes the on-foot keys, as
++    // on foot: Q turns the wheel's pages, Ctrl backs out of the phone (the driving set has
++    // Q on the D-pad and Ctrl on the stick).
++    let menu_in_car = map_open || wheel_open || crate::mousehook::is_phone_active();
++    let at_wheel = seat == crate::vehicle::Seat::Driver && cfg.at_wheel.is_some() && !menu_in_car;
+     AT_WHEEL.store(at_wheel, Ordering::Relaxed);
+     let cfg = match (&cfg.at_wheel, at_wheel) {
+         (Some(w), true) => Arc::clone(w),
+         _ => cfg,
+     };
+-    let driving = !at_wheel && crate::vehicle::keyboard_driving() && seat == crate::vehicle::Seat::Driver;
++    let driving = !at_wheel
++        && !(menu_in_car && cfg.at_wheel.is_some())
++        && crate::vehicle::keyboard_driving()
++        && seat == crate::vehicle::Seat::Driver;
+     let flying = cfg.flight.any() && seat == crate::vehicle::Seat::AircraftPilot;
+     let flight_mouse = flying && captured && !map_open && FLIGHT_MOUSE.load(Ordering::Relaxed);
+ 
+diff --git a/crates/larp-hle/src/mousehook.rs b/crates/larp-hle/src/mousehook.rs
+index 8951101..5c4f18b 100644
+--- a/crates/larp-hle/src/mousehook.rs
++++ b/crates/larp-hle/src/mousehook.rs
+@@ -288,6 +288,55 @@ unsafe fn hud_comp_visible(base: usize, entries: u64, count: usize, hash: u32) -
+     false
+ }
+ 
++/// The phone's HUD components (name hashes), found with `LARP_HUD_LOG=1`; more can be
++/// given in `LARP_PHONE_HUD` (hex, comma-separated).
++const HUD_PHONE: &[u32] = &[];
++
++/// Whether the title shows the phone (and no pause menu).
++pub fn is_phone_active() -> bool {
++    static EXTRA: std::sync::LazyLock<Vec<u32>> = std::sync::LazyLock::new(|| {
++        std::env::var("LARP_PHONE_HUD")
++            .unwrap_or_default()
++            .split(',')
++            .filter_map(|h| u32::from_str_radix(h.trim().trim_start_matches("0x"), 16).ok())
++            .collect()
++    });
++    let base = BASE.load(Ordering::Acquire);
++    if base == 0 || (HUD_PHONE.is_empty() && EXTRA.is_empty()) {
++        return false;
++    }
++    // SAFETY: `BASE` is set only for the known build; the RVAs lie in its `.data`.
++    unsafe {
++        if *((base + USER_PAUSE) as *const u8) != 0 || *((base + MENU_PAUSE) as *const u8) != 0 {
++            return false;
++        }
++        let Some((entries, count)) = hud_table(base) else {
++            return false;
++        };
++        HUD_PHONE.iter().chain(EXTRA.iter()).any(|&h| hud_comp_visible(base, entries, count, h))
++    }
++}
++
++/// The HUD components shown now, by name hash (`LARP_HUD_LOG=1` logs their changes).
++pub fn visible_hud() -> Vec<u32> {
++    let base = BASE.load(Ordering::Acquire);
++    if base == 0 {
++        return Vec::new();
++    }
++    // SAFETY: `BASE` is set only for the known build; `hud_table` checks the table.
++    unsafe {
++        let Some((entries, count)) = hud_table(base) else {
++            return Vec::new();
++        };
++        (0..count)
++            .filter_map(|i| {
++                let hash = ((entries + (i * 16) as u64) as *const u32).read_unaligned();
++                hud_comp_visible(base, entries, count, hash).then_some(hash)
++            })
++            .collect()
++    }
++}
++
+ /// The HUD table, when it is there: `(entries, count)`.
+ unsafe fn hud_table(base: usize) -> Option<(u64, usize)> {
+     // SAFETY: `base + UI_HUD_MGR` lies in the known build's `.data`; the
+-- 
+2.55.0.windows.5
+

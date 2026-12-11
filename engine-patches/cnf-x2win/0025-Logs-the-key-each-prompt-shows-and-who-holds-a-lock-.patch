@@ -1,0 +1,85 @@
+From 934d52ee1c89252ac4f948638a08f2c4219bbff4 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 03:33:55 -0500
+Subject: [PATCH 25/28] Logs: the key each prompt shows, and who holds a lock
+ on a long wait
+
+Once per key set, the key each control's prompt shows (to check the
+on-screen keys against the bindings), and for a wait of 50 ms or more at
+the guards' or the journal's lock, the thread that held it (a 156 ms wait
+there made a 0.2 s pause in the 50-minute soak).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/watch.rs                  | 10 ++++++++++
+ .../larp-hle/src/modules/gameinput/mouse.rs   | 20 +++++++++++++++++++
+ 2 files changed, 30 insertions(+)
+
+diff --git a/crates/larp-gpu/src/watch.rs b/crates/larp-gpu/src/watch.rs
+index 58201a5..2f09eb3 100644
+--- a/crates/larp-gpu/src/watch.rs
++++ b/crates/larp-gpu/src/watch.rs
+@@ -713,12 +713,22 @@ fn locked<T>(lock: &'static Mutex<T>, which: usize) -> std::sync::MutexGuard<'st
+             let started = std::time::Instant::now();
+             let what = if which == 0 { crate::stall::Doing::GuardsLock } else { crate::stall::Doing::JournalLock };
+             let _noted = crate::stall::doing(what, 0);
++            // The holder: the thread that took it last (for a long wait's line below).
++            let holder = crate::stall::TAKER[which][0].load(std::sync::atomic::Ordering::Relaxed) as u32;
+             let g = lock.lock().unwrap_or_else(|e| e.into_inner());
+             let us = started.elapsed().as_micros() as u64;
+             LOCK_WAITS[which].fetch_add(us, std::sync::atomic::Ordering::Relaxed);
+             if us >= 100 {
+                 LOCK_WAITS[2 + which].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+             }
++            if us >= 50_000 {
++                tracing::info!(
++                    "long wait: {:.1} ms for the {} lock, held by thread {holder} ({})",
++                    us as f64 / 1000.0,
++                    if which == 0 { "guards'" } else { "journal's" },
++                    crate::stall::name_of(holder)
++                );
++            }
+             g
+         }
+     };
+diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
+index b544e5c..99c1d30 100644
+--- a/crates/larp-hle/src/modules/gameinput/mouse.rs
++++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
+@@ -2083,6 +2083,25 @@ fn wheel_buttons(wheel: i32, aiming: bool, now_us: u64) -> u32 {
+     if z.0 != 0 && now_us < z.1 { z.0 } else { 0 }
+ }
+ 
++/// Logs, once per key set, the key each control's prompt shows (the first of its keys),
++/// to check the on-screen keys against the bindings.
++fn log_prompt_keys(cfg: &Bindings, at_wheel: bool) {
++    static SEEN: [std::sync::atomic::AtomicBool; 2] =
++        [std::sync::atomic::AtomicBool::new(false), std::sync::atomic::AtomicBool::new(false)];
++    if SEEN[usize::from(at_wheel)].swap(true, Ordering::Relaxed) {
++        return;
++    }
++    let shown: Vec<String> = bound_keys_of(cfg)
++        .iter()
++        .map(|(c, vks)| format!("{c:?}={}", vks.first().map_or("(pad)".to_owned(), |&v| vk_name(v))))
++        .collect();
++    tracing::info!(
++        set = if at_wheel { "driving" } else { "on foot" },
++        "prompts: the key each control shows: {}",
++        shown.join(" ")
++    );
++}
++
+ fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+     use larp_core::pad::PadControl as C;
+     // Virtual keys of the mouse buttons, as `prompts::key_label` names them.
+@@ -3457,6 +3476,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+     // A key held when the seat's key set changes keeps doing what it did until it is let go:
+     // holding Q (the D-pad's left in the driving set) opens the radio wheel, and the wheel
+     // taking the on-foot keys turned that Q into RB, closing the radio and firing.
++    log_prompt_keys(&cfg, at_wheel);
+     let keys_now = latch_held_keys(keys, &full, at_wheel, seat == crate::vehicle::Seat::Driver);
+     let keys: &[KeyState] = &keys_now;
+     let on = |vk: u8| -> f32 {
+-- 
+2.55.0.windows.5
+

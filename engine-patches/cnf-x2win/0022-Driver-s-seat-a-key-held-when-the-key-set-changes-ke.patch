@@ -1,0 +1,176 @@
+From f060b2784bc88dba5a809ec182eac70892167341 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 01:10:22 -0500
+Subject: [PATCH 22/28] Driver's seat: a key held when the key set changes
+ keeps its control
+
+Holding Q (the D-pad's left in the driving set) opens the radio wheel; the
+wheel switched the seat to the on-foot keys, where Q is RB, so the radio
+closed and the car fired. A key already held when a wheel, the phone or the
+map opens or closes now stands for the new set's key of the same control
+until it is let go. Getting in latches nothing.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../larp-hle/src/modules/gameinput/mouse.rs   | 113 +++++++++++++++---
+ 1 file changed, 99 insertions(+), 14 deletions(-)
+
+diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
+index 626c4e9..c4919a8 100644
+--- a/crates/larp-hle/src/modules/gameinput/mouse.rs
++++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
+@@ -2002,6 +2002,64 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+ /// sample found: the prompts ([`bound_keys`]) show its keys.
+ static AT_WHEEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+ 
++/// Left, right and plain Shift, Ctrl and Alt as one key, as the bindings name them.
++fn generic_vk(vk: u8) -> u8 {
++    match vk {
++        0xA0 | 0xA1 => 0x10,
++        0xA2 | 0xA3 => 0x11,
++        0xA4 | 0xA5 => 0x12,
++        v => v,
++    }
++}
++
++/// The keys as the driver's seat's key set in use should read them: a key already held when
++/// the set changed (a wheel, the phone or the map opening or closing) stands for the key
++/// bound to the same control in the new set until it is released, or for nothing when the
++/// new set has no key for that control. `full` is the on-foot set, its `at_wheel` the driving
++/// one; outside the driver's seat, or with one set, the keys pass as they are.
++fn latch_held_keys(keys: &[KeyState], full: &Bindings, at_wheel: bool, in_seat: bool) -> Vec<KeyState> {
++    // (the set the keys were last read with in the seat, `None` out of it: true = driving;
++    // the latched keys; the set they belong to). Getting in latches nothing: only a menu
++    // opening or closing in the seat does.
++    static LATCH: std::sync::Mutex<(Option<bool>, Vec<u8>, bool)> = std::sync::Mutex::new((None, Vec::new(), false));
++    let mut l = LATCH.lock().unwrap_or_else(|e| e.into_inner());
++    let Some(wheel) = full.at_wheel.as_deref().filter(|_| in_seat) else {
++        *l = (None, Vec::new(), at_wheel);
++        return keys.to_vec();
++    };
++    if l.0.is_none() {
++        *l = (Some(at_wheel), Vec::new(), at_wheel);
++    }
++    if l.0 != Some(at_wheel) {
++        l.2 = l.0 == Some(true);
++        l.1 = keys.iter().map(|k| k.virtual_key).collect();
++        l.0 = Some(at_wheel);
++    }
++    l.1.retain(|&vk| keys.iter().any(|k| k.virtual_key == vk));
++    if l.1.is_empty() || l.2 == at_wheel {
++        return keys.to_vec();
++    }
++    let (from, to) = if l.2 { (wheel, full) } else { (full, wheel) };
++    let (from, to) = (bound_keys_of(from), bound_keys_of(to));
++    let is_mouse = |vk: u8| matches!(vk, 0x01 | 0x02 | 0x04 | 0x05 | 0x06);
++    let mut out = Vec::with_capacity(keys.len());
++    for k in keys {
++        if !l.1.contains(&k.virtual_key) {
++            out.push(*k);
++            continue;
++        }
++        let vk = generic_vk(k.virtual_key);
++        let control = from.iter().find(|(_, vks)| vks.contains(&vk)).map(|(c, _)| *c);
++        let stand_in = control
++            .and_then(|c| to.iter().find(|(c2, _)| *c2 == c))
++            .and_then(|(_, vks)| vks.iter().copied().find(|&v| !is_mouse(v)));
++        if let Some(v) = stand_in {
++            out.push(KeyState { virtual_key: v, ..*k });
++        }
++    }
++    out
++}
++
+ fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+     use larp_core::pad::PadControl as C;
+     // Virtual keys of the mouse buttons, as `prompts::key_label` names them.
+@@ -3329,13 +3387,6 @@ fn stronger(key: f32, mouse: f32) -> f32 {
+ /// Builds a `PadState` from PC Mouse & Keyboard when `LARP_CONTROLS=mnk` or mouse is captured.
+ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+     let cfg = load_config();
+-    let on = |vk: u8| -> f32 {
+-        if key_held(keys, vk) {
+-            1.0
+-        } else {
+-            0.0
+-        }
+-    };
+ 
+     let direct_active = crate::mousehook::active();
+     let captured = CAPTURED.load(Ordering::Relaxed);
+@@ -3350,13 +3401,6 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+     } else {
+         0
+     };
+-    let on_any = |vks: &[u8]| -> f32 {
+-        if any_bound_vk_held(keys, mb, vks) {
+-            1.0
+-        } else {
+-            0.0
+-        }
+-    };
+ 
+     // Where the player sits, read only when a seat feature is on.
+     let force_on_foot = FORCE_ON_FOOT_MODE.load(Ordering::Relaxed);
+@@ -3382,10 +3426,30 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+             if at_wheel { "the driving set" } else { "the on-foot set (a wheel, the phone or the map is open)" }
+         );
+     }
++    let full = Arc::clone(&cfg);
+     let cfg = match (&cfg.at_wheel, at_wheel) {
+         (Some(w), true) => Arc::clone(w),
+         _ => cfg,
+     };
++    // A key held when the seat's key set changes keeps doing what it did until it is let go:
++    // holding Q (the D-pad's left in the driving set) opens the radio wheel, and the wheel
++    // taking the on-foot keys turned that Q into RB, closing the radio and firing.
++    let keys_now = latch_held_keys(keys, &full, at_wheel, seat == crate::vehicle::Seat::Driver);
++    let keys: &[KeyState] = &keys_now;
++    let on = |vk: u8| -> f32 {
++        if key_held(keys, vk) {
++            1.0
++        } else {
++            0.0
++        }
++    };
++    let on_any = |vks: &[u8]| -> f32 {
++        if any_bound_vk_held(keys, mb, vks) {
++            1.0
++        } else {
++            0.0
++        }
++    };
+     let driving = !at_wheel
+         && !(menu_in_car && cfg.at_wheel.is_some())
+         && crate::vehicle::keyboard_driving()
+@@ -3567,6 +3631,27 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn a_key_held_across_a_set_change_keeps_its_control() {
++        let ks = |vks: &[u8]| -> Vec<KeyState> {
++            vks.iter().map(|&v| KeyState { virtual_key: v, ..Default::default() }).collect()
++        };
++        let mut foot = build_bindings(&parse_ini_text("RB = Q\nDpadLeft = Left\nLB = Tab\n"));
++        foot.at_wheel = Some(Arc::new(build_bindings(&parse_ini_text("DpadLeft = Q, Left\nLB = Tab\nRB = Space\n"))));
++        // getting in with W held latches nothing; then driving: Q is the D-pad's left
++        assert_eq!(latch_held_keys(&ks(&[b'W']), &foot, true, true), ks(&[b'W']));
++        assert_eq!(latch_held_keys(&ks(&[b'Q']), &foot, true, true), ks(&[b'Q']));
++        // the radio wheel opens with Q held: it stays the D-pad's left (Left on foot)
++        assert_eq!(latch_held_keys(&ks(&[b'Q']), &foot, false, true), ks(&[0x25]));
++        // Tab pressed now is the on-foot Tab
++        assert_eq!(latch_held_keys(&ks(&[b'Q', 0x09]), &foot, false, true), ks(&[0x25, 0x09]));
++        // Q let go, then pressed again: the on-foot RB
++        assert_eq!(latch_held_keys(&ks(&[]), &foot, false, true), ks(&[]));
++        assert_eq!(latch_held_keys(&ks(&[b'Q']), &foot, false, true), ks(&[b'Q']));
++        // out of the seat, keys pass as they are
++        assert_eq!(latch_held_keys(&ks(&[b'Q']), &foot, false, false), ks(&[b'Q']));
++    }
++
+     static MOUSE_TEST_LOCK: Mutex<()> = Mutex::new(());
+ 
+     #[test]
+-- 
+2.55.0.windows.5
+

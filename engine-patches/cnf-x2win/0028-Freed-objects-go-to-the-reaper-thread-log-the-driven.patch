@@ -1,0 +1,141 @@
+From 3f775ef5400e8f09c499fad841be87dd3d2b68db Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 21:15:33 -0500
+Subject: [PATCH 28/28] Freed objects go to the reaper thread; log the driven
+ vehicle's type
+
+A bike ride's log: the relay spent 300-500 ms after each landing, and the
+title paused 1-6 s while it streamed the next area in. bury's releases now
+go to the larp-reaper thread by default (LARP_BURY_REAPER=0 for the old
+inline drop; budget 1 GiB), and the landing line times the freeing.
+
+The driven vehicle's model type is logged on change, to map bicycles for
+their own keys.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/host.rs    | 30 ++++++++++++++++++++++++------
+ crates/larp-hle/src/vehicle.rs | 28 ++++++++++++++++++++++++++++
+ 2 files changed, 52 insertions(+), 6 deletions(-)
+
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 9d6f86f..04eb5f0 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -1608,11 +1608,21 @@ pub(crate) fn retire_release<T: Send + 'static>(bytes: usize, object: T) {
+     }
+ }
+ 
++/// What the reaper may hold at once when [`bury_reaper`] sends it the releases.
++const BURY_REAPER_BYTE_BUDGET: usize = 1024 * 1024 * 1024;
++
++/// Whether [`bury`] hands its releases to the reaper thread (`LARP_BURY_REAPER`, on
++/// unless `0`).
++fn bury_reaper() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var("LARP_BURY_REAPER").map_or(true, |v| v.trim() != "0"))
++}
++
+ fn reaper_tx() -> Option<&'static std::sync::mpsc::SyncSender<(usize, Vec<ReleaseEntry>)>> {
+     static TX: OnceLock<Option<std::sync::mpsc::SyncSender<(usize, Vec<ReleaseEntry>)>>> =
+         OnceLock::new();
+     TX.get_or_init(|| {
+-        let (tx, rx) = std::sync::mpsc::sync_channel::<(usize, Vec<ReleaseEntry>)>(64);
++        let (tx, rx) = std::sync::mpsc::sync_channel::<(usize, Vec<ReleaseEntry>)>(1024);
+         std::thread::Builder::new()
+             .name("larp-reaper".into())
+             .spawn(move || {
+@@ -1678,12 +1688,17 @@ fn bury(finished: u64) {
+     let batch_bytes = release_done
+         .iter()
+         .fold(0usize, |acc, (_, b, _)| acc.saturating_add(*b));
+-    if crate::perf_flags::opt_release_held()
+-        && batch_bytes <= REAPER_BYTE_BUDGET
++    // The releases go to the reaper thread (`LARP_BURY_REAPER`, on by default; or with
++    // `LARP_OPT_RELEASE_HELD`): freed inline they kept the relay 300-500 ms at a time while
++    // the title streamed a new area in (a play on a bike: a pause of 1-6 s each), and
++    // flights behind them waited to land.
++    let budget = if bury_reaper() { BURY_REAPER_BYTE_BUDGET } else { REAPER_BYTE_BUDGET };
++    if (crate::perf_flags::opt_release_held() || bury_reaper())
++        && batch_bytes <= budget
+         && let Some(tx) = reaper_tx()
+     {
+         let prev = REAPER_BYTES.fetch_add(batch_bytes, Ordering::Relaxed);
+-        if prev.saturating_add(batch_bytes) <= REAPER_BYTE_BUDGET {
++        if prev.saturating_add(batch_bytes) <= budget {
+             if let Err(
+                 std::sync::mpsc::TrySendError::Full((bytes, batch))
+                 | std::sync::mpsc::TrySendError::Disconnected((bytes, batch)),
+@@ -9936,18 +9951,21 @@ impl Host {
+         // counts on these objects being gone when it wakes (a settle is for
+         // title memory, a fence, a value or the count of lists in the air,
+         // all set above; the card's budget figures are read, not waited on).
++        let bury_at = std::time::Instant::now();
+         if last > 0 {
+             bury(last);
+         }
++        let buried = bury_at.elapsed();
+         let all = landing.elapsed();
+         if all.as_millis() >= 50 {
+             tracing::info!(
+-                "long landing, whole: {:.1} ms (flights' copies back {:.1} ms; {} items landed {:.1} ms; the rest {:.1} ms)",
++                "long landing, whole: {:.1} ms (flights' copies back {:.1} ms; {} items landed {:.1} ms; old objects freed {:.1} ms; the rest {:.1} ms)",
+                 all.as_secs_f64() * 1e3,
+                 first_part.as_secs_f64() * 1e3,
+                 item_count,
+                 items_took.as_secs_f64() * 1e3,
+-                (all - first_part - items_took).as_secs_f64() * 1e3
++                buried.as_secs_f64() * 1e3,
++                (all.saturating_sub(first_part + items_took + buried)).as_secs_f64() * 1e3
+             );
+         }
+         RELAY_STATS[4].fetch_add(all.as_micros() as u64, Ordering::Relaxed);
+diff --git a/crates/larp-hle/src/vehicle.rs b/crates/larp-hle/src/vehicle.rs
+index 2d47c53..84aa009 100644
+--- a/crates/larp-hle/src/vehicle.rs
++++ b/crates/larp-hle/src/vehicle.rs
+@@ -375,6 +375,7 @@ pub fn seat() -> Seat {
+                 match vehicle_ped_is_in(base, player, handle) {
+                     None => Seat::None,
+                     Some(veh) if is_driver_of(base, veh, player) => {
++                        note_vehicle_type(veh);
+                         if is_aircraft(veh) {
+                             Seat::AircraftPilot
+                         } else {
+@@ -629,6 +630,33 @@ unsafe fn is_driver_of(base: usize, veh: u64, player: u64) -> bool {
+     }
+ }
+ 
++/// The model type of the vehicle the player drives (`u32 [model info + 0x1dc]`; 1 plane,
++/// 5 helicopter, 6 blimp; the others not yet mapped), or `u32::MAX` when not read.
++pub static DRIVEN_TYPE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
++
++/// Notes and logs (once per change) the driven vehicle's model type, to map bicycles,
++/// motorbikes and boats.
++///
++/// # Safety
++/// `veh` may be any value.
++unsafe fn note_vehicle_type(veh: u64) {
++    let veh = veh & !0x0f;
++    if !ptr_ok(veh) {
++        return;
++    }
++    // SAFETY: the vehicle's model info, pointer-checked.
++    let t = unsafe {
++        let model_info = ((veh + 0x20) as *const u64).read_unaligned();
++        if !ptr_ok(model_info) || ((model_info + 0x99) as *const u8).read() & MODEL_TYPE_MASK != MODEL_TYPE_VEHICLE {
++            return;
++        }
++        ((model_info + VEH_MODEL_TYPE_OFF) as *const u32).read_unaligned()
++    };
++    if DRIVEN_TYPE.swap(t, Ordering::Relaxed) != t {
++        tracing::info!(vehicle_type = t, "vehicle controls: driving a vehicle of model type {t}");
++    }
++}
++
+ /// # Safety
+ /// `veh` may be any value.
+ unsafe fn is_aircraft(veh: u64) -> bool {
+-- 
+2.55.0.windows.5
+

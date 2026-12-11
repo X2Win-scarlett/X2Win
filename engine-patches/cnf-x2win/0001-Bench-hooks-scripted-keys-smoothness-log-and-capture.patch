@@ -1,0 +1,680 @@
+From 1822401f1c4ab11e5e7d0bb0ce1f5766b7f27fd5 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 00:48:27 -0500
+Subject: [PATCH 01/28] Bench hooks: scripted keys, smoothness log and capture
+ timing (off unless their env vars are set)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/capture.rs                |  15 +
+ crates/larp-gpu/src/host.rs                   |  95 ++++++-
+ crates/larp-gpu/src/lib.rs                    |   2 +
+ crates/larp-gpu/src/smooth.rs                 | 263 ++++++++++++++++++
+ crates/larp-hle/src/modules/gameinput.rs      |  17 +-
+ .../src/modules/gameinput/benchkeys.rs        | 148 ++++++++++
+ 6 files changed, 533 insertions(+), 7 deletions(-)
+ create mode 100644 crates/larp-gpu/src/smooth.rs
+ create mode 100644 crates/larp-hle/src/modules/gameinput/benchkeys.rs
+
+diff --git a/crates/larp-gpu/src/capture.rs b/crates/larp-gpu/src/capture.rs
+index f357c01..fe86550 100644
+--- a/crates/larp-gpu/src/capture.rs
++++ b/crates/larp-gpu/src/capture.rs
+@@ -217,11 +217,26 @@ fn world_on() -> bool {
+ /// The first frame that ran 500 draws or more (`LARP_CAPTURE_WORLD`).
+ static WORLD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+ 
++static WORLD_SINCE: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
++
++/// When the first frame of 500 draws or more was presented (the world, past the menus).
++pub fn world_since() -> Option<std::time::Instant> {
++    WORLD_SINCE.get().copied()
++}
++
+ /// At the present of `frame`: the draws run on the host so far.
+ pub(crate) fn frame_drew(frame: u64, drawn: u64) {
+     use std::sync::atomic::Ordering::Relaxed;
+     static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+     let before = LAST.swap(drawn, Relaxed);
++    // Bench port (Darner `world_frame`): when the world's first frame came, whatever
++    // `LARP_CAPTURE_WORLD` says; scripted keys count from it (`LARP_KEYS_FROM=world`).
++    if drawn.saturating_sub(before) >= 500
++        && WORLD_SINCE.get().is_none()
++        && WORLD_SINCE.set(std::time::Instant::now()).is_ok()
++    {
++        tracing::info!(frame, "the world: the first frame of 500 draws or more");
++    }
+     if world_on()
+         && drawn.saturating_sub(before) >= 500
+         && WORLD.compare_exchange(u64::MAX, frame, Relaxed, Relaxed).is_ok()
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 353af08..8af7108 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -14274,6 +14274,34 @@ struct Presenter {
+     ahead: Vec<(HostList, u64)>,
+     hwnd: HWND,
+     meter: Meter,
++    /// Bench port (`LARP_SMOOTHNESS=1`): when each present was made and shown ([`crate::smooth`]).
++    smooth: Option<crate::smooth::Smoothness>,
++}
++
++impl Presenter {
++    /// Counts a present of title frame `frame`: the smoothness line's stamp (with the swap
++    /// chain's statistics), then the frame meter.
++    fn counted(&mut self, frame: u64) {
++        if let Some(smooth) = self.smooth.as_mut() {
++            // SAFETY: plain queries of our own live swap chain.
++            let (count, display) = unsafe {
++                let count = self.swap_chain.GetLastPresentCount().ok();
++                let mut stats = DXGI_FRAME_STATISTICS::default();
++                let display = self.swap_chain.GetFrameStatistics(&mut stats).ok().map(|()| crate::smooth::Shown {
++                    present: stats.PresentCount,
++                    present_refresh: stats.PresentRefreshCount,
++                    sync_refresh: stats.SyncRefreshCount,
++                    sync_qpc: stats.SyncQPCTime,
++                });
++                (count, display)
++            };
++            let tearing = TEARING.load(Ordering::Relaxed);
++            if let Some(line) = smooth.present(std::time::Instant::now(), frame, count, display, tearing) {
++                tracing::info!("{line}");
++            }
++        }
++        self.meter.frame(self.hwnd);
++    }
+ }
+ 
+ /// The profiler's plots (`larp_tracy`), at each present: the frame's
+@@ -14433,11 +14461,64 @@ struct Meter {
+     /// ([`Meter::intervals_line`]).
+     presented: Option<std::time::Instant>,
+     intervals: Vec<u32>,
++    /// Bench port (`LARP_FRAME_TIMES=1`): every present's interval for the `frame times` line.
++    each: Option<FrameTimes>,
+     /// The caption the window had, once read.
+     caption: Option<Vec<u16>>,
+     plots: Plots,
+ }
+ 
++/// Bench port of Darner's `FrameTimes` (GPL-3.0-or-later): with `LARP_FRAME_TIMES=1` (or
++/// `DARNER_FRAME_TIMES=1`), a `frame times` line (target `larp_gpu::framelog`) every frame line
++/// with each present's interval in tenths of a millisecond (rounded up), for the percentiles
++/// of `scriptsench.ps1`.
++#[derive(Default)]
++struct FrameTimes {
++    since: Option<std::time::Instant>,
++    each: Vec<u32>,
++    lost: u64,
++}
++
++impl FrameTimes {
++    const MAX: usize = 50_000;
++
++    fn asked() -> Option<FrameTimes> {
++        (larp_core::switch::on("LARP_FRAME_TIMES") || larp_core::switch::on("DARNER_FRAME_TIMES"))
++            .then(|| FrameTimes { since: Some(std::time::Instant::now()), ..FrameTimes::default() })
++    }
++
++    /// Intervals in microseconds, then the line of them since the last one.
++    fn line(&mut self, micros: &[u32]) {
++        for &us in micros {
++            if self.each.len() < Self::MAX {
++                self.each.push(us.div_ceil(100));
++            } else {
++                self.lost += 1;
++            }
++        }
++        let each = std::mem::take(&mut self.each);
++        let started = self.since.replace(std::time::Instant::now());
++        let seconds = started.map_or(0.0, |s| s.elapsed().as_secs_f64());
++        let lost = std::mem::take(&mut self.lost);
++        if each.is_empty() {
++            return;
++        }
++        let mut sorted = each.clone();
++        sorted.sort_unstable();
++        let tenth = |i: usize| f64::from(sorted[i]) / 10.0;
++        let list: Vec<String> = each.iter().map(u32::to_string).collect();
++        tracing::info!(
++            target: "larp_gpu::framelog",
++            "frame times: {} frames in {seconds:.1} s ({lost} not kept): shortest {:.1} ms, median {:.1}, longest {:.1}; each (0.1 ms): {}",
++            each.len(),
++            tenth(0),
++            tenth(sorted.len() / 2),
++            tenth(sorted.len() - 1),
++            list.join(" ")
++        );
++    }
++}
++
+ impl Meter {
+     fn new() -> Self {
+         let now = std::time::Instant::now();
+@@ -14450,6 +14531,7 @@ impl Meter {
+             logged: now,
+             presented: None,
+             intervals: Vec::new(),
++            each: FrameTimes::asked(),
+             caption: None,
+             plots: Plots::new(),
+         }
+@@ -14463,6 +14545,9 @@ impl Meter {
+     /// one time to the next.
+     fn intervals_line(&mut self) {
+         let mut times = std::mem::take(&mut self.intervals);
++        if let Some(each) = self.each.as_mut() {
++            each.line(&times);
++        }
+         if times.len() >= 2 {
+             let mut steps: Vec<u32> = times.windows(2).map(|w| w[0].abs_diff(w[1])).collect();
+             times.sort_unstable();
+@@ -16811,7 +16896,7 @@ impl Host {
+         if !streamline
+             && crate::dlssfg::present(self, &p.swap_chain, shown, &laid, [own.0, own.1], [width, height], format, read_now)
+         {
+-            p.meter.frame(p.hwnd);
++            p.counted(frame);
+             return Some(false);
+         }
+         // SAFETY: our swap chain, list and a live source texture.
+@@ -16940,7 +17025,7 @@ impl Host {
+                     present_ahead(flown, air, called.elapsed());
+                 }
+             }
+-            p.meter.frame(p.hwnd);
++            p.counted(frame);
+             #[cfg(feature = "diagnostics")]
+             return Some(probe.is_some_and(|b| crate::capture::black(&b)));
+             #[cfg(not(feature = "diagnostics"))]
+@@ -17094,6 +17179,12 @@ impl Host {
+                 ahead: Vec::new(),
+                 hwnd,
+                 meter: Meter::new(),
++                smooth: crate::smooth::on().then(|| {
++                    let mut hz = 0i64;
++                    // (A plain query into a local, in the block's `unsafe`.)
++                    windows_sys::Win32::System::Performance::QueryPerformanceFrequency(&mut hz);
++                    crate::smooth::Smoothness::new(hz)
++                }),
+             })
+         }
+     }
+diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
+index 3ddd490..031023d 100644
+--- a/crates/larp-gpu/src/lib.rs
++++ b/crates/larp-gpu/src/lib.rs
+@@ -60,6 +60,8 @@ pub mod fsr;
+ mod fsrfg;
+ mod mvfg;
+ pub mod capture;
++/// Bench port: `LARP_SMOOTHNESS=1` smoothness lines (Darner `host/smooth.rs`).
++mod smooth;
+ pub mod console;
+ pub mod copyback;
+ #[cfg(feature = "diagnostics")]
+diff --git a/crates/larp-gpu/src/smooth.rs b/crates/larp-gpu/src/smooth.rs
+new file mode 100644
+index 0000000..78f7832
+--- /dev/null
++++ b/crates/larp-gpu/src/smooth.rs
+@@ -0,0 +1,263 @@
++//! Bench port of Darner's `host/smooth.rs` (GPL-3.0-or-later): a `smoothness:` line about
++//! once a second, in the form `scriptsench.ps1` reads. Off unless `LARP_SMOOTHNESS=1`.
++//! (Darner's notes follow.)
++//!
++//! Whether the frames came evenly: a `smoothness:` line about once a second
++//! of the presents we issue and, where DXGI says, of when they reached the
++//! screen.
++//!
++//! Why: the player's complaint (2026-11-30) is that the game "flickers and
++//! pauses between frames", while what `scripts\bench.ps1` measured was the
++//! average and the percentiles of frame times. A run with a good median and
++//! a good p99 can still stop for 300 ms twice a minute: the p99 of 10,000
++//! frames hides 20 of them. So every present we issue is stamped (the
++//! performance counter, through `Instant`) and the gaps between them are
++//! judged against the frames around them: a *hitch* is a gap over twice the
++//! running median (the last [`RECENT`] gaps) and over 50 ms, a *pause* any
++//! gap over 150 ms (a pause is usually a hitch too; they are counted apart).
++//! Variability is the mean of |gap - previous gap|: 33, 33, 33 is smooth at
++//! 30 fps, 16, 50, 16, 50 is not, at the same average.
++//!
++//! Presents are not frames on the screen. After each present the swap
++//! chain's `GetFrameStatistics` gives the last present shown, the refresh it
++//! was first shown at, and a refresh with the counter's time at it. From two
++//! samples: refreshes on which nothing new was ready (*held*: normal when the
++//! title renders slower than the screen refreshes), presents that had no
++//! refresh of their own (*dropped*: replaced before they were shown; only
++//! counted without tearing, where a present shown at once tears instead), and
++//! the longest estimated gap between sampled consecutive present IDs. A
++//! jump over IDs can cover several images or discarded presents, so it
++//! does not supply an individual gap. `display_gap_samples` counts the
++//! pairs used for the maximum, and `updates` also counts the other pairs
++//! that advance the present ID. Through the FSR 3
++//! swap chain and Streamline's proxy the statistics are the native swap
++//! chain's, so they count generated frames too; where DXGI does not answer
++//! (composed windows on some drivers, the first present after a change) the
++//! line says `display=none`.
++//!
++//! Title frames and presented frames: `presents` are our calls of Present,
++//! `title_frames` those that showed a title frame not shown before,
++//! `repeated` those that showed the same title frame again (the composer's
++//! fallbacks, a title that presents twice), and `generated` the swap chain's
++//! own presents beyond ours (`GetLastPresentCount`, which through
++//! Streamline's proxy includes DLSS Frame Generation's frames; FSR 3
++//! interpolation makes its frames on its own thread, so this is a floor).
++//!
++//! With the present handed elsewhere (Darner's present queue) the stamp is the hand-off, not the call of
++//! Present: the gaps are then those the title's frames are given up at, and
++//! the DXGI counts trail ours by the presents still on their way. The
++//! statistics are read the same way either way; the gaps are what a pause is
++//! judged by, and those stay ours.
++//!
++//! On by default in diagnostics builds (`DARNER_SMOOTHNESS=0`: off), where
++//! the benchmark runs, and in release builds only with `DARNER_SMOOTHNESS=1`:
++//! a stamp, a push and two DXGI queries per present (some 5-20 us, measured
++//! by nothing finer than the queries' own documentation: they are a kernel
++//! thunk each), and a line a second. A release build players run is not
++//! given even that unasked.
++
++use std::collections::VecDeque;
++use std::time::Instant;
++
++/// Gaps the running median is taken over (some two seconds at 60 fps).
++const RECENT: usize = 120;
++/// A gap is a hitch over this many times the running median, and over
++/// [`HITCH_MS`].
++const HITCH_TIMES: f32 = 2.0;
++const HITCH_MS: f32 = 50.0;
++/// A gap over this is a pause whatever the median.
++const PAUSE_MS: f32 = 150.0;
++/// Hitches and pauses named on a line at most (their times, for lining them
++/// up with the rest of the log).
++const EVENTS: usize = 10;
++
++/// Whether presents are stamped: `LARP_SMOOTHNESS=1` (or `DARNER_SMOOTHNESS=1`); off by default.
++pub(crate) fn on() -> bool {
++    larp_core::switch::on("LARP_SMOOTHNESS") || larp_core::switch::on("DARNER_SMOOTHNESS")
++}
++
++/// What `GetFrameStatistics` said after a present.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) struct Shown {
++    /// The number (among the swap chain's presents) of the last one shown.
++    pub present: u32,
++    /// The refresh it was first shown at.
++    pub present_refresh: u32,
++    /// A refresh, and the performance counter at it.
++    pub sync_refresh: u32,
++    pub sync_qpc: i64,
++}
++
++/// A second's presents, and what is carried from one second to the next.
++pub(crate) struct Smoothness {
++    /// Ticks of the performance counter a second.
++    qpc_hz: f64,
++    first: Option<Instant>,
++    since: Option<Instant>,
++    last: Option<Instant>,
++    last_frame: Option<u64>,
++    last_gap: Option<f32>,
++    recent: VecDeque<f32>,
++    last_count: Option<u32>,
++    last_shown: Option<Shown>,
++    w: Window,
++}
++
++#[derive(Default)]
++struct Window {
++    presents: u32,
++    title_frames: u32,
++    repeated: u32,
++    /// Each gap (ms) and when it ended (s since the first present).
++    gaps: Vec<(f32, f64)>,
++    delta_sum: f64,
++    deltas: u32,
++    /// The swap chain's own present count: the first and last this second.
++    counts: Option<(u32, u32)>,
++    display: bool,
++    updates: u32,
++    held: u32,
++    dropped: u32,
++    display_gap_samples: u32,
++    longest_display_gap_refreshes: u32,
++    /// Counter ticks and refreshes between samples, for the refresh period.
++    ticks: i64,
++    refreshes: u32,
++}
++
++impl Smoothness {
++    pub(crate) fn new(qpc_hz: i64) -> Self {
++        Self {
++            qpc_hz: qpc_hz.max(1) as f64,
++            first: None,
++            since: None,
++            last: None,
++            last_frame: None,
++            last_gap: None,
++            recent: VecDeque::with_capacity(RECENT),
++            last_count: None,
++            last_shown: None,
++            w: Window::default(),
++        }
++    }
++
++    /// A present of title frame `frame` issued `at`; `count` is the swap
++    /// chain's `GetLastPresentCount` after it, `shown` its frame statistics,
++    /// `tearing` whether it may be shown at once. The `smoothness:` line when
++    /// a second is over.
++    pub(crate) fn present(&mut self, at: Instant, frame: u64, count: Option<u32>, shown: Option<Shown>, tearing: bool) -> Option<String> {
++        let first = *self.first.get_or_insert(at);
++        let since = *self.since.get_or_insert(at);
++        let w = &mut self.w;
++        w.presents += 1;
++        if self.last_frame == Some(frame) {
++            w.repeated += 1;
++        } else {
++            w.title_frames += 1;
++        }
++        self.last_frame = Some(frame);
++        if let Some(last) = self.last.replace(at) {
++            let gap = at.saturating_duration_since(last).as_secs_f32() * 1000.0;
++            w.gaps.push((gap, at.saturating_duration_since(first).as_secs_f64()));
++            if let Some(before) = self.last_gap.replace(gap) {
++                w.delta_sum += f64::from((gap - before).abs());
++                w.deltas += 1;
++            }
++            if self.recent.len() == RECENT {
++                self.recent.pop_front();
++            }
++            self.recent.push_back(gap);
++        }
++        if let Some(count) = count {
++            w.counts = Some(w.counts.map_or((count, count), |(from, _)| (from, count)));
++            self.last_count = Some(count);
++        }
++        if let Some(s) = shown.filter(|s| s.sync_qpc != 0) {
++            if let Some(before) = self.last_shown {
++                w.display = true;
++                let refreshes = s.sync_refresh.wrapping_sub(before.sync_refresh);
++                if refreshes > 0 && refreshes < 1 << 20 {
++                    w.ticks += s.sync_qpc - before.sync_qpc;
++                    w.refreshes += refreshes;
++                }
++                let presents = s.present.wrapping_sub(before.present);
++                let advanced = s.present_refresh.wrapping_sub(before.present_refresh);
++                if presents > 0 && presents < 1 << 20 && advanced < 1 << 20 {
++                    w.updates += 1;
++                    w.held += advanced.saturating_sub(presents);
++                    if !tearing {
++                        w.dropped += presents.saturating_sub(advanced);
++                    }
++                    if presents == 1 && advanced > 0 {
++                        w.display_gap_samples += 1;
++                        w.longest_display_gap_refreshes = w.longest_display_gap_refreshes.max(advanced);
++                    }
++                }
++            }
++            self.last_shown = Some(s);
++        }
++        if at.saturating_duration_since(since).as_secs_f64() < 1.0 {
++            return None;
++        }
++        self.since = Some(at);
++        let w = std::mem::take(&mut self.w);
++        let t = at.saturating_duration_since(first).as_secs_f64();
++        Some(self.line(t, w))
++    }
++
++    fn line(&self, t: f64, w: Window) -> String {
++        let median = median(&self.recent);
++        let mut hitches = 0;
++        let mut pauses = 0;
++        let mut longest = 0.0f32;
++        let mut events = Vec::new();
++        for &(gap, at) in &w.gaps {
++            longest = longest.max(gap);
++            let pause = gap > PAUSE_MS;
++            let hitch = gap > HITCH_MS && gap > HITCH_TIMES * median;
++            pauses += u32::from(pause);
++            hitches += u32::from(hitch);
++            if (pause || hitch) && events.len() < EVENTS {
++                events.push(format!("{at:.3}:{gap:.1}:{}", if pause { 'p' } else { 'h' }));
++            }
++        }
++        let variability = if w.deltas > 0 { w.delta_sum / f64::from(w.deltas) } else { 0.0 };
++        let generated = w
++            .counts
++            .map_or_else(|| "-".to_owned(), |(from, to)| (i64::from(to.wrapping_sub(from)) - i64::from(w.presents.saturating_sub(1))).max(0).to_string());
++        let display = if w.display && w.refreshes > 0 {
++            let period = w.ticks as f64 / self.qpc_hz * 1000.0 / f64::from(w.refreshes);
++            let display_longest = if w.display_gap_samples > 0 {
++                format!("{:.1}", f64::from(w.longest_display_gap_refreshes) * period)
++            } else {
++                "-".to_owned()
++            };
++            format!(
++                "display=dxgi updates={} display_gap_samples={} display_longest_ms={display_longest} held={} dropped={} refresh_ms={period:.2}",
++                w.updates,
++                w.display_gap_samples,
++                w.held,
++                w.dropped
++            )
++        } else {
++            "display=none updates=- display_gap_samples=- display_longest_ms=- held=- dropped=- refresh_ms=-".to_owned()
++        };
++        format!(
++            "smoothness: t={t:.3} presents={} title_frames={} repeated={} generated={generated} median_ms={median:.1} \
++             longest_ms={longest:.1} hitches={hitches} pauses={pauses} var_ms={variability:.2} {display} events={}",
++            w.presents,
++            w.title_frames,
++            w.repeated,
++            if events.is_empty() { "-".to_owned() } else { events.join(",") }
++        )
++    }
++}
++
++fn median(values: &VecDeque<f32>) -> f32 {
++    if values.is_empty() {
++        return 0.0;
++    }
++    let mut sorted: Vec<f32> = values.iter().copied().collect();
++    sorted.sort_unstable_by(f32::total_cmp);
++    sorted[sorted.len() / 2]
++}
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index 1d222b2..e1ea623 100644
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -30,6 +30,8 @@ mod taps;
+ mod playstation;
+ mod ps5_trigger;
+ mod script;
++/// Bench port: `LARP_KEYS`, `LARP_KEYS_FROM`, `LARP_KEYS_FILE` (and `DARNER_` twins).
++mod benchkeys;
+ mod sdl;
+ mod stats;
+ #[cfg(any(windows, test))]
+@@ -1867,15 +1869,20 @@ mod host {
+ 
+     /// Keys held down while our process has focus, none without it.
+     pub(super) fn keys() -> Vec<KeyState> {
++        // Scripted keys (bench port; empty unless `LARP_KEYS`/`LARP_KEYS_FILE` is set) count
++        // with or without focus.
++        let mut down = super::benchkeys::held();
+         if !focused() {
+-            return Vec::new();
++            return key_states(down.into_iter());
+         }
+         // Left/right modifier keys only, as devices report them; no mouse buttons (below 0x08).
+-        let held = (0x08..=0xFE_u8)
+-            .filter(|vk| !(0x10..=0x12).contains(vk))
++        let held: Vec<u8> = (0x08..=0xFE_u8)
++            .filter(|vk| !(0x10..=0x12).contains(vk) && !down.contains(vk))
+             // SAFETY: plain queries.
+-            .filter(|&vk| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0);
+-        key_states(held)
++            .filter(|&vk| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0)
++            .collect();
++        down.extend(held);
++        key_states(down.into_iter())
+     }
+ 
+     #[cfg(test)]
+diff --git a/crates/larp-hle/src/modules/gameinput/benchkeys.rs b/crates/larp-hle/src/modules/gameinput/benchkeys.rs
+new file mode 100644
+index 0000000..e513446
+--- /dev/null
++++ b/crates/larp-hle/src/modules/gameinput/benchkeys.rs
+@@ -0,0 +1,148 @@
++//! Scripted keys for unattended runs (bench port of Darner's `gameinput.rs`
++//! `scripted`/`live`, GPL-3.0). Nothing happens unless one of the variables is set.
++//!
++//! - `LARP_KEYS=<seconds>:<key>,<from>-<to>:<key>,...` holds each key 0.2 s
++//!   (or from..to) after input starts; with `LARP_KEYS_FROM=world`, after the
++//!   world's first frame (`larp_gpu::capture::world_since`), none before it.
++//! - `LARP_KEYS_FILE=<file>`: lines appended while the title runs, each
++//!   `<key> [<hold s> [<after s>]]`, read every 50 ms (lines there before the
++//!   run are skipped).
++//!
++//! Each `LARP_` name also accepts its `DARNER_` twin. Keys work with or
++//! without focus. Names: a letter, a digit, `Enter`, `Esc`, `Tab`, `Back`,
++//! `Space`, `Up`, `Down`, `Left`, `Right`.
++
++use std::sync::{LazyLock, Mutex};
++use std::time::{Duration, Instant};
++
++fn var(name: &str) -> Option<String> {
++    std::env::var(format!("LARP_{name}"))
++        .or_else(|_| std::env::var(format!("DARNER_{name}")))
++        .ok()
++}
++
++fn key_code(name: &str) -> Option<u8> {
++    Some(match name.trim() {
++        "Enter" => 0x0D,
++        "Esc" => 0x1B,
++        "Tab" => 0x09,
++        "Back" => 0x08,
++        "Space" => 0x20,
++        "Up" => 0x26,
++        "Down" => 0x28,
++        "Left" => 0x25,
++        "Right" => 0x27,
++        k if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => k.as_bytes()[0].to_ascii_uppercase(),
++        _ => return None,
++    })
++}
++
++/// The scripted keys held now (virtual keys).
++pub(super) fn held() -> Vec<u8> {
++    static SCRIPT: LazyLock<(Instant, bool, Vec<(Duration, Duration, u8)>)> = LazyLock::new(|| {
++        let list = var("KEYS").unwrap_or_default();
++        let keys = list.split(',').filter_map(|entry| {
++            let (at, key) = entry.split_once(':')?;
++            let vk = key_code(key)?;
++            let time = |t: &str| Duration::try_from_secs_f64(t.trim().parse().ok()?).ok();
++            let (from, to) = match at.split_once('-') {
++                Some((from, to)) => (time(from)?, time(to)?),
++                None => (time(at)?, time(at)? + Duration::from_millis(200)),
++            };
++            Some((from, to, vk))
++        });
++        let from_world = var("KEYS_FROM").is_some_and(|v| v.trim().eq_ignore_ascii_case("world"));
++        let keys: Vec<_> = keys.collect();
++        if !keys.is_empty() {
++            tracing::info!(keys = keys.len(), from_world, "scripted keys (LARP_KEYS)");
++        }
++        (Instant::now(), from_world, keys)
++    });
++    let (start, from_world, keys) = &*SCRIPT;
++    let mut down: Vec<u8> = Vec::new();
++    if !keys.is_empty() {
++        let base = if *from_world { larp_gpu::capture::world_since() } else { Some(*start) };
++        if let Some(base) = base {
++            let now = base.elapsed();
++            down.extend(keys.iter().filter(|&&(from, to, _)| (from..to).contains(&now)).map(|&(_, _, vk)| vk));
++        }
++    }
++    for vk in live() {
++        if !down.contains(&vk) {
++            down.push(vk);
++        }
++    }
++    down
++}
++
++struct LiveKey {
++    from: Instant,
++    hold: Duration,
++    vk: u8,
++}
++
++fn live_line(line: &str, read: Instant) -> Option<LiveKey> {
++    let mut words = line.split_whitespace();
++    let vk = key_code(words.next()?)?;
++    let mut seconds =
++        || words.next().and_then(|w| w.parse::<f64>().ok()).and_then(|s| Duration::try_from_secs_f64(s).ok());
++    let hold = seconds().unwrap_or(Duration::from_millis(200)).min(Duration::from_secs(60));
++    let after = seconds().unwrap_or_default().min(Duration::from_secs(600));
++    Some(LiveKey { from: read + after, hold, vk })
++}
++
++/// The keys `LARP_KEYS_FILE` holds now.
++fn live() -> Vec<u8> {
++    use std::io::{Read, Seek, SeekFrom};
++    static KEYS: Mutex<Vec<LiveKey>> = Mutex::new(Vec::new());
++    static STARTED: std::sync::Once = std::sync::Once::new();
++    STARTED.call_once(|| {
++        let Some(path) = var("KEYS_FILE") else { return };
++        tracing::info!(file = %path, "keys are read from a file as it grows (LARP_KEYS_FILE)");
++        let _ = std::thread::Builder::new().name("larp-keys-file".into()).spawn(move || {
++            let mut at = std::fs::metadata(&path).map_or(0, |m| m.len());
++            let mut rest = String::new();
++            loop {
++                std::thread::sleep(Duration::from_millis(50));
++                let Ok(mut file) = std::fs::File::open(&path) else { continue };
++                let len = file.metadata().map_or(0, |m| m.len());
++                if len < at {
++                    at = 0;
++                    rest.clear();
++                }
++                if len == at || file.seek(SeekFrom::Start(at)).is_err() {
++                    continue;
++                }
++                let mut bytes = Vec::new();
++                let Ok(n) = file.read_to_end(&mut bytes) else { continue };
++                at += n as u64;
++                rest.push_str(&String::from_utf8_lossy(&bytes));
++                let read = Instant::now();
++                let Some(end) = rest.rfind('\n') else { continue };
++                let lines: String = rest.drain(..=end).collect();
++                let mut keys = KEYS.lock().unwrap_or_else(|e| e.into_inner());
++                for line in lines.lines().filter(|l| !l.trim().is_empty()) {
++                    match live_line(line, read) {
++                        Some(key) => keys.push(key),
++                        None => tracing::warn!(line, "LARP_KEYS_FILE: not a key line"),
++                    }
++                }
++            }
++        });
++    });
++    let now = Instant::now();
++    let mut keys = KEYS.lock().unwrap_or_else(|e| e.into_inner());
++    keys.retain(|k| now < k.from + k.hold);
++    keys.iter().filter(|k| k.from <= now).map(|k| k.vk).collect()
++}
++
++#[cfg(test)]
++#[test]
++fn live_key_lines() {
++    let t = Instant::now();
++    let k = live_line("Enter", t).unwrap();
++    assert_eq!((k.vk, k.from, k.hold), (0x0D, t, Duration::from_millis(200)));
++    let k = live_line("Up 0.5 2", t).unwrap();
++    assert_eq!((k.vk, k.from, k.hold), (0x26, t + Duration::from_secs(2), Duration::from_millis(500)));
++    assert!(live_line("Shift", t).is_none());
++}
+-- 
+2.55.0.windows.5
+
