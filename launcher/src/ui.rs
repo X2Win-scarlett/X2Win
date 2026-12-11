@@ -1400,19 +1400,26 @@ impl App {
                 }
             });
             card(ui, "ENGINE", |ui| {
-                row(
-                    ui,
-                    "Emulator",
-                    "Automatic: X2Win (NVIDIA) on NVIDIA cards, X2Win (AMD) on AMD and other cards. X2Win CNF is X2Win's fork of CNF/LarpCity, the other NVIDIA choice",
-                    |ui| {
-                        // The old VIctory-NVIDIA only where it is still built (it can no longer be downloaded).
-                        if built.legacy || f.engine == 4 {
-                            segmented(ui, &mut f.engine, &["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)", "X2Win CNF", "VIctory-NVIDIA"], 770.0);
-                        } else {
-                            segmented(ui, &mut f.engine, &["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)", "X2Win CNF"], 620.0);
-                        }
-                    },
+                // The choices are wider than a row's control column: the name and hint on
+                // their own lines, the choices under them across the card (in a row they
+                // were drawn over the hint).
+                ui.label(egui::RichText::new("Emulator").font(semi(15.5)).color(TEXT));
+                ui.label(
+                    egui::RichText::new(
+                        "Automatic: X2Win (NVIDIA) on NVIDIA cards, X2Win (AMD) on AMD and other cards. X2Win CNF is X2Win's fork of CNF/LarpCity, the other NVIDIA choice",
+                    )
+                    .font(body(12.5))
+                    .color(DIM),
                 );
+                ui.add_space(8.0);
+                // The old VIctory-NVIDIA only where it is still built (it can no longer be downloaded).
+                let width = ui.available_width();
+                if built.legacy || f.engine == 4 {
+                    segmented(ui, &mut f.engine, &["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)", "X2Win CNF", "VIctory-NVIDIA"], width.min(770.0));
+                } else {
+                    segmented(ui, &mut f.engine, &["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)", "X2Win CNF"], width.min(620.0));
+                }
+                ui.add_space(8.0);
                 let (eng, why) = engine::resolve_with(engine::CHOICES[f.engine], &d.vendor, built);
                 ui.label(egui::RichText::new(format!("Plays with: {} ({why})", eng.name())).font(semi(13.5)).color(CYAN));
                 ui.label(
