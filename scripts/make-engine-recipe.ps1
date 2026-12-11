@@ -7,8 +7,9 @@
 #       -EngineRoot engines\cnf-larpcity -Recipe cnf-x2win -Name 'X2Win CNF' `
 #       -Sources https://git.larpcity.xyz/larpcity/larp -Bundle larp
 #
-# The base is the recipe's current base_commit unless -Base names another. Only *.patch files
-# and manifest.json in the folder are replaced; its README and anything else stay.
+# The base is the recipe's current base_commit unless -Base names another. Only the patch files
+# (named 0001-..., with the extension the recipe already uses: Darner's are .txt) and
+# manifest.json in the folder are replaced; its README and anything else stay.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$EngineRoot,
@@ -30,6 +31,9 @@ if (-not $Name) { $Name = $old.name }
 if (-not $Sources) { $Sources = @($old.sources) }
 if (-not $Bundle) { $Bundle = $old.bundle }
 if (-not $Name -or -not $Sources -or -not $Bundle) { throw 'The first recipe needs -Name, -Sources and -Bundle.' }
+# The extension the recipe's patches already have (Darner's are .txt), .patch for a new one.
+$ext = '.patch'
+if ($old.patches) { $e = [IO.Path]::GetExtension(@($old.patches)[0].file); if ($e) { $ext = $e } }
 
 if (@(git -C $engine status --porcelain --untracked-files=no).Count) { throw 'The engine checkout has uncommitted changes: commit them first.' }
 $Base = git -C $engine rev-parse --verify "$Base^{commit}"
@@ -66,8 +70,16 @@ try {
     $headTree = git -C $engine rev-parse 'HEAD^{tree}'
     if ($tree -ne $headTree) { throw "The patches make tree $tree, not HEAD's $headTree." }
 
-    Get-ChildItem -LiteralPath $folder -Filter '*.patch' | Remove-Item -Force
-    foreach ($f in $files) { Move-Item -LiteralPath $f.FullName -Destination $folder }
+    # The old set goes: the files its manifest names, and any numbered patch file left over.
+    foreach ($p in @($old.patches)) {
+        if ($p.file -and [IO.Path]::GetFileName($p.file) -eq $p.file) { Remove-Item -LiteralPath (Join-Path $folder $p.file) -ErrorAction SilentlyContinue }
+    }
+    Get-ChildItem -LiteralPath $folder -File | Where-Object { $_.Name -match '^\d{4}-' -and $_.Extension -in '.patch', $ext } | Remove-Item -Force
+    $names = foreach ($f in $files) {
+        $name = [IO.Path]::ChangeExtension($f.Name, $ext.TrimStart('.'))
+        Move-Item -LiteralPath $f.FullName -Destination (Join-Path $folder $name)
+        $name
+    }
     $manifest = [ordered]@{
         name          = $Name
         sources       = @($Sources)
@@ -75,8 +87,8 @@ try {
         base_commit   = $Base
         result_tree   = $headTree
         source_commit = (git -C $engine rev-parse HEAD)
-        patches       = @(foreach ($f in $files) {
-            [ordered]@{ file = $f.Name; sha256 = (Get-FileHash -LiteralPath (Join-Path $folder $f.Name) -Algorithm SHA256).Hash.ToLower() }
+        patches       = @(foreach ($name in $names) {
+            [ordered]@{ file = $name; sha256 = (Get-FileHash -LiteralPath (Join-Path $folder $name) -Algorithm SHA256).Hash.ToLower() }
         })
     }
     # UTF-8 without a byte-order mark, LF endings: the same bytes on every PC.
