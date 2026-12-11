@@ -155,6 +155,17 @@ fn cnf_command(engine: Engine, settings: &Settings, exe: &std::path::Path, log: 
     c.envs(crate::cnf::env(settings, &menu, &engine::dlss_dir(Engine::Cnf)));
     // Its own choice of saves (shared by default, as CNF's).
     c.env("LARP_DATA_DIR", crate::settings::saves_dir_for(settings, engine.saves_key()));
+    if engine == Engine::Vodka {
+        // Vodka reads Darner's key files (bindings.ini, bindings-driving.ini) as they are.
+        if let Some(walk) = crate::controls::darner_path().filter(|p| p.is_file()) {
+            let wheel = walk.with_file_name("bindings-driving.ini");
+            if wheel.is_file() {
+                c.env("LARP_MNK_BINDINGS_DRIVING", &wheel);
+            }
+            c.env("LARP_MNK_BINDINGS", walk);
+        }
+        c.env("LARP_STREAMLINE_DIR", engine::dlss_dir(Engine::Vodka));
+    }
     if let Ok(out) = std::fs::File::create(log) {
         if let Ok(err) = out.try_clone() {
             c.stdout(out).stderr(err);
