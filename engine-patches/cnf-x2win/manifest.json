@@ -5,8 +5,8 @@
                 ],
     "bundle":  "larp",
     "base_commit":  "cc87ef841f62ecbb421258c662a156ce0e08e13e",
-    "result_tree":  "7fb6c3bf50d0a77cb483e38ad0f3df3aef694313",
-    "source_commit":  "ca898e150ef33fd93b72d970cce10c31998e33c6",
+    "result_tree":  "46f534ac66d4815d4df9d27a3d8ee753bcb7b7a1",
+    "source_commit":  "d0c2f2181a2ff22a9852dc94c3537ec3f0ccbcde",
     "patches":  [
                     {
                         "file":  "0001-Bench-hooks-scripted-keys-smoothness-log-and-capture.patch",
@@ -139,6 +139,10 @@
                     {
                         "file":  "0033-Diagnostics-build-frame-generation-report-counts-the.patch",
                         "sha256":  "bfd87c5b8205055a17be54a7153724889aa88a4a44b3da8018644d6e654bd977"
+                    },
+                    {
+                        "file":  "0034-Global-tables-a-lock-per-block-by-default-LARP_TABLE.patch",
+                        "sha256":  "2147d07cfbf88d9439ad453944742a0e3669fbe1dea05fbcf70c8a1113fb0fcb"
                     }
                 ]
 }
