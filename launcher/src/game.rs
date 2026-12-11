@@ -4,7 +4,7 @@
 
 use crate::detect::{Detected, NO_WINDOW};
 use crate::engine::{self, Engine, NvidiaStart};
-use crate::settings::{Settings, data_dir, root};
+use crate::settings::{Settings, root};
 use std::os::windows::process::CommandExt;
 use std::process::{Child, Command};
 
@@ -94,6 +94,8 @@ pub fn start(settings: &mut Settings) -> Result<(Child, Engine), String> {
     if !last.is_empty() && engine::saves_key_of(&last) != engine.saves_key() {
         engine::back_up_saves(&stamp, engine).map_err(|e| format!("Could not copy your saves aside before changing engine: {e}"))?;
     }
+    // An engine with saves of its own starts from a copy of the shared ones (the first time).
+    engine::seed_own_saves(settings, engine).map_err(|e| format!("Could not copy your saves for this engine: {e}"))?;
     settings.set("LastEngine", engine.saves_key());
     settings.save().map_err(|e| format!("Could not save launcher.ini: {e}"))?;
     std::fs::create_dir_all(logs()).ok();
@@ -176,7 +178,7 @@ fn nvidia_start<'a>(
     let old = engine == Engine::Legacy;
     // Darner's switches are VIctory's renamed.
     let key = |darner: &'static str, victory: &'static str| if old { victory } else { darner };
-    let mut more: Vec<(&'static str, String)> = vec![(key("DARNER_DATA_DIR", "VICTORY_DATA_DIR"), data_dir().to_string_lossy().to_string())];
+    let mut more: Vec<(&'static str, String)> = vec![(key("DARNER_DATA_DIR", "VICTORY_DATA_DIR"), crate::settings::saves_dir_for(s, engine.saves_key()).to_string_lossy().to_string())];
     if !old {
         more.push(("DARNER_MNK", "1".to_owned()));
     }

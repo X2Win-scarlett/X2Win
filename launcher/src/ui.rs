@@ -361,6 +361,8 @@ struct Form {
     engine: usize,
     dlss: usize,
     frame_gen: usize,
+    /// launcher.ini's Saves_<key>: which saves each engine plays (absent: shared).
+    saves: std::collections::BTreeMap<String, String>,
 }
 
 const CONSOLES: [&str; 3] = ["auto", "series-x", "series-s"];
@@ -405,6 +407,7 @@ impl Form {
             engine: 0,
             dlss: 0,
             frame_gen: 0,
+            saves: Default::default(),
         }
     }
 
@@ -414,6 +417,7 @@ impl Form {
             engine: self.engine,
             dlss: self.dlss,
             frame_gen: self.frame_gen,
+            saves: self.saves.clone(),
             ..Form::recommended(d, self.game_path.clone(), self.grid_key.clone())
         }
     }
@@ -424,6 +428,12 @@ impl Form {
         f.engine = engine::CHOICES.iter().position(|c| *c == s.get("Engine")).unwrap_or(0);
         f.dlss = DLSS_MODES.iter().position(|m| *m == s.get("NvDlss")).unwrap_or(0);
         f.frame_gen = FRAME_GENS.iter().position(|n| *n == s.get("NvFrameGen")).unwrap_or(0);
+        f.saves = s
+            .values
+            .iter()
+            .filter(|(k, v)| k.starts_with("Saves_") && !v.trim().is_empty())
+            .map(|(k, v)| (k.clone(), v.trim().to_owned()))
+            .collect();
         if !s.custom() {
             return f;
         }
@@ -473,6 +483,11 @@ impl Form {
         s.set("Tuning", "auto");
         if self.engine > 0 {
             s.set("Engine", engine::CHOICES[self.engine]);
+        }
+        for (k, v) in &self.saves {
+            if v != "shared" {
+                s.set(k, v.as_str());
+            }
         }
         if self.dlss > 0 {
             s.set("NvDlss", DLSS_MODES[self.dlss]);
@@ -1422,8 +1437,45 @@ impl App {
                 ui.add_space(8.0);
                 let (eng, why) = engine::resolve_with(engine::CHOICES[f.engine], &d.vendor, built);
                 ui.label(egui::RichText::new(format!("Plays with: {} ({why})", eng.name())).font(semi(13.5)).color(CYAN));
+                {
+                    // Which saves this engine plays: the shared ones (the default), its own,
+                    // or another engine's own.
+                    let key = eng.saves_key();
+                    let slot = format!("Saves_{key}");
+                    let current = f.saves.get(&slot).cloned().unwrap_or_else(|| "shared".to_owned());
+                    let sets: Vec<(String, String)> = std::iter::once(("shared".to_owned(), "Shared saves (all builds)".to_owned()))
+                        .chain(engine::ALL.iter().map(|e| {
+                            let label = if e.saves_key() == key {
+                                format!("Its own saves ({})", e.name())
+                            } else {
+                                format!("{}'s own saves", e.name())
+                            };
+                            (e.saves_key().to_owned(), label)
+                        }))
+                        .collect();
+                    let shown = sets.iter().find(|(k, _)| *k == current).map(|(_, l)| l.clone()).unwrap_or_else(|| current.clone());
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(format!("{} plays:", eng.name())).font(body(13.0)).color(TEXT));
+                        egui::ComboBox::from_id_salt("saves_for_engine").selected_text(shown).width(300.0).show_ui(ui, |ui| {
+                            for (k, l) in &sets {
+                                if ui.selectable_label(current == *k, l).clicked() {
+                                    if k == "shared" {
+                                        f.saves.remove(&slot);
+                                    } else {
+                                        f.saves.insert(slot.clone(), k.clone());
+                                    }
+                                }
+                            }
+                        });
+                    });
+                    ui.label(
+                        egui::RichText::new("A set of saves other than the shared one starts as a copy of the shared saves.")
+                            .font(body(12.0))
+                            .color(DIM),
+                    );
+                }
                 ui.label(
-                    egui::RichText::new("They all read the same saves; they are copied aside each time the engine changes.")
+                    egui::RichText::new("They all play the shared saves unless you pick other saves for one (below); the saves are copied aside each time the engine changes.")
                         .font(body(13.0))
                         .color(DIM),
                 );

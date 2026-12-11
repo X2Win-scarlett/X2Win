@@ -108,6 +108,34 @@ fn toml_value(text: &str, key: &str) -> Option<String> {
     None
 }
 
+/// Which saves an engine plays (launcher.ini's `Saves_<key>`, by its
+/// [`crate::engine::Engine::saves_key`]): empty or `shared` for the shared saves (the
+/// default), else the key of the engine whose own saves it plays (its own, or another's).
+pub fn saves_choice(s: &Settings, key: &str) -> String {
+    let v = s.get(&format!("Saves_{key}")).trim().to_owned();
+    if v.is_empty() { "shared".to_owned() } else { v }
+}
+
+/// The folder of a set of saves: [`data_dir`] for `shared`, else `data-<set>` beside it.
+pub fn saves_set_dir(set: &str) -> PathBuf {
+    let shared = data_dir();
+    if set == "shared" {
+        return shared;
+    }
+    let name = shared.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "data".to_owned());
+    shared.with_file_name(format!("{name}-{set}"))
+}
+
+/// Where an engine's saves (and its menu's settings) are, as [`saves_choice`] says.
+pub fn saves_dir_for(s: &Settings, key: &str) -> PathBuf {
+    saves_set_dir(&saves_choice(s, key))
+}
+
+/// [`saves_dir_for`] with launcher.ini read now.
+pub fn saves_dir(key: &str) -> PathBuf {
+    saves_dir_for(&Settings::load(), key)
+}
+
 /// Where the saves are: VICTORY_DATA_DIR, else victory.toml's data_dir, else
 /// the emulator's default (%LOCALAPPDATA%\victory\data). Both engines use it.
 pub fn data_dir() -> PathBuf {
@@ -123,6 +151,22 @@ pub fn data_dir() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saves_are_shared_unless_an_engine_picks_another_set() {
+        let mut s = Settings::default();
+        assert_eq!(saves_choice(&s, "cnf"), "shared");
+        assert_eq!(saves_dir_for(&s, "cnf"), data_dir());
+        s.set("Saves_cnf", "cnf");
+        s.set("Saves_darner", "cnf");
+        let own = saves_dir_for(&s, "cnf");
+        assert_ne!(own, data_dir());
+        assert_eq!(own.parent(), data_dir().parent());
+        assert!(own.file_name().unwrap().to_string_lossy().ends_with("-cnf"));
+        assert_eq!(saves_dir_for(&s, "darner"), own, "one engine can play another's saves");
+        s.set("Saves_cnf", "shared");
+        assert_eq!(saves_dir_for(&s, "cnf"), data_dir());
+    }
 
     #[test]
     fn reads_what_it_writes() {

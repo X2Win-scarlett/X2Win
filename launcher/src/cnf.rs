@@ -16,7 +16,7 @@
 //! X2Win controls ([`write_controls`]).
 
 use crate::engine::{self, Engine};
-use crate::settings::{Settings, data_dir, root};
+use crate::settings::{Settings, root};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -35,7 +35,7 @@ pub fn exe() -> Option<PathBuf> {
 
 /// Where its menu (F10) keeps its settings: beside the saves.
 pub fn settings_file() -> PathBuf {
-    data_dir().join(TITLE).join("settings.ini")
+    crate::settings::saves_dir(crate::engine::Engine::Cnf.saves_key()).join(TITLE).join("settings.ini")
 }
 
 /// X2Win (NVIDIA)'s own files: %LOCALAPPDATA%\x2win\cnf.
@@ -101,7 +101,7 @@ pub fn console(s: &Settings, menu: &BTreeMap<String, String>) -> &'static str {
 /// - where the saves, the cache and NVIDIA's files are.
 pub fn env(s: &Settings, menu: &BTreeMap<String, String>, dlss_dir: &Path) -> Vec<(&'static str, String)> {
     let mut v: Vec<(&'static str, String)> = vec![
-        ("LARP_DATA_DIR", data_dir().to_string_lossy().to_string()),
+        ("LARP_DATA_DIR", crate::settings::saves_dir_for(s, crate::engine::Engine::Cnf.saves_key()).to_string_lossy().to_string()),
         ("LARP_CACHE_DIR", cache_dir().to_string_lossy().to_string()),
         ("LARP_CONTROLS", "mnk".to_owned()),
         // The smoothness line a second and the frame times every 5 s: hitches in play are found
@@ -454,7 +454,7 @@ mod tests {
         assert_eq!(get("LARP_SKIP_INTRO"), Some("1"));
         assert_eq!(get("LARP_SKIP_BINK"), None, "the TVs' shows play");
         assert_eq!(get("LARP_DLSS_PATH"), None, "a folder that is not there is not passed");
-        assert_eq!(get("LARP_DATA_DIR").map(PathBuf::from), Some(data_dir()), "X2Win's own saves");
+        assert_eq!(get("LARP_DATA_DIR").map(PathBuf::from), Some(crate::settings::data_dir()), "X2Win's own saves");
 
         let mut s = Settings::default();
         s.set("NvFrameGen", "2");

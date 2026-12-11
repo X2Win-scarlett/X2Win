@@ -32,6 +32,9 @@ pub enum Engine {
 /// "darner" (CNF's main days) is read as "nvidia".
 pub const CHOICES: [&str; 5] = ["auto", "x2win", "nvidia", "cnf", "victory-nvidia"];
 
+/// Every engine, for the saves picker.
+pub const ALL: [Engine; 4] = [Engine::X2Win, Engine::Nvidia, Engine::Cnf, Engine::Legacy];
+
 impl Engine {
     /// Its Engine value in launcher.ini.
     #[allow(dead_code)]
@@ -177,7 +180,7 @@ pub fn resolve(s: &Settings) -> (Engine, &'static str) {
 /// <engine> when the engine changes, so a save one engine cannot read is not
 /// lost. Returns where they went.
 pub fn back_up_saves(stamp: &str, to: Engine) -> std::io::Result<Option<PathBuf>> {
-    let data = data_dir();
+    let data = crate::settings::saves_dir(to.saves_key());
     let backup = data.join("x2win-save-backups").join(format!("{stamp} before {}", to.name()));
     let mut any = false;
     let Ok(titles) = std::fs::read_dir(&data) else { return Ok(None) };
@@ -189,6 +192,32 @@ pub fn back_up_saves(stamp: &str, to: Engine) -> std::io::Result<Option<PathBuf>
         }
     }
     Ok(any.then_some(backup))
+}
+
+/// For an engine set to play a set of saves other than the shared one: that set's folder,
+/// made the first time from a copy of the shared saves and menu settings (not their
+/// backups). The saves are the same files for every engine (each reads the title's own
+/// save format), so a copy is all the conversion it takes.
+pub fn seed_own_saves(s: &Settings, e: Engine) -> std::io::Result<()> {
+    let own = crate::settings::saves_dir_for(s, e.saves_key());
+    let shared = data_dir();
+    if own == shared || own.exists() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&own)?;
+    let Ok(entries) = std::fs::read_dir(&shared) else { return Ok(()) };
+    for entry in entries.flatten() {
+        if entry.file_name() == "x2win-save-backups" {
+            continue;
+        }
+        let target = own.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }
 
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
