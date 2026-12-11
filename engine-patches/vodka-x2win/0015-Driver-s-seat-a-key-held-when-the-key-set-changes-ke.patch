@@ -1,0 +1,115 @@
+From 8aed7eed1faf47d0a47347fa7f0f2350e4d2baac Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 22:29:54 -0500
+Subject: [PATCH] Driver's seat: a key held when the key set changes keeps its
+ control
+
+Holding Q (the D-pad's left in the driving set) opens the radio wheel; the
+wheel switched the seat to the on-foot keys, where Q is RB, so the radio
+closed and the car fired. A key already held when a wheel, the phone or the
+map opens or closes now stands for the new set's key of the same control
+until it is let go. Getting in latches nothing.
+
+Vodka port: ported into vodka's mnk.rs sample(): only active with a driving set and in the driver's seat; otherwise the keys pass borrowed (no lock, no copy). (0018, the phone and map taking on-foot keys, and 0024, shops and pause menu, are in the 0010 port.)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-hle/src/modules/gameinput/mnk.rs | 78 ++++++++++++++++++++
+ 1 file changed, 78 insertions(+)
+
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index 4d82e3df3c570c61874c5aac0b0f68316ecc1c46..3f261b41856cd60ee6a5c484b0f57f2ffae4e303 100644
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -1574,6 +1574,11 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+         _ => (false, false),
+     };
+     note_at_wheel(at_wheel, in_seat);
++    // A key held when the seat's key set changes keeps doing what it did until it is let go:
++    // holding Q (the D-pad's left in the driving set) opens the radio wheel, and the wheel
++    // taking the on-foot keys turned that Q into RB, closing the radio and firing.
++    let keys_now = latch_held_keys(keys, full, at_wheel, in_seat);
++    let keys: &[KeyState] = &keys_now;
+     let b: &Bindings = match b.at_wheel.as_deref() {
+         Some(wheel) if at_wheel => wheel,
+         _ => b,
+@@ -1718,6 +1723,79 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+ }
+ 
+ 
++/// A mouse button's or the wheel's key (not a keyboard key's).
++fn is_mouse_button(vk: u8) -> bool {
++    matches!(vk, 1 | 2 | 4 | 5 | 6 | WHEEL_UP | WHEEL_DOWN)
++}
++
++/// Left, right and plain Shift, Ctrl and Alt as one key, as the bindings name them.
++fn generic_vk(vk: u8) -> u8 {
++    match vk {
++        0xA0 | 0xA1 => 0x10,
++        0xA2 | 0xA3 => 0x11,
++        0xA4 | 0xA5 => 0x12,
++        v => v,
++    }
++}
++
++/// X2Win: the keys as the driver's seat's key set in use should read them: a key already held
++/// when the set changed (a wheel, the phone, the map or a menu opening or closing) stands for
++/// the key bound to the same control in the new set until it is released, or for nothing when
++/// the new set has no key for that control. `full` is the on-foot set, its `at_wheel` the
++/// driving one; outside the driver's seat, or with one set, the keys pass as they are (no lock,
++/// no copy: every input poll comes here).
++fn latch_held_keys<'k>(
++    keys: &'k [KeyState],
++    full: &Bindings,
++    at_wheel: bool,
++    in_seat: bool,
++) -> std::borrow::Cow<'k, [KeyState]> {
++    use std::borrow::Cow;
++    // Without a driving set nothing latches.
++    if full.at_wheel.is_none() {
++        return Cow::Borrowed(keys);
++    }
++    // (the set the keys were last read with in the seat, `None` out of it: true = driving;
++    // the latched keys; the set they belong to). Getting in latches nothing: only a menu
++    // opening or closing in the seat does.
++    static LATCH: Mutex<(Option<bool>, Vec<u8>, bool)> = Mutex::new((None, Vec::new(), false));
++    let mut l = LATCH.lock().unwrap_or_else(|e| e.into_inner());
++    let Some(wheel) = full.at_wheel.as_deref().filter(|_| in_seat) else {
++        *l = (None, Vec::new(), at_wheel);
++        return Cow::Borrowed(keys);
++    };
++    if l.0.is_none() {
++        *l = (Some(at_wheel), Vec::new(), at_wheel);
++    }
++    if l.0 != Some(at_wheel) {
++        l.2 = l.0 == Some(true);
++        l.1 = keys.iter().map(|k| k.virtual_key).collect();
++        l.0 = Some(at_wheel);
++    }
++    l.1.retain(|&vk| keys.iter().any(|k| k.virtual_key == vk));
++    if l.1.is_empty() || l.2 == at_wheel {
++        return Cow::Borrowed(keys);
++    }
++    let (from, to) = if l.2 { (wheel, full) } else { (full, wheel) };
++    let (from, to) = (bound_keys_of(from), bound_keys_of(to));
++    let mut out = Vec::with_capacity(keys.len());
++    for k in keys {
++        if !l.1.contains(&k.virtual_key) {
++            out.push(*k);
++            continue;
++        }
++        let vk = generic_vk(k.virtual_key);
++        let control = from.iter().find(|(_, vks)| vks.contains(&vk)).map(|(c, _)| *c);
++        let stand_in = control
++            .and_then(|c| to.iter().find(|(c2, _)| *c2 == c))
++            .and_then(|(_, vks)| vks.iter().copied().find(|&v| !is_mouse_button(v)));
++        if let Some(v) = stand_in {
++            out.push(KeyState { virtual_key: v, ..*k });
++        }
++    }
++    Cow::Owned(out)
++}
++
+ /// X2Win, `LARP_HUD_LOG=1`: logs each HUD component the title shows or hides, by name hash,
+ /// to find the ones the keys should follow (the phone, the wheel). One relaxed read otherwise.
+ fn log_hud_changes() {

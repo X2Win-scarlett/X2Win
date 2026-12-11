@@ -96,6 +96,25 @@ try {
         }
     }
 
+    # X2Win Vodka, the same way (engines\vodka-x2win, engine-patches\vodka-x2win).
+    $vodka = Join-Path $root 'engines\vodka-x2win'
+    if ((Test-Path (Join-Path $vodka '.git')) -and (Touched '^(engine-patches/vodka-x2win/|scripts/(make-icon|apply-engine-fixes|upgrade-engine)\.ps1$|launcher/logo/)')) {
+        Say step 'Checking X2Win Vodka against the new recipe'
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'upgrade-engine.ps1') -EngineRoot $vodka -Recipe vodka-x2win 2>&1 | ForEach-Object { "$_" }
+        $build = $LASTEXITCODE -eq 0
+        if ($LASTEXITCODE -eq 2) { Say note 'X2Win Vodka here has its own changes: kept as it is, and not rebuilt.' }
+        elseif (-not $build) { Say note 'X2Win Vodka kept its earlier version (the new recipe could not be applied).' }
+        if ($build) {
+            Say step 'Building X2Win Vodka (about 10 minutes)'
+            $icon = Join-Path $root 'target\x2win-icon\x2win.ico'
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'make-icon.ps1') -Out $icon 2>&1 | ForEach-Object { "$_" }
+            $env:LARP_ICON = $icon; $env:LARP_PRODUCT_NAME = 'X2Win VODKA'
+            Push-Location $vodka
+            try { cargo build --locked --release -p larp 2>&1 | ForEach-Object { "$_" } } finally { Pop-Location; Remove-Item Env:LARP_ICON, Env:LARP_PRODUCT_NAME -ErrorAction SilentlyContinue }
+            if ($LASTEXITCODE -ne 0) { Say note 'X2Win Vodka did not build: the earlier build stays.' }
+        }
+    }
+
     $restart = $false
     if (Touched '^(launcher/|crates/victory-gpu/src/controls\.rs$|scripts/build-launcher\.ps1$)') {
         Say step 'Building the launcher'

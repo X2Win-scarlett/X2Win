@@ -1,0 +1,131 @@
+From d4d353ffa21ccbdf381065e280fe160bf87cf388 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 22:30:34 -0500
+Subject: [PATCH] Scroll wheel zooms scopes and binoculars while aiming
+
+GTA VI zooms a scope with the D-pad's up / down held. While the left trigger
+is held (aiming), each wheel notch now holds up (in) or down (out) for
+150 ms; not aiming, the wheel is still the D-pad's left / right.
+
+Vodka port: adapted to vodka's wheel: while aiming (in the world, left trigger held, no radial wheel) wheel_scroll() feeds the zoom instead of vodka's wheel keys and native weapon switch; lock-free atomics, one relaxed load per sample when not aiming.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-hle/src/modules/gameinput/mnk.rs | 75 ++++++++++++++++++--
+ 1 file changed, 68 insertions(+), 7 deletions(-)
+
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index 3f261b41856cd60ee6a5c484b0f57f2ffae4e303..f352c38692e74bf0ebb5c17e13569300f1d82099 100644
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -187,11 +187,56 @@ fn wheel() -> MutexGuard<'static, Wheel> {
+ /// and keyboard is on, the window has the focus and F10 is closed.
+ pub(crate) fn wheel_scroll(hwnd: HWND, delta: i32) {
+     if enabled() && !MENU_OPEN.load(Relaxed) && unsafe { wm::GetForegroundWindow() } == hwnd {
++        // X2Win: aiming, the wheel zooms the scope or binoculars instead.
++        if AIMING.load(Relaxed) {
++            zoom_scroll(delta, zoom_now_us());
++            return;
++        }
+         wheel().scroll(delta);
+         crate::native_actions::note_wheel(delta);
+     }
+ }
+ 
++/// X2Win: the last input sample was aiming (in the world, the left trigger held, no wheel).
++static AIMING: AtomicBool = AtomicBool::new(false);
++/// X2Win: the D-pad bit the wheel holds for zoom ([`UP`] in, [`DOWN`] out), and until when (µs).
++static ZOOM_BIT: AtomicU32 = AtomicU32::new(0);
++static ZOOM_UNTIL: AtomicU64 = AtomicU64::new(0);
++/// How long one notch of the wheel holds the D-pad's up or down while aiming (GTA VI zooms a
++/// scope while it is held).
++const WHEEL_ZOOM_HOLD_US: u64 = 150_000;
++
++fn zoom_now_us() -> u64 {
++    static START: OnceLock<Instant> = OnceLock::new();
++    START.get_or_init(Instant::now).elapsed().as_micros() as u64
++}
++
++/// A wheel delta while aiming: each notch holds up (in) or down (out) a further
++/// [`WHEEL_ZOOM_HOLD_US`]; a turn the other way starts over.
++fn zoom_scroll(delta: i32, now_us: u64) {
++    if delta == 0 {
++        return;
++    }
++    let bit = if delta > 0 { UP } else { DOWN };
++    let notches = u64::from(delta.unsigned_abs()).div_ceil(WHEEL_DELTA as u64).max(1);
++    let until = ZOOM_UNTIL.load(Relaxed);
++    let from = if ZOOM_BIT.load(Relaxed) == bit { until.max(now_us) } else { now_us };
++    ZOOM_BIT.store(bit, Relaxed);
++    ZOOM_UNTIL.store(from + notches * WHEEL_ZOOM_HOLD_US, Relaxed);
++}
++
++/// The D-pad bit the wheel's zoom holds at `now_us` while `aiming`; not aiming ends it.
++fn zoom_buttons(aiming: bool, now_us: u64) -> u32 {
++    if !aiming {
++        if ZOOM_BIT.load(Relaxed) != 0 {
++            ZOOM_BIT.store(0, Relaxed);
++        }
++        return 0;
++    }
++    let bit = ZOOM_BIT.load(Relaxed);
++    if bit != 0 && now_us < ZOOM_UNTIL.load(Relaxed) { bit } else { 0 }
++}
++
+ /// True while mouse button `vk` (`1..=6`) is held in-world (combining `WM_*BUTTONDOWN`
+ /// latching with live `GetAsyncKeyState` while respecting `SWALLOWED` and UI focus).
+ pub(crate) fn mouse_button_held(vk: u8) -> bool {
+@@ -1708,7 +1753,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+     let sprint_wanted = ui == UiMode::None && !driving && moving && b.sprint.iter().copied().any(&held);
+     let sprint_buttons = lock_sprint().step(sprint_wanted, now, b.sprint_mode);
+ 
+-    Some(eval_pad(
++    let mut pad = eval_pad(
+         b,
+         held,
+         keys,
+@@ -1719,15 +1764,17 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+         ui_pad,
+         sprint_buttons,
+         m.stick,
+-    ))
++    );
++    // X2Win: the scroll wheel zooms a scope or the binoculars while aiming ([`wheel_scroll`]).
++    let aiming = ui == UiMode::None && !radial_wheel && pad.left_trigger > 0.5;
++    if AIMING.load(Relaxed) != aiming {
++        AIMING.store(aiming, Relaxed);
++    }
++    pad.buttons |= zoom_buttons(aiming, zoom_now_us());
++    Some(pad)
+ }
+ 
+ 
+-/// A mouse button's or the wheel's key (not a keyboard key's).
+-fn is_mouse_button(vk: u8) -> bool {
+-    matches!(vk, 1 | 2 | 4 | 5 | 6 | WHEEL_UP | WHEEL_DOWN)
+-}
+-
+ /// Left, right and plain Shift, Ctrl and Alt as one key, as the bindings name them.
+ fn generic_vk(vk: u8) -> u8 {
+     match vk {
+@@ -2042,6 +2089,20 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam:
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn aiming_the_wheel_holds_the_dpad_up_or_down_for_zoom() {
++        assert_eq!(zoom_buttons(false, 0), 0);
++        zoom_scroll(120, 1_000_000);
++        assert_eq!(zoom_buttons(true, 1_100_000), UP);
++        assert_eq!(zoom_buttons(true, 1_200_000), 0);
++        zoom_scroll(-240, 2_000_000);
++        assert_eq!(zoom_buttons(true, 2_250_000), DOWN);
++        assert_eq!(zoom_buttons(true, 2_350_000), 0);
++        zoom_scroll(-120, 3_000_000);
++        assert_eq!(zoom_buttons(false, 3_050_000), 0, "letting go of aim ends the zoom");
++        assert_eq!(zoom_buttons(true, 3_060_000), 0);
++    }
++
+     fn ks(vk: u8) -> KeyState {
+         KeyState { virtual_key: vk, ..Default::default() }
+     }

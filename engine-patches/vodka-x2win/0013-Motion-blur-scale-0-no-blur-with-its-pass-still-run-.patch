@@ -1,0 +1,29 @@
+From af6c9e6b42cbd97bf53cbe45b2639e503a175317 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 22:28:43 -0500
+Subject: [PATCH] Motion blur scale 0: no blur with its pass still run (Motion
+ blur off skips the pass and breaks what follows it)
+
+Vodka port: applied as is.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-game/src/settings.rs | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index 9855454f227084bfe6be0c3bf54cdee5c68e15c2..7ed4d273b3d2f7e090267364b9fa9b8c09e615e0 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -700,9 +700,9 @@ pub const SETTINGS: &[Setting] = &[
+         key: "motion_blur_scale",
+         page: Page::Picture,
+         label: "Motion blur scale",
+-        about: "Strength of the motion blur, a factor on its length (the title's default is 1).",
++        about: "Strength of the motion blur, a factor on its length (the title's default is 1). 0: no blur, with the blur's pass still run (Motion blur off skips it, and with it what the picture after it needs).",
+         target: field(0x574, Kind::F32),
+-        choices: &[c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.5", 1.5), c("2", 2.0)],
++        choices: &[c("0", 0.0), c("0.25", 0.25), c("0.5", 0.5), c("0.75", 0.75), c("1", 1.0), c("1.5", 1.5), c("2", 2.0)],
+         when: When::Now,
+         env: None,
+     },

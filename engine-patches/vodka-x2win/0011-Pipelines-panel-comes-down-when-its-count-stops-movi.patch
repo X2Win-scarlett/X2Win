@@ -1,0 +1,49 @@
+From ec10c5288d40462cb8e5c3254f37ce2736559b34 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 22:28:04 -0500
+Subject: [PATCH] Pipelines panel comes down when its count stops moving for 3
+ s
+
+It stayed on screen at its last numbers when a few pipelines were left waiting.
+
+Vodka port: applied to vodka's progress thread; the test hunk (the stand-in's ambient field) comes with 0012.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/pipeline/make.rs | 16 +++++++++++++++-
+ 1 file changed, 15 insertions(+), 1 deletion(-)
+
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index 56cfbd962c8dbf46e7be3f68166ee799e6fb6606..a2f952a9ddf52612894483c00d6bc5b19aaa80c0 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -1107,6 +1107,11 @@ fn progress() {
+         let mut batch_from = FINISHED.load(Ordering::Relaxed);
+         let mut empty_since: Option<Instant> = None;
+         let mut shown: Option<(u64, u64)> = None;
++        // X2Win: the panel comes down when the count stops moving for STALE (a few pipelines
++        // left waiting on something kept it up at its last numbers), and comes back when it moves.
++        const STALE: Duration = Duration::from_secs(3);
++        let mut moved: (u64, Instant) = (0, Instant::now());
++        let mut stale = false;
+         loop {
+             std::thread::sleep(Duration::from_millis(250));
+             let waiting = WAITING.load(Ordering::Relaxed);
+@@ -1134,7 +1139,16 @@ fn progress() {
+             // X2Win: in play (the title no longer held at its menu) a batch is shown only when it
+             // is large: a room's or a show's few hundred pipelines load in the background, and the
+             // panel coming up over and over was noise to the player (2026-12-08).
+-            if (hold || of >= SHOWN_IN_PLAY_FROM) && shown != Some((made, of)) {
++            if made != moved.0 {
++                moved = (made, Instant::now());
++                stale = false;
++            } else if !stale && moved.1.elapsed() >= STALE {
++                stale = true;
++                if shown.take().is_some() {
++                    crate::overlay::hide_top();
++                }
++            }
++            if !stale && (hold || of >= SHOWN_IN_PLAY_FROM) && shown != Some((made, of)) {
+                 shown = Some((made, of));
+                 crate::overlay::show_at_top(progress_panel(made, of));
+             }

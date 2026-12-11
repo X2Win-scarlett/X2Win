@@ -1,0 +1,199 @@
+From c6d80ddd2dce71d8e402471079e5b945140333fc Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 22:22:58 -0500
+Subject: [PATCH] Frame generation settings: method, multiplier, adaptive
+ target, latency, AML
+
+Defaults are SMAI, 4x, adaptive to 180 fps, low latency and AML on.
+
+Vodka port: adapted to vodka's settings table (its XeSS choice for frame_generator kept). Vodka's F10 menu lists settings by page, with no LarpCity look.rs layout, so the look.rs hunk is dropped; the four settings show on the Picture page after frame_generator.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-game/src/settings.rs | 80 +++++++++++++++++++++++++++++++-
+ crates/larp-hle/src/settings.rs  | 25 ++++++++++
+ 2 files changed, 104 insertions(+), 1 deletion(-)
+
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index 58fc61e997da3c62b380249d994c68774d181ff1..71e8c652353610975386eabae2e103d3faa80c62 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -49,6 +49,17 @@ pub enum Target {
+     FrameGeneration,
+     /// What generates them (`larp_gpu::dlssfg`): 1 DLSS, 2 FSR.
+     FrameGenerator,
++    /// X2Win: the DLSS 5 SUITE's way of making them (`larp_gpu::xfg`): 0 dlss
++    /// (the generator above), 1 repeat, 2 crossfade, 3 memc, 4 dis, 5 blur,
++    /// 6 spacewarp, 7 smfg, 8 smai.
++    FrameGenMethod,
++    /// X2Win: Adaptive MFG's frames a second (`larp_gpu::xfg`), 0 a fixed
++    /// multiplier.
++    FrameGenTargetFps,
++    /// X2Win: low-latency pacing of the generated frames (`larp_gpu::xfg`).
++    FrameGenLowLatency,
++    /// X2Win: Adaptive Motion Learning (`larp_gpu::xfg::aml`).
++    FrameGenAml,
+     /// The levels below the title's choice every streamed texture is asked
+     /// for (`larp_gpu::cardmem` `ask_texture_drop`): 0 to 2.
+     TextureDetail,
+@@ -93,6 +104,9 @@ impl Target {
+             Target::Reflex => Some("on"),
+             Target::FrameGeneration => Some("off"),
+             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
++            Target::FrameGenMethod => Some("smai"),
++            Target::FrameGenTargetFps => Some("180"),
++            Target::FrameGenLowLatency | Target::FrameGenAml => Some("on"),
+             Target::TextureDetail => Some("full"),
+             Target::FirstPerson => Some("off"),
+             Target::RayTracing => Some("on"),
+@@ -116,6 +130,10 @@ impl Target {
+             | Target::RayReconstruction
+             | Target::FrameGeneration
+             | Target::FrameGenerator
++            | Target::FrameGenMethod
++            | Target::FrameGenTargetFps
++            | Target::FrameGenLowLatency
++            | Target::FrameGenAml
+             | Target::TextureDetail
+             | Target::FirstPerson
+             | Target::RayTracing
+@@ -425,7 +443,7 @@ pub const SETTINGS: &[Setting] = &[
+         key: "frame_generation",
+         page: Page::Picture,
+         label: "Frame generation",
+-        about: "Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling.",
++        about: "Pictures generated between the title's frames: one, two or three to each (2x to 4x; FSR is 2x; XeSS is 2x on NVIDIA/AMD and up to 4x on Intel Arc). Needs DLSS, FSR or XeSS upscaling; the DLSS 5 SUITE's methods (Frame generation method) need none.",
+         target: Target::FrameGeneration,
+         choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0)],
+         when: When::Now,
+@@ -441,6 +459,66 @@ pub const SETTINGS: &[Setting] = &[
+         when: When::Now,
+         env: Some("LARP_FRAME_GENERATOR"),
+     },
++    Setting {
++        key: "frame_gen_method",
++        page: Page::Picture,
++        label: "Frame generation method",
++        about: "How the pictures between the title's frames are made (X2Win, from the DLSS 5 SUITE): dlss is the frame generator above; repeat, crossfade, memc, dis, blur and spacewarp are the Suite's own; smfg is NODIX-TECH's SMFG 1.3 and smai its SMFG Net (a small network run on the card). The Suite's methods need no upscaler and run on any card.",
++        target: Target::FrameGenMethod,
++        choices: &[
++            c("dlss", 0.0),
++            c("repeat", 1.0),
++            c("crossfade", 2.0),
++            c("memc", 3.0),
++            c("dis", 4.0),
++            c("blur", 5.0),
++            c("spacewarp", 6.0),
++            c("smfg", 7.0),
++            c("smai", 8.0),
++        ],
++        when: When::Now,
++        env: Some("LARP_FRAME_GEN_METHOD"),
++    },
++    Setting {
++        key: "frame_gen_target_fps",
++        page: Page::Picture,
++        label: "Frame generation target FPS",
++        about: "Adaptive MFG (the Suite's methods): only as many pictures are generated as reach this many frames a second, at an even beat, up to the multiplier above. fixed: always the multiplier.",
++        target: Target::FrameGenTargetFps,
++        choices: &[
++            c("fixed", 0.0),
++            c("60", 60.0),
++            c("90", 90.0),
++            c("120", 120.0),
++            c("144", 144.0),
++            c("165", 165.0),
++            c("180", 180.0),
++            c("240", 240.0),
++            c("360", 360.0),
++        ],
++        when: When::Now,
++        env: Some("LARP_FRAME_GEN_TARGET_FPS"),
++    },
++    Setting {
++        key: "frame_gen_low_latency",
++        page: Page::Picture,
++        label: "Frame generation low latency",
++        about: "The Suite's Low Latency for its methods: each pair's pictures are held back by the median of what recent pairs needed rather than the most (a pair now and then shown a little late), and the pacing thread runs above normal priority.",
++        target: Target::FrameGenLowLatency,
++        choices: SWITCH,
++        when: When::Now,
++        env: Some("LARP_FRAME_GEN_LOW_LATENCY"),
++    },
++    Setting {
++        key: "frame_gen_aml",
++        page: Page::Picture,
++        label: "Adaptive Motion Learning",
++        about: "The Suite's Adaptive Motion Learning: how the mouse turns the picture is learnt while you play, and SMFG's search is told where the picture as a whole is expected to have gone.",
++        target: Target::FrameGenAml,
++        choices: SWITCH,
++        when: When::Now,
++        env: Some("LARP_FRAME_GEN_AML"),
++    },
+     Setting {
+         key: "reflex",
+         page: Page::Picture,
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index 33102f631766e02f705cb498ac3c1a4eeea12069..fd03166497eccab1c39ffeae9a878937d944eb6c 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -232,6 +232,14 @@ fn env(s: &Setting) -> Option<(String, f64)> {
+             }
+             _ => None,
+         },
++        // X2Win, the DLSS 5 SUITE's frame generation (`larp_gpu::xfg`): a
++        // method by its name or number, a target by its number (any from 30
++        // to 1000, or off / fixed / 0), a switch.
++        Target::FrameGenMethod => larp_gpu::xfg::Method::parse(&text).map(|m| f64::from(m as u32)),
++        Target::FrameGenTargetFps => larp_gpu::xfg::parse_target_fps(&text).map(f64::from),
++        Target::FrameGenLowLatency | Target::FrameGenAml => {
++            larp_gpu::xfg::parse_switch(&text).map(|on| if on { 1.0 } else { 0.0 })
++        }
+         Target::DrawScale => parse_scale_env(&text, 0.20, 1.50),
+         Target::CrowdDensity | Target::TrafficDensity => parse_scale_env(&text, 0.0, 1.50),
+     };
+@@ -263,6 +271,12 @@ fn ours(target: Target, value: Option<f64>) {
+         Target::Sharpener => larp_gpu::sharpen::ask_mode(value.unwrap_or(0.0) as u32),
+         Target::RayReconstruction => larp_gpu::rr::ask(value.map(|v| v != 0.0)),
+         Target::FrameGenerator => larp_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
++        Target::FrameGenMethod => {
++            larp_gpu::xfg::ask_method(value.and_then(|v| larp_gpu::xfg::Method::from_index(v as u32)))
++        }
++        Target::FrameGenTargetFps => larp_gpu::xfg::ask_target_fps(value.map(|v| v as u32)),
++        Target::FrameGenLowLatency => larp_gpu::xfg::ask_low_latency(value.map(|v| v >= 0.5)),
++        Target::FrameGenAml => larp_gpu::xfg::ask_aml(value.map(|v| v >= 0.5)),
+         Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
+         Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
+         Target::RayTracing => larp_gpu::rayswitch::ask_off(value.is_some_and(|v| v < 0.5)),
+@@ -297,6 +311,9 @@ fn ours_status(target: Target) -> String {
+         Target::Sharpening | Target::Sharpener => larp_gpu::sharpen::status(),
+         Target::RayReconstruction => larp_gpu::rr::status(),
+         Target::FrameGenerator => larp_gpu::dlssfg::status(),
++        Target::FrameGenMethod | Target::FrameGenTargetFps | Target::FrameGenLowLatency | Target::FrameGenAml => {
++            larp_gpu::xfg::status()
++        }
+         Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
+         Target::DisplayMode => larp_gpu::display_mode_status(),
+         Target::Hdr => larp_gpu::hdr::status(),
+@@ -628,6 +645,10 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
+             | Target::RayReconstruction
+             | Target::FrameGeneration
+             | Target::FrameGenerator
++            | Target::FrameGenMethod
++            | Target::FrameGenTargetFps
++            | Target::FrameGenLowLatency
++            | Target::FrameGenAml
+             | Target::TextureDetail
+             | Target::FirstPerson
+             | Target::RayTracing
+@@ -664,6 +685,10 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
+             | Target::RayReconstruction
+             | Target::FrameGeneration
+             | Target::FrameGenerator
++            | Target::FrameGenMethod
++            | Target::FrameGenTargetFps
++            | Target::FrameGenLowLatency
++            | Target::FrameGenAml
+             | Target::TextureDetail
+             | Target::FirstPerson
+             | Target::RayTracing

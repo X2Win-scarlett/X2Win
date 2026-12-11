@@ -1,0 +1,215 @@
+From 6c37974bd4badf6ca7a1febfeb58279306e6d50d Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 22:18:28 -0500
+Subject: [PATCH] Ray tracing off switch: LARP_RAY_TRACING=off or ray_tracing =
+ off (F10, next start)
+
+Off answers every structure prebuild 0, the title's word for no structure, so it
+allocates and builds none on the card; the builder's other calls do nothing and
+programs with ray queries are bound the empty top level, so every ray misses (as
+Darner with its structure builder off and DARNER_BVH_MISS). On is upstream's.
+
+Vodka port: adapted. Vodka already has the mechanism (LARP_RT=off: empty TLAS, builder calls skipped, prebuilds answered the least size the title accepts), so vodka's is kept and our rt.rs hunks are dropped. What is ported is the front end: ray_tracing in settings.ini / F10 and LARP_RAY_TRACING, which now turn vodka's off() on.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-game/src/settings.rs | 15 ++++++++
+ crates/larp-gpu/src/lib.rs       |  1 +
+ crates/larp-gpu/src/rayswitch.rs | 60 ++++++++++++++++++++++++++++++++
+ crates/larp-gpu/src/rt.rs        |  8 ++++-
+ crates/larp-hle/src/settings.rs  |  6 +++-
+ 5 files changed, 88 insertions(+), 2 deletions(-)
+ create mode 100644 crates/larp-gpu/src/rayswitch.rs
+
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index 163c5b83921dfaeaea9c46cc894060e61acac035..58fc61e997da3c62b380249d994c68774d181ff1 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -54,6 +54,9 @@ pub enum Target {
+     TextureDetail,
+     /// The title's first-person camera: 0 off, 1 on.
+     FirstPerson,
++    /// X2Win: the title's ray tracing on the card (`larp_gpu::rayswitch`, onto vodka's
++    /// `LARP_RT=off`): 0 off (no structures, rays miss), 1 on.
++    RayTracing,
+     /// One of the title's screen effects ([`ScreenEffect`]): 0 left out, 1 kept (the
+     /// title's own look).
+     ScreenEffect(ScreenEffect),
+@@ -92,6 +95,7 @@ impl Target {
+             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
+             Target::TextureDetail => Some("full"),
+             Target::FirstPerson => Some("off"),
++            Target::RayTracing => Some("on"),
+             Target::ScreenEffect(_) => Some("on"),
+             Target::DisplayMode => Some("borderless"),
+             Target::Hdr => Some("off"),
+@@ -114,6 +118,7 @@ impl Target {
+             | Target::FrameGenerator
+             | Target::TextureDetail
+             | Target::FirstPerson
++            | Target::RayTracing
+             | Target::ScreenEffect(_)
+             | Target::DisplayMode
+             | Target::Hdr
+@@ -466,6 +471,16 @@ pub const SETTINGS: &[Setting] = &[
+         when: When::Start("the title's shaders are translated with it once, at start"),
+         env: Some("LARP_DEPTH_OF_FIELD"),
+     },
++    Setting {
++        key: "ray_tracing",
++        page: Page::Picture,
++        label: "Ray tracing",
++        about: "The title's ray-traced shadows, reflections and light on the card. Off builds no ray-tracing structures (less card memory and work) and every ray misses (vodka's LARP_RT=off). Takes effect on next start.",
++        target: Target::RayTracing,
++        choices: SWITCH,
++        when: When::Start("the ray-tracing structures are set up once at start"),
++        env: Some("LARP_RAY_TRACING"),
++    },
+     Setting {
+         key: "first_person",
+         page: Page::Picture,
+diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
+index d0d7104f7285d245ae0099375c2937143d2c7068..13c492aa4cff131d24e7d291432d4593214e31ec 100644
+--- a/crates/larp-gpu/src/lib.rs
++++ b/crates/larp-gpu/src/lib.rs
+@@ -108,6 +108,7 @@ pub mod root;
+ pub mod rootsize;
+ mod renderopt;
+ mod rt;
++pub mod rayswitch;
+ mod sampler;
+ pub mod shader_cache;
+ pub mod shader_replace;
+diff --git a/crates/larp-gpu/src/rayswitch.rs b/crates/larp-gpu/src/rayswitch.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..0641d1ffb742fc7ff058181a4fddd6f896c8654f
+--- /dev/null
++++ b/crates/larp-gpu/src/rayswitch.rs
+@@ -0,0 +1,60 @@
++//! The ray-tracing switch (X2Win): `LARP_RAY_TRACING=off` or `ray_tracing = off` in
++//! `settings.ini` (F10, takes effect at the next start).
++//!
++//! On vodka this is a front end for vodka's own `LARP_RT=off` ([`crate::rt`] `off`): the
++//! builder's calls do nothing, prebuilds are answered the least size, and programs with ray
++//! queries are bound the empty top level, so every ray misses.
++//!
++//! On (the default) everything is as vodka: host ray tracing on a tier 1.1 card.
++
++use std::sync::atomic::{AtomicBool, Ordering};
++
++/// Asked off by `settings.ini` / F10 at boot.
++static ASKED_OFF: AtomicBool = AtomicBool::new(false);
++
++/// Sets whether ray tracing is off for this run (called by `larp-hle::settings::load` before
++/// the title's first builder call).
++pub fn ask_off(off: bool) {
++    ASKED_OFF.store(off, Ordering::Relaxed);
++}
++
++/// `LARP_RAY_TRACING`'s value as a switch: Some(true) for on, Some(false) for off.
++pub fn parse(text: &str) -> Option<bool> {
++    match text.trim().to_ascii_lowercase().as_str() {
++        "1" | "on" | "true" | "yes" | "hardware" => Some(true),
++        "0" | "off" | "false" | "no" | "none" => Some(false),
++        _ => None,
++    }
++}
++
++/// Whether ray tracing is off: `LARP_RAY_TRACING` wins over the file.
++pub fn off() -> bool {
++    if let Some(on) = std::env::var("LARP_RAY_TRACING").ok().as_deref().and_then(parse) {
++        return !on;
++    }
++    ASKED_OFF.load(Ordering::Relaxed)
++}
++
++/// A line for the F10 menu.
++pub fn status() -> String {
++    if off() {
++        "off: no structures are built, rays miss (from the next start when changed)".to_owned()
++    } else {
++        "on: host ray tracing (from the next start when changed)".to_owned()
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::parse;
++
++    #[test]
++    fn the_switch_reads_its_words() {
++        assert_eq!(parse("off"), Some(false));
++        assert_eq!(parse(" OFF "), Some(false));
++        assert_eq!(parse("0"), Some(false));
++        assert_eq!(parse("on"), Some(true));
++        assert_eq!(parse("1"), Some(true));
++        assert_eq!(parse("maybe"), None);
++    }
++}
+diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
+index 157ead69bbf69216b21c2a73ac8128894529456d..3ec2d46426e7b006e9fb2cf07ee0a24fa1d15a22 100644
+--- a/crates/larp-gpu/src/rt.rs
++++ b/crates/larp-gpu/src/rt.rs
+@@ -197,10 +197,16 @@ unsafe impl Sync for Ready {}
+ 
+ static READY: OnceLock<Option<Ready>> = OnceLock::new();
+ 
+-/// `LARP_RT=off` keeps the DXR bindings valid with an empty TLAS.
++/// `LARP_RT=off` keeps the DXR bindings valid with an empty TLAS. X2Win: so does
++/// `ray_tracing = off` in `settings.ini` / F10 or `LARP_RAY_TRACING=off`
++/// ([`crate::rayswitch`]), read once with the rest.
+ fn off() -> bool {
+     static OFF: OnceLock<bool> = OnceLock::new();
+     *OFF.get_or_init(|| {
++        if crate::rayswitch::off() {
++            tracing::info!("host ray tracing: off (ray_tracing / LARP_RAY_TRACING), rays trace against an empty TLAS");
++            return true;
++        }
+         let value = std::env::var("LARP_RT").unwrap_or_default();
+         match value.trim().to_ascii_lowercase().as_str() {
+             "off" => {
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index cd64681669d392b586f043a9a21778e2d2c6e754..33102f631766e02f705cb498ac3c1a4eeea12069 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -218,7 +218,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
+             "2" if s.target == Target::TextureDetail => Some(2.0),
+             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
+         },
+-        Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr => {
++        Target::RayReconstruction | Target::ScreenEffect(_) | Target::Hdr | Target::RayTracing => {
+             match text.trim().to_ascii_lowercase().as_str() {
+                 "0" | "off" | "false" | "no" => Some(0.0),
+                 "1" | "on" | "true" | "yes" => Some(1.0),
+@@ -265,6 +265,7 @@ fn ours(target: Target, value: Option<f64>) {
+         Target::FrameGenerator => larp_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
+         Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
+         Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
++        Target::RayTracing => larp_gpu::rayswitch::ask_off(value.is_some_and(|v| v < 0.5)),
+         // Read once, at the first translation; the aim vignette by `apps/larp` through
+         // [`screen_effect_kept`].
+         Target::ScreenEffect(effect) => {
+@@ -299,6 +300,7 @@ fn ours_status(target: Target) -> String {
+         Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
+         Target::DisplayMode => larp_gpu::display_mode_status(),
+         Target::Hdr => larp_gpu::hdr::status(),
++        Target::RayTracing => larp_gpu::rayswitch::status(),
+         Target::CrowdDensity => crate::population::crowd_status(),
+         Target::TrafficDensity => crate::population::traffic_status(),
+         Target::FirstPerson
+@@ -628,6 +630,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
+             | Target::FrameGenerator
+             | Target::TextureDetail
+             | Target::FirstPerson
++            | Target::RayTracing
+             | Target::ScreenEffect(_)
+             | Target::DisplayMode
+             | Target::Hdr
+@@ -663,6 +666,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
+             | Target::FrameGenerator
+             | Target::TextureDetail
+             | Target::FirstPerson
++            | Target::RayTracing
+             | Target::ScreenEffect(_)
+             | Target::DisplayMode
+             | Target::Hdr

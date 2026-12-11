@@ -393,6 +393,9 @@ commits taken from elsewhere name the commit and its author.
   original `larp`; GPL-3.0-or-later): X2Win CNF, the engine the launcher plays
   with on NVIDIA cards, as X2Win's fork of it (`engines\cnf`, branch `x2win`; built
   from its source, none of its code is in this tree).
+- **[skuza-oss/vodka](https://github.com/skuza-oss/vodka)** (a LarpCity fork; GPL-3.0): X2Win Vodka,
+  another NVIDIA engine in the launcher, as X2Win's fork of it (`engines\vodka-x2win`; Setup builds it
+  from its source and `engine-patches\vodka-x2win`, none of its code is in this tree).
 - **[TrustNo1/Darner](https://codefloe.com/TrustNo1/Darner)** (VIctory-NVIDIA's
   continuation, on readmet3xt-lab's foxhound): X2Win (NVIDIA), X2Win's NVIDIA engine
   before CNF, still selectable (built from its own source; none of its code is in

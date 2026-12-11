@@ -1,0 +1,145 @@
+From 164501f0e81e578aa7dbc01f953d0332addf1635 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 03:33:55 -0500
+Subject: [PATCH] Logs: the key each prompt shows, and who holds a lock on a
+ long wait
+
+Once per key set, the key each control's prompt shows (to check the
+on-screen keys against the bindings), and for a wait of 50 ms or more at
+the guards' or the journal's lock, the thread that held it (a 156 ms wait
+there made a 0.2 s pause in the 50-minute soak).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+(cherry picked from commit c2e9be9a31bb2da00e811ebeb930141de586f635)
+---
+ crates/larp-gpu/src/watch.rs                 | 25 ++++++++++++++++++++
+ crates/larp-hle/src/modules/gameinput/mnk.rs | 21 ++++++++++++++++
+ 2 files changed, 46 insertions(+)
+
+diff --git a/crates/larp-gpu/src/watch.rs b/crates/larp-gpu/src/watch.rs
+index bb6100be032eda360653bf9f414a68c4df1eeb28..3e0b635b74cd687272948e03aef03cbe9b076083 100644
+--- a/crates/larp-gpu/src/watch.rs
++++ b/crates/larp-gpu/src/watch.rs
+@@ -168,12 +168,15 @@ fn journal_shard_read(shard: usize) -> std::sync::RwLockReadGuard<'static, crate
+         Err(std::sync::TryLockError::WouldBlock) => {
+             let started = std::time::Instant::now();
+             let _noted = crate::stall::doing(crate::stall::Doing::JournalLock, shard as u64);
++            // The holder: the thread that took it last (for a long wait's line).
++            let holder = crate::stall::TAKER[1][0].load(Ordering::Relaxed) as u32;
+             let g = lock.read().unwrap_or_else(|e| e.into_inner());
+             let us = started.elapsed().as_micros() as u64;
+             LOCK_WAITS[1].fetch_add(us, Ordering::Relaxed);
+             if us >= 100 {
+                 LOCK_WAITS[3].fetch_add(1, Ordering::Relaxed);
+             }
++            long_wait(1, us, holder);
+             g
+         }
+     };
+@@ -189,12 +192,15 @@ fn journal_shard_write(shard: usize) -> std::sync::RwLockWriteGuard<'static, cra
+         Err(std::sync::TryLockError::WouldBlock) => {
+             let started = std::time::Instant::now();
+             let _noted = crate::stall::doing(crate::stall::Doing::JournalLock, shard as u64);
++            // The holder: the thread that took it last (for a long wait's line).
++            let holder = crate::stall::TAKER[1][0].load(Ordering::Relaxed) as u32;
+             let g = lock.write().unwrap_or_else(|e| e.into_inner());
+             let us = started.elapsed().as_micros() as u64;
+             LOCK_WAITS[1].fetch_add(us, Ordering::Relaxed);
+             if us >= 100 {
+                 LOCK_WAITS[3].fetch_add(1, Ordering::Relaxed);
+             }
++            long_wait(1, us, holder);
+             g
+         }
+     };
+@@ -1570,12 +1576,15 @@ fn guards_read() -> std::sync::RwLockReadGuard<'static, Guards> {
+         Err(std::sync::TryLockError::WouldBlock) => {
+             let started = std::time::Instant::now();
+             let _noted = crate::stall::doing(crate::stall::Doing::GuardsLock, 0);
++            // The holder: the thread that took it last (for a long wait's line).
++            let holder = crate::stall::TAKER[0][0].load(Ordering::Relaxed) as u32;
+             let g = GUARDS.read().unwrap_or_else(|e| e.into_inner());
+             let us = started.elapsed().as_micros() as u64;
+             LOCK_WAITS[0].fetch_add(us, Ordering::Relaxed);
+             if us >= 100 {
+                 LOCK_WAITS[2].fetch_add(1, Ordering::Relaxed);
+             }
++            long_wait(0, us, holder);
+             g
+         }
+     };
+@@ -1590,12 +1599,15 @@ fn guards_mut() -> std::sync::RwLockWriteGuard<'static, Guards> {
+         Err(std::sync::TryLockError::WouldBlock) => {
+             let started = std::time::Instant::now();
+             let _noted = crate::stall::doing(crate::stall::Doing::GuardsLock, 0);
++            // The holder: the thread that took it last (for a long wait's line).
++            let holder = crate::stall::TAKER[0][0].load(Ordering::Relaxed) as u32;
+             let g = GUARDS.write().unwrap_or_else(|e| e.into_inner());
+             let us = started.elapsed().as_micros() as u64;
+             LOCK_WAITS[0].fetch_add(us, Ordering::Relaxed);
+             if us >= 100 {
+                 LOCK_WAITS[2].fetch_add(1, Ordering::Relaxed);
+             }
++            long_wait(0, us, holder);
+             g
+         }
+     };
+@@ -1603,6 +1615,19 @@ fn guards_mut() -> std::sync::RwLockWriteGuard<'static, Guards> {
+     g
+ }
+ 
++/// A wait of 50 ms or more at the guards' (`which` 0) or the journal's lock (1): one line
++/// naming the thread that held it (a 156 ms wait there made a 0.2 s pause in a soak).
++fn long_wait(which: usize, us: u64, holder: u32) {
++    if us >= 50_000 {
++        tracing::info!(
++            "long wait: {:.1} ms for the {} lock, held by thread {holder} ({})",
++            us as f64 / 1000.0,
++            if which == 0 { "guards'" } else { "journal's" },
++            crate::stall::name_of(holder)
++        );
++    }
++}
++
+ /// Diagnostics, since the last frame-rate line: the time threads waited
+ /// for the guards' lock and the journal's (microseconds), and the waits of
+ /// 100 us or more.
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index dec8f8c3f3fc049d1a197aec11c7084b57d47466..f67267a7d29b228833278032a5225ec125135bd4 100644
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -1074,6 +1074,26 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+     }
+ }
+ 
++/// Logs, once per key set, the key each control's prompt shows (the first of its keys),
++/// to check the on-screen keys against the bindings.
++fn log_prompt_keys(b: &Bindings, at_wheel: bool) {
++    static SEEN: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
++    let seen = &SEEN[usize::from(at_wheel)];
++    // Read first: this runs at every input poll.
++    if seen.load(Relaxed) || seen.swap(true, Relaxed) {
++        return;
++    }
++    let shown: Vec<String> = bound_keys_of(b)
++        .iter()
++        .map(|(c, vks)| format!("{c:?}={}", vks.first().map_or("(pad)".to_owned(), |&v| vk_name(v))))
++        .collect();
++    tracing::info!(
++        set = if at_wheel { "driving" } else { "on foot" },
++        "prompts: the key each control shows: {}",
++        shown.join(" ")
++    );
++}
++
+ fn bound_keys_of(b: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+     use larp_core::pad::PadControl as C;
+     let dedup = |iter: Vec<u8>| -> Vec<u8> {
+@@ -1640,6 +1660,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+         Some(wheel) if at_wheel => wheel,
+         _ => b,
+     };
++    log_prompt_keys(b, at_wheel);
+     let held = |vk: u8| match vk {
+         _ if ui != UiMode::None && (is_mouse_button(vk) || vk == WHEEL_UP || vk == WHEEL_DOWN) => false,
+         WHEEL_UP | WHEEL_DOWN => wheel_key == Some(vk),

@@ -1,0 +1,30 @@
+From b7995e58c402c9775ad3a609efd101c7b7c8aee5 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 23:03:28 -0500
+Subject: [PATCH] Frame generation defaults test: AML is asked on but only used
+ by SMFG / SMAI
+
+With DLSS the default since a49d5fc, aml_on() is false by design.
+
+Vodka port: applied as is.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/xfg/mod.rs | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/crates/larp-gpu/src/xfg/mod.rs b/crates/larp-gpu/src/xfg/mod.rs
+index 2c78d5efc613308f4c284a06a91a933e1f325784..37def87880ee6b11099bb24af45422220864eba5 100644
+--- a/crates/larp-gpu/src/xfg/mod.rs
++++ b/crates/larp-gpu/src/xfg/mod.rs
+@@ -902,7 +902,9 @@ mod tests {
+         assert_eq!(method(), DEFAULT_METHOD);
+         assert_eq!(target_fps(), 180);
+         assert!(low_latency());
+-        assert!(aml_on());
++        // AML is asked on by default; it only applies to SMFG / SMAI, so with DLSS (the default) it is not in use.
++        assert!(AML.load(Relaxed));
++        assert!(!aml_on());
+         ask_target_fps(Some(10));
+         assert_eq!(target_fps(), 30);
+         ask_target_fps(Some(0));

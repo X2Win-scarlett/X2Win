@@ -1,0 +1,57 @@
+From 112c2da78a68b48ca7abea7ba06e1b45d6059406 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 19:44:27 -0500
+Subject: [PATCH] Log a long landing whole, not only its first part
+
+The relay held the guards' lock 112-228 ms three times in the last soak
+with no line from the first part's timing, so the time is after it: the
+items landed (title-memory writes, read-backs) or the line's settling.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+(cherry picked from commit a3c4711b57321d91383fcf90385dd4fa33844c0c)
+---
+ crates/larp-gpu/src/host.rs | 17 ++++++++++++++++-
+ 1 file changed, 16 insertions(+), 1 deletion(-)
+
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 8368e7d86691c8fcca60d3b5580cb70abab07ae0..fdf288cf798ad6f44f917df21356a5fd0234e512 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -9159,6 +9159,9 @@ impl Host {
+         // In the order given: what tells the title the card is done.
+         let mut last = 0;
+         let mut landed = Vec::new();
++        let first_part = landing.elapsed();
++        let items_at = std::time::Instant::now();
++        let item_count = items.len();
+         for item in items {
+             match item {
+                 Late::Run(mut flight) => {
+@@ -9178,6 +9181,7 @@ impl Host {
+                 Late::Signal(fence, value) => crate::fence::set(fence as crate::object::This, value),
+             }
+         }
++        let items_took = items_at.elapsed();
+         if last > 0 {
+             FINISHED.store(last, Ordering::Release);
+             presents_landed(last);
+@@ -9245,7 +9249,18 @@ impl Host {
+         if last > 0 {
+             bury(last);
+         }
+-        RELAY_STATS[4].fetch_add(landing.elapsed().as_micros() as u64, Ordering::Relaxed);
++        let all = landing.elapsed();
++        if all.as_millis() >= 50 {
++            tracing::info!(
++                "long landing, whole: {:.1} ms (flights' copies back {:.1} ms; {} items landed {:.1} ms; the rest {:.1} ms)",
++                all.as_secs_f64() * 1e3,
++                first_part.as_secs_f64() * 1e3,
++                item_count,
++                items_took.as_secs_f64() * 1e3,
++                (all - first_part - items_took).as_secs_f64() * 1e3
++            );
++        }
++        RELAY_STATS[4].fetch_add(all.as_micros() as u64, Ordering::Relaxed);
+     }
+ 
+     /// After a submission ran, for copies in the card's memory: the pieces

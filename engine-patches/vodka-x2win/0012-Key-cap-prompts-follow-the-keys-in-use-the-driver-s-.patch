@@ -1,0 +1,93 @@
+From 356836c7c887fe70468dc4eb55de8cc2318f4414 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 22:28:35 -0500
+Subject: [PATCH] Key-cap prompts follow the keys in use: the driver's seat's
+ own set in a car, and F10's changes
+
+They were the walking keys read once at the start.
+
+Vodka port: adapted: vodka's prompts took bindings.ini's keys once at start; now its key caps ask mnk::bound_keys once per movie drawn (not per icon), which gives the driver's seat set while it is in use, and F10 Controls edits. LarpCity's hard mouse-trigger claims do not exist in vodka's bindings, so that part is not needed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ apps/larp/src/run.rs                         |  2 +-
+ crates/larp-game/src/prompts.rs              | 18 +++++++++++++++---
+ crates/larp-hle/src/modules/gameinput/mnk.rs |  6 +++++-
+ 3 files changed, 21 insertions(+), 5 deletions(-)
+
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index 2dee351bf5ff0de56036f32a22adcd4708b2b9ed..7cc94a8c99505e2619e94db4cd9798e50e546d36 100644
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -175,7 +175,7 @@ pub fn run(
+             },
+         };
+         if mnk::enabled() {
+-            larp_game::prompts::use_bound_keys(mnk::bound_keys());
++            larp_game::prompts::use_bound_keys(mnk::bound_keys);
+         }
+         if let Some(b) = larp_game::identify(&hash) {
+             match selected {
+diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
+index 18a61d270ba1d09629f71a54233f4e9ccfbe5301..713de1ee86db5583f6f27e9db7a9a3e0259df480 100644
+--- a/crates/larp-game/src/prompts.rs
++++ b/crates/larp-game/src/prompts.rs
+@@ -244,19 +244,28 @@ pub fn use_printed_letters(printed: [u8; 26]) -> bool {
+ 
+ /// The keys F1's MOUSE AND KEYBOARD binds to each control (`bindings.ini`),
+ /// when it is on: the prompts show those in place of the stand-in pad's.
+-static BOUND_KEYS: OnceLock<Vec<(PadControl, Vec<u8>)>> = OnceLock::new();
++///
++/// X2Win: asked at every movie whose prompts are drawn, so they follow the keys in use (the
++/// driver's seat's own set, and the F10 menu's changes).
++static BOUND_KEYS: OnceLock<fn() -> Vec<(PadControl, Vec<u8>)>> = OnceLock::new();
+ 
+ /// Has the prompts show `keys` (each control's keys, first choice first)
+ /// instead of the stand-in pad's. Called before the hook is placed; `false`
+ /// when keys were given already. A control that none of its keys can name
+ /// (bound to the mouse wheel, or not at all: the right stick is the mouse)
+ /// keeps its gamepad picture.
+-pub fn use_bound_keys(keys: Vec<(PadControl, Vec<u8>)>) -> bool {
++pub fn use_bound_keys(keys: fn() -> Vec<(PadControl, Vec<u8>)>) -> bool {
+     BOUND_KEYS.set(keys).is_ok()
+ }
+ 
++/// The keys bound now (X2Win: read once per movie, [`key_caps`]).
++fn bound_now() -> Option<Vec<(PadControl, Vec<u8>)>> {
++    BOUND_KEYS.get().map(|keys| keys())
++}
++
++#[cfg(test)]
+ fn input_labels(controls: &[PadControl]) -> Option<Vec<&'static str>> {
+-    labels_for(BOUND_KEYS.get().map(Vec::as_slice), controls)
++    labels_for(bound_now().as_deref(), controls)
+ }
+ 
+ /// [`input_labels`] with the bound keys given: with them, a control shows
+@@ -510,6 +519,9 @@ pub(crate) fn key_caps(
+     glyph: &dyn Fn(char) -> Option<Glyph>,
+ ) -> Result<Vec<u8>, Refusal> {
+     let Icons { movie, icons } = read_icons(movie)?;
++    // The keys bound now, once for the movie (X2Win: they follow the set in use).
++    let bound = bound_now();
++    let input_labels = |controls: &[PadControl]| labels_for(bound.as_deref(), controls);
+     // The font is asked for each character once.
+     let mut asked = HashSet::new();
+     let mut glyphs: HashMap<char, Glyph> = HashMap::new();
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index 72fe8cf66f8813fb0e041c1f6b48a6f9db9f6172..bb3959da9306e22327be1b67d0113935efcfa891 100644
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -1022,7 +1022,11 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+     let Some(b) = load_bindings() else {
+         return Vec::new();
+     };
+-    bound_keys_of(&b)
++    // X2Win: in the driver's seat with a key set of its own, its keys (as the input sample last saw).
++    match &b.at_wheel {
++        Some(wheel) if AT_WHEEL.load(Relaxed) => bound_keys_of(wheel),
++        _ => bound_keys_of(&b),
++    }
+ }
+ 
+ fn bound_keys_of(b: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {

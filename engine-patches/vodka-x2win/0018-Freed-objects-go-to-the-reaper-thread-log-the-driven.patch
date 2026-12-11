@@ -1,0 +1,73 @@
+From c23f11fdd0c50bfc1407534592d5ad33c0dbb52e Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 22:32:29 -0500
+Subject: [PATCH] Freed objects go to the reaper thread; log the driven
+ vehicle's type
+
+A bike ride's log: the relay spent 300-500 ms after each landing, and the
+title paused 1-6 s while it streamed the next area in. bury's releases now
+go to the larp-reaper thread by default (LARP_BURY_REAPER=0 for the old
+inline drop; budget 1 GiB), and the landing line times the freeing.
+
+The driven vehicle's model type is logged on change, to map bicycles for
+their own keys.
+
+Vodka port: adapted: vodka already has a larp-reaper thread (renderopt::reap, opt-in via LARP_OPT_RELEASE_HELD); bury's fence-complete releases now go to it by default (LARP_BURY_REAPER=0 restores vodka's inline drop), with a 1 GiB backlog. retire()'s and the queue's release_held paths unchanged. The landing-time split is left for the logging patches (vodka's host.rs has no 'long landing' line). The driven-type log went in with 0031.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/host.rs      |  6 +++++-
+ crates/larp-gpu/src/renderopt.rs | 16 +++++++++++++++-
+ 2 files changed, 20 insertions(+), 2 deletions(-)
+
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 827dd70b41aacfaa89f01a9bbe58ea077b856461..5d5e499cf52f8e6e3505dc36d7da38def2f2248a 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -1004,7 +1004,11 @@ fn drop_retired(objects: impl IntoIterator<Item = Retired>) {
+         return;
+     }
+     invalidate_target_views();
+-    if crate::renderopt::release_held() {
++    // X2Win: the textures and buffers freed here go to the reaper thread by default
++    // (`LARP_BURY_REAPER=0`: dropped here unless vodka's `LARP_OPT_RELEASE_HELD`): freed
++    // inline they kept the relay 300-500 ms at a time while the title streamed a new area in
++    // (a play on a bike: a pause of 1-6 s each), and flights behind them waited to land.
++    if crate::renderopt::release_held() || crate::renderopt::bury_reaper() {
+         crate::renderopt::reap(objects.filter_map(|object| object.0.downcast::<ID3D12Resource>().ok().map(|r| *r)));
+     } else {
+         objects.for_each(drop);
+diff --git a/crates/larp-gpu/src/renderopt.rs b/crates/larp-gpu/src/renderopt.rs
+index b59eb75d1651e2a1d1a5e0a9927fc3be1a787c01..4365c167725af23dd7f96a1103c41ceec4961c0f 100644
+--- a/crates/larp-gpu/src/renderopt.rs
++++ b/crates/larp-gpu/src/renderopt.rs
+@@ -16,6 +16,20 @@ pub(crate) fn release_held() -> bool {
+     *ENABLED.get_or_init(|| enabled("LARP_OPT_RELEASE_HELD"))
+ }
+ 
++/// X2Win: whether `host::bury`'s releases go to the reaper thread ([`reap`]):
++/// `LARP_BURY_REAPER`, on unless `0`. Only the fence-complete releases; `retire`'s
++/// immediate drops and the queue stay as `LARP_OPT_RELEASE_HELD` has them.
++pub(crate) fn bury_reaper() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var("LARP_BURY_REAPER").map_or(true, |v| v.trim() != "0"))
++}
++
++/// What the reaper may hold at once: vodka's 64 MiB, 1 GiB with [`bury_reaper`] (a
++/// streamed area's worth; what does not fit is dropped where it was freed).
++fn most_bytes() -> u64 {
++    if bury_reaper() { 1 << 30 } else { MOST_BYTES }
++}
++
+ const STRIPES: usize = 64;
+ 
+ #[repr(align(64))]
+@@ -248,7 +262,7 @@ pub(crate) fn reap(resources: impl IntoIterator<Item = ID3D12Resource>) {
+     let mut overflow = Vec::new();
+     let mut backlog = lock(&BACKLOG);
+     for item in items {
+-        if backlog.objects == MOST_OBJECTS || item.bytes > MOST_BYTES - backlog.bytes {
++        if backlog.objects == MOST_OBJECTS || item.bytes > most_bytes().saturating_sub(backlog.bytes) {
+             overflow.push(item);
+             continue;
+         }

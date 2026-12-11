@@ -275,6 +275,96 @@ if ($pc.Gpu.Vendor -eq 'nvidia') {
     }
 }
 
+# X2Win Vodka: vodka's source (skuza-oss/vodka, a LarpCity fork, GPL-3.0) at the commit our recipe
+# was made on, plus our verified patches (engine-patches\vodka-x2win), built into engines\vodka-x2win,
+# with the D3D12 runtime vodka.exe is built for (its scripts\get-runtimes.ps1; the launcher also
+# fetches it on Vodka's first start if it is missing).
+$vodkaRecipe = Get-Content (Join-Path $root 'engine-patches\vodka-x2win\manifest.json') -Raw | ConvertFrom-Json
+$vodkaSources = @($vodkaRecipe.sources)
+$savedVodka = Join-Path $env:LOCALAPPDATA "x2win\sources\$($vodkaRecipe.bundle).bundle"
+if (Test-Path -LiteralPath $savedVodka) { $vodkaSources += $savedVodka }
+if ($pc.Gpu.Vendor -eq 'nvidia') {
+    Step "X2Win Vodka (vodka with X2Win's changes: another NVIDIA engine in the launcher)"
+    $vodka = Join-Path $root 'engines\vodka-x2win'
+    $downloadedVodka = $false
+    $env:GIT_TERMINAL_PROMPT = '0'
+    $noLogin = @('-c', 'credential.helper=', '-c', 'credential.interactive=never')
+    if (-not (Test-Path (Join-Path $vodka '.git'))) {
+        if (Test-Path -LiteralPath $vodka) {
+            Warn "Keeping the existing non-Git folder $vodka intact. Move it before installing X2Win Vodka here."
+        } elseif (Ask "Download vodka's source (open source, GPL-3.0) and build X2Win Vodka (5-15 minutes)?") {
+            $vodkaParent = [IO.Path]::GetFullPath((Split-Path -Parent $vodka))
+            New-Item -ItemType Directory -Force -Path $vodkaParent | Out-Null
+            foreach ($src in $vodkaSources) {
+                $pendingVodka = Join-Path $vodkaParent ('.vodka-fetch-' + [guid]::NewGuid().ToString('N'))
+                try {
+                    git @noLogin clone -- $src $pendingVodka
+                    if ($LASTEXITCODE -ne 0) { throw 'clone failed' }
+                    git -C $pendingVodka cat-file -e "$($vodkaRecipe.base_commit)^{commit}" 2>$null
+                    if ($LASTEXITCODE -ne 0) {
+                        git @noLogin -C $pendingVodka fetch --quiet origin $vodkaRecipe.base_commit
+                        if ($LASTEXITCODE -ne 0) { throw 'pinned commit unavailable' }
+                    }
+                    git -C $pendingVodka checkout --quiet --detach $vodkaRecipe.base_commit
+                    if ($LASTEXITCODE -ne 0 -or (git -C $pendingVodka rev-parse HEAD) -ne $vodkaRecipe.base_commit) {
+                        throw 'pinned source verification failed'
+                    }
+                    & (Join-Path $PSScriptRoot 'apply-engine-fixes.ps1') -EngineRoot $pendingVodka -Manifest (Join-Path $root 'engine-patches\vodka-x2win\manifest.json')
+                    if (Test-Path -LiteralPath $vodka) { throw 'destination appeared during download' }
+                    Move-Item -LiteralPath $pendingVodka -Destination $vodka
+                    $downloadedVodka = $true
+                    break
+                } catch {
+                    Warn "Could not obtain the tested source from ${src}: $_; trying the next place."
+                } finally {
+                    # Delete only the unique staging directory created by this attempt.
+                    if (Test-Path -LiteralPath $pendingVodka) {
+                        $resolvedPending = (Resolve-Path -LiteralPath $pendingVodka).ProviderPath
+                        if ([IO.Path]::GetDirectoryName($resolvedPending) -ne $vodkaParent -or
+                            [IO.Path]::GetFileName($resolvedPending) -notlike '.vodka-fetch-*') {
+                            throw "Refusing cleanup outside the engine staging folder: $resolvedPending"
+                        }
+                        Remove-Item -LiteralPath $resolvedPending -Recurse -Force
+                    }
+                }
+            }
+            if (-not (Test-Path (Join-Path $vodka '.git'))) { Warn "Could not download vodka anywhere: the launcher plays with the other engines." }
+        }
+    }
+    if (Test-Path (Join-Path $vodka '.git')) {
+        $buildVodka = $true
+        if ($downloadedVodka) {
+            if ((git -C $vodka rev-parse 'HEAD^{tree}') -ne $vodkaRecipe.result_tree) {
+                throw 'Fresh vodka source no longer matches the verified X2Win recipe.'
+            }
+        } else {
+            # A checkout Setup made moves to the current recipe; one with its own changes is kept.
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'upgrade-engine.ps1') -EngineRoot $vodka -Recipe vodka-x2win
+            if ($LASTEXITCODE -eq 0) { Ok "X2Win Vodka's source is on the current X2Win recipe" }
+            elseif ($LASTEXITCODE -eq 2) {
+                Ok "Keeping the installed X2Win Vodka source, its own changes and its build as they are."
+                $buildVodka = $false
+            }
+            else { Warn "X2Win Vodka could not move to the new recipe: rebuilding the version it has." }
+        }
+        if ($buildVodka) {
+            $icon = Join-Path $root 'target\x2win-icon\x2win.ico'
+            & (Join-Path $PSScriptRoot 'make-icon.ps1') -Out $icon
+            $env:LARP_ICON = $icon; $env:LARP_PRODUCT_NAME = 'X2Win VODKA'
+            Push-Location $vodka
+            try { cargo build --locked --release -p larp } finally { Pop-Location; Remove-Item Env:LARP_ICON, Env:LARP_PRODUCT_NAME -ErrorAction SilentlyContinue }
+            if ($LASTEXITCODE -eq 0) { Ok "Built engines\vodka-x2win: X2Win Vodka in the launcher (Settings > Engine)" }
+            else { Warn "X2Win Vodka did not build: the launcher plays with the other engines." }
+        }
+        $release = Join-Path $vodka 'target\release'
+        if ((Test-Path (Join-Path $release 'vodka.exe')) -and -not (Test-Path (Join-Path $release 'D3D12\D3D12Core.dll'))) {
+            & (Join-Path $vodka 'scripts\get-runtimes.ps1') -Components D3D12 -Destination $release
+            if (Test-Path (Join-Path $release 'D3D12\D3D12Core.dll')) { Ok "X2Win Vodka's D3D12 runtime is in place" }
+            else { Warn "X2Win Vodka's D3D12 runtime was not fetched: the launcher fetches it on Vodka's first start." }
+        }
+    }
+}
+
 Step "Keeping a safety copy of the outside sources (in case a host takes them down)"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'save-sources.ps1')
 

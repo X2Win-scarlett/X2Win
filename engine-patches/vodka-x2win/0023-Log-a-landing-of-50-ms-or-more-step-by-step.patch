@@ -1,0 +1,62 @@
+From 3b57af661b6a92ec4303750fb560cf8be0fdb619 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 12:14:56 -0500
+Subject: [PATCH] Log a landing of 50 ms or more, step by step
+
+The relay thread held the guards' lock for 113 ms in the last soak (a
+pause on the title's side). The line times the card's results copied
+back, the ranges handed back and the release, to find which.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+(cherry picked from commit 2a75391935083bb2250af4398b6fde1e7c27a4e4)
+---
+ crates/larp-gpu/src/host.rs | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 2837fe7fdf4b44a86f8c1a51cafad4dfd24bf3aa..8368e7d86691c8fcca60d3b5580cb70abab07ae0 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -9107,7 +9107,9 @@ impl Host {
+                     ));
+                 }
+                 let plans: Vec<&CardPlan> = flights.iter().filter_map(|f| f.card.as_ref()).collect();
++                let t0 = std::time::Instant::now();
+                 self.relay_card_back(&plans, fetch);
++                let card_back = t0.elapsed();
+                 let mut back: Vec<Declared> = Vec::new();
+                 for flight in &flights {
+                     for (shadow, ranges) in &flight.back {
+@@ -9123,12 +9125,32 @@ impl Host {
+                         }
+                     }
+                 }
++                let t1 = std::time::Instant::now();
+                 relay_hand_back(&back);
++                let hand_back = t1.elapsed();
+                 // Only now, and flight by flight: a range another flight
+                 // in the air declared too stays closed to refreshes.
++                let t2 = std::time::Instant::now();
+                 for flight in &flights {
+                     release(flight);
+                 }
++                let released = t2.elapsed();
++                let all = landing.elapsed();
++                if all.as_millis() >= 50 {
++                    let ranges: usize = back.iter().map(|(_, r)| r.len()).sum();
++                    tracing::info!(
++                        "long landing: {:.1} ms for {} flights (card's results copied back {:.1} ms for {} plans; \
++                         ranges handed back {:.1} ms, {} shadows {} ranges; released {:.1} ms)",
++                        all.as_secs_f64() * 1e3,
++                        flights.len(),
++                        card_back.as_secs_f64() * 1e3,
++                        plans.len(),
++                        hand_back.as_secs_f64() * 1e3,
++                        back.len(),
++                        ranges,
++                        released.as_secs_f64() * 1e3
++                    );
++                }
+                 COPY_BACK[0].fetch_add(landing.elapsed().as_micros() as u64, Ordering::Relaxed);
+                 RELAY_STATS[0].fetch_add(1, Ordering::Relaxed);
+                 RELAY_STATS[1].fetch_add(flights.len() as u64, Ordering::Relaxed);

@@ -1,0 +1,262 @@
+From a9da272fcfd7819ff3231b10caff50f43c84361e Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 22:27:57 -0500
+Subject: [PATCH] Driver's seat key set (controls-driving.ini, Darner's driving
+ bindings); pipelines panel in play only for big batches
+
+The player's X2Win keys in a car are a whole set of their own (W gas, S brake,
+Mouse1 A, Space RB...): with controls-driving.ini beside controls.ini every key at
+the wheel is that set's, and the keyboard driving keys stand aside.
+
+The 'Loading cached pipelines' panel came up over and over in play for batches
+of 10; after the menu hold it now shows only for 2000 or more.
+
+Vodka port: adapted to vodka's input (its Darner-ported mnk.rs and bindings.ini; LarpCity's mouse.rs and controls.ini are not in vodka). The driver's seat set is Darner's own bindings-driving.ini beside bindings.ini (or LARP_MNK_BINDINGS_DRIVING), read with vodka's parser; with it, vodka's KeyboardDriving remaps stand aside in the driver's seat. Without the file nothing changes and nothing extra runs per poll. Menus in the car (vodka's menu/map detection, the wheel, and the phone's HUD component) take the on-foot keys here too, which LarpCity got in 0017/0018/0024. The pipelines banner shows in play only for batches of 2000 or more.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Cargo.lock                                   |  1 +
+ crates/larp-gpu/src/pipeline/make.rs         |  7 +-
+ crates/larp-hle/src/modules/gameinput/mnk.rs | 82 ++++++++++++++++++--
+ crates/larp-hle/src/mouselook.rs             | 28 +++++++
+ 4 files changed, 112 insertions(+), 6 deletions(-)
+
+diff --git a/Cargo.lock b/Cargo.lock
+index 5567ed7c9776db410ac13f82d7152912e894195a..90db31501aff97396f1886f31ff2278ea995996d 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -275,6 +275,7 @@ dependencies = [
+  "anyhow",
+  "blake3",
+  "cc",
++ "larp-core",
+  "larp-formats",
+  "larp-pipeline",
+  "larp-shader",
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index b54ec789d5ddfbd72f1609202a404bb61b304f85..56cfbd962c8dbf46e7be3f68166ee799e6fb6606 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -1100,6 +1100,8 @@ fn progress() {
+     /// A batch smaller than this after the hold is not shown: a handful
+     /// made in play would flash the bar.
+     const SHOWN_FROM: u64 = 10;
++    /// X2Win: in play (the hold over) a batch is shown only from this many.
++    const SHOWN_IN_PLAY_FROM: u64 = SHOWN_FROM * 200;
+     let spawned = std::thread::Builder::new().name("larp-pipelines-progress".into()).spawn(|| {
+         // What was finished when the batch began, and since when the queue is empty.
+         let mut batch_from = FINISHED.load(Ordering::Relaxed);
+@@ -1129,7 +1131,10 @@ fn progress() {
+             } else {
+                 empty_since = None;
+             }
+-            if (hold || of >= SHOWN_FROM) && shown != Some((made, of)) {
++            // X2Win: in play (the title no longer held at its menu) a batch is shown only when it
++            // is large: a room's or a show's few hundred pipelines load in the background, and the
++            // panel coming up over and over was noise to the player (2026-12-08).
++            if (hold || of >= SHOWN_IN_PLAY_FROM) && shown != Some((made, of)) {
+                 shown = Some((made, of));
+                 crate::overlay::show_at_top(progress_panel(made, of));
+             }
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index cd470d35cd4efc2393aa7049d8cca2c58fd2a638..72fe8cf66f8813fb0e041c1f6b48a6f9db9f6172 100644
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -461,6 +461,11 @@ struct Bindings {
+     /// Modifier held under `NativeAim = 1` to steer the analog Right Stick with the mouse
+     /// (carjacking / lockpicking / fishing; default Alt).
+     right_stick_mouse: u8,
++    /// X2Win (Darner's `bindings-driving.ini`): the whole key set used in the driver's seat,
++    /// from `bindings-driving.ini` beside bindings.ini (`LARP_MNK_BINDINGS_DRIVING`). While
++    /// there is one it replaces every key at the wheel, and vodka's keyboard driving stands
++    /// aside there, as Darner's driving bindings do. None by default (vodka's behaviour).
++    at_wheel: Option<Arc<Bindings>>,
+ }
+ 
+ fn key(name: &str) -> Option<u8> {
+@@ -652,6 +657,7 @@ fn parse(file: &str) -> Result<Bindings, String> {
+         aircraft_yaw_left: b'Q',
+         aircraft_yaw_right: b'E',
+         right_stick_mouse: 0x12,
++        at_wheel: None,
+     };
+     let mut focus_explicit = false;
+     for (i, line) in file.trim_start_matches('\u{FEFF}').lines().enumerate() {
+@@ -898,7 +904,8 @@ fn store() -> Option<&'static Mutex<LiveStore>> {
+                     tracing::info!(file = %path.display(), "mouse and keyboard: off (Enabled = 0 in bindings.ini)");
+                     None
+                 }
+-                Ok(b) => {
++                Ok(mut b) => {
++                    b.at_wheel = driving_bindings(&path);
+                     tracing::info!(
+                         file = %path.display(),
+                         buttons = b.buttons.len(),
+@@ -921,6 +928,30 @@ fn store() -> Option<&'static Mutex<LiveStore>> {
+         .as_ref()
+ }
+ 
++/// X2Win: the driver's seat's own keys ([`Bindings::at_wheel`]): `LARP_MNK_BINDINGS_DRIVING`,
++/// else `bindings-driving.ini` beside the bindings.ini that was read (Darner's name and format).
++fn driving_bindings(walking: &Path) -> Option<Arc<Bindings>> {
++    let path = std::env::var_os("LARP_MNK_BINDINGS_DRIVING")
++        .map(PathBuf::from)
++        .filter(|p| !p.as_os_str().is_empty())
++        .or_else(|| walking.parent().map(|d| d.join("bindings-driving.ini")))?;
++    let text = std::fs::read_to_string(&path).ok()?;
++    match parse(&text) {
++        Ok(b) => {
++            tracing::info!(
++                file = %path.display(),
++                buttons = b.buttons.len(),
++                "driving keys: the driver's seat uses its own key set"
++            );
++            Some(Arc::new(b))
++        }
++        Err(e) => {
++            tracing::warn!(file = %path.display(), "driving keys: not used, the file failed to parse: {e}");
++            None
++        }
++    }
++}
++
+ /// Thread-local cached bindings snapshot (never locks `store()` on the 8 ms poll
+ /// unless settings were edited via `F10 -> Controls`, `[`/`]`, or `F8`).
+ fn load_bindings() -> Option<Arc<Bindings>> {
+@@ -961,7 +992,9 @@ fn mutate_key(key_name: &str, aliases: &[&str], value: &str) -> Result<PathBuf,
+     let (path, text) = {
+         let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+         let next_text = upsert_ini_key(&guard.raw_text, key_name, aliases, value);
+-        let next_bindings = parse(&next_text)?;
++        let mut next_bindings = parse(&next_text)?;
++        // (X2Win: the driver's seat's own set is its own file's, kept through F10's edits.)
++        next_bindings.at_wheel = guard.bindings.at_wheel.clone();
+         sync_live(&next_bindings);
+         guard.raw_text = next_text.clone();
+         guard.bindings = Arc::new(next_bindings);
+@@ -1189,7 +1222,9 @@ pub(crate) fn reset_defaults() -> Result<PathBuf, String> {
+     let (path, text) = {
+         let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+         let next_text = DEFAULT_BINDINGS_INI.to_owned();
+-        let next_bindings = parse(&next_text)?;
++        let mut next_bindings = parse(&next_text)?;
++        // (X2Win: the driver's seat's own set is its own file's, kept through F10's edits.)
++        next_bindings.at_wheel = guard.bindings.at_wheel.clone();
+         sync_live(&next_bindings);
+         guard.raw_text = next_text.clone();
+         guard.bindings = Arc::new(next_bindings);
+@@ -1517,6 +1552,27 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+     static START: OnceLock<Instant> = OnceLock::new();
+     let ms = now.duration_since(*START.get_or_init(|| now)).as_millis() as u64;
+     let wheel_key = wheel().poll(ms);
++    // X2Win: the driver's seat's own key set (Darner's driving bindings). Nothing of this runs
++    // without a `bindings-driving.ini`: vodka's path as it was.
++    let full = b;
++    let (in_seat, at_wheel) = match b.at_wheel.as_deref() {
++        Some(_) if !FORCE_ON_FOOT_MODE.load(Relaxed) && crate::vehicle::seat() == Seat::Driver => {
++            // A wheel, the phone, the map, a shop or the pause menu open in the driver's seat
++            // takes the on-foot keys, as on foot: Q turns the wheel's pages, Ctrl backs out of
++            // the phone (the driving set has Q on the D-pad and Ctrl on the stick).
++            let menu_in_car = ui != UiMode::None
++                || crate::mouselook::menu_or_paused().is_some()
++                || crate::mouselook::radial_wheel_active()
++                || crate::mouselook::phone_active();
++            (true, !menu_in_car)
++        }
++        _ => (false, false),
++    };
++    note_at_wheel(at_wheel, in_seat);
++    let b: &Bindings = match b.at_wheel.as_deref() {
++        Some(wheel) if at_wheel => wheel,
++        _ => b,
++    };
+     let held = |vk: u8| match vk {
+         _ if ui != UiMode::None && (is_mouse_button(vk) || vk == WHEEL_UP || vk == WHEEL_DOWN) => false,
+         WHEEL_UP | WHEEL_DOWN => wheel_key == Some(vk),
+@@ -1595,7 +1651,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+         } else {
+             [0, 0]
+         };
+-        m.update_positional_stick(delta, b.sensitivity);
++        m.update_positional_stick(delta, full.sensitivity);
+     } else if unlocked || (crate::mouselook::installed() && !crate::mouselook::captured()) {
+         // A menu or F6 unlock: the cursor is the title's and the player's, not the look's.
+         *m = Mouse { window: hwnd as usize, last_look_key: m.last_look_key, ..Default::default() };
+@@ -1605,7 +1661,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+         let displacement = recenter(hwnd, m.centered);
+         let delta = if m.centered { displacement.unwrap_or_default() } else { [0, 0] };
+         m.centered = displacement.is_some();
+-        m.update_look(delta, now, elapsed, b.sensitivity);
++        m.update_look(delta, now, elapsed, full.sensitivity);
+         m.last = Some(now);
+     }
+ 
+@@ -1629,6 +1685,8 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+         && !FORCE_ON_FOOT_MODE.load(Relaxed)
+         && !minigame_override
+         && crate::vehicle::keyboard_driving()
++        // (X2Win: in the driver's seat with a key set of its own, that set drives.)
++        && !in_seat
+     {
+         crate::vehicle::seat()
+     } else {
+@@ -1655,6 +1713,20 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+ }
+ 
+ 
++/// X2Win: the driver's seat's own key set is in use ([`Bindings::at_wheel`]), as the last input
++/// sample found: the prompts ([`bound_keys`]) show its keys.
++static AT_WHEEL: AtomicBool = AtomicBool::new(false);
++
++/// X2Win: notes whether the driver's seat's own set is in use, and logs each switch in the seat.
++fn note_at_wheel(at_wheel: bool, in_seat: bool) {
++    if AT_WHEEL.load(Relaxed) != at_wheel && AT_WHEEL.swap(at_wheel, Relaxed) != at_wheel && in_seat {
++        tracing::info!(
++            "keys in the driver's seat: {}",
++            if at_wheel { "the driving set" } else { "the on-foot set (a wheel, the phone, the map or a menu is open)" }
++        );
++    }
++}
++
+ /// Whether `vk` is held in `keys`. The poll reports Shift, Ctrl and Alt by
+ /// side only (`0xA0`..=`0xA5`, as devices do), so their generic keys
+ /// (`0x10`..=`0x12`, the names Shift, Ctrl and Alt) are either side's.
+diff --git a/crates/larp-hle/src/mouselook.rs b/crates/larp-hle/src/mouselook.rs
+index c5d944cbdecba5b4b25107a1dae449a8bb33bc70..1c0c02fd91b8c536bb0f0196f346c8ea8526aafc 100644
+--- a/crates/larp-hle/src/mouselook.rs
++++ b/crates/larp-hle/src/mouselook.rs
+@@ -686,6 +686,34 @@ unsafe fn hud_table(base: usize) -> Option<(u64, usize)> {
+     }
+ }
+ 
++/// X2Win: the phone's and the full map's HUD components (name hashes: joaat("cellphone"),
++/// joaat("map")), found with `LARP_HUD_LOG=1` on LarpCity, 2026-12-09; more can be given in
++/// `LARP_PHONE_HUD` (hex, comma-separated).
++const HUD_PHONE: &[u32] = &[0xc44a_10d7, 0x8646_b488];
++
++/// X2Win: whether the title shows the phone (or the full map), and no pause menu.
++pub fn phone_active() -> bool {
++    static EXTRA: std::sync::LazyLock<Vec<u32>> = std::sync::LazyLock::new(|| {
++        std::env::var("LARP_PHONE_HUD")
++            .unwrap_or_default()
++            .split(',')
++            .filter_map(|h| u32::from_str_radix(h.trim().trim_start_matches("0x"), 16).ok())
++            .collect()
++    });
++    let base = BASE.load(Ordering::Acquire);
++    if base == 0 {
++        return false;
++    }
++    // SAFETY: `BASE` is set only for the image of [`BUILD`].
++    unsafe {
++        if *((base + USER_PAUSE) as *const u8) != 0 || *((base + MENU_PAUSE) as *const u8) != 0 {
++            return false;
++        }
++        let Some((entries, count)) = hud_table(base) else { return false };
++        HUD_PHONE.iter().chain(EXTRA.iter()).any(|&h| hud_comp_visible(base, entries, count, h))
++    }
++}
++
+ /// The weapon / equipment / radio wheel shows (and no pause or shop menu).
+ pub fn radial_wheel_active() -> bool {
+     let base = BASE.load(Ordering::Acquire);

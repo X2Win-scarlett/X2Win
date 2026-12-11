@@ -1,0 +1,53 @@
+From d0bca42e04355f2d9c0769965ff67c4edf7ba23d Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 22:26:16 -0500
+Subject: [PATCH] DLSS is the default frame generation method again, as the
+ player chose
+
+Vodka port: applied as is.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-game/src/settings.rs | 2 +-
+ crates/larp-gpu/src/xfg/mod.rs   | 8 ++++----
+ 2 files changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index 71e8c652353610975386eabae2e103d3faa80c62..9855454f227084bfe6be0c3bf54cdee5c68e15c2 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -104,7 +104,7 @@ impl Target {
+             Target::Reflex => Some("on"),
+             Target::FrameGeneration => Some("off"),
+             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
+-            Target::FrameGenMethod => Some("smai"),
++            Target::FrameGenMethod => Some("dlss"),
+             Target::FrameGenTargetFps => Some("180"),
+             Target::FrameGenLowLatency | Target::FrameGenAml => Some("on"),
+             Target::TextureDetail => Some("full"),
+diff --git a/crates/larp-gpu/src/xfg/mod.rs b/crates/larp-gpu/src/xfg/mod.rs
+index cba997d089d535511865ede04accb40eebaf17d7..2c78d5efc613308f4c284a06a91a933e1f325784 100644
+--- a/crates/larp-gpu/src/xfg/mod.rs
++++ b/crates/larp-gpu/src/xfg/mod.rs
+@@ -154,9 +154,9 @@ pub fn parse_switch(text: &str) -> Option<bool> {
+     }
+ }
+ 
+-// SMAI, the player's choice (2026-12-08): on the card in bench r17-smai-1 it made 2.8 frames to each of
+-// the title's at 22.7 fps with no hitch, no pause and no error, as smooth as DLSS's (r17-cnf-tv-1).
+-const DEFAULT_METHOD: Method = Method::Smai;
++// DLSS, the player's choice (2026-12-09). SMAI ran on the card too (bench r17-smai-1: 2.8 frames to
++// each of the title's, no hitch) and is one F10 choice away.
++const DEFAULT_METHOD: Method = Method::Dlss;
+ const DEFAULT_TARGET_FPS: u32 = 180;
+ 
+ static METHOD: AtomicU32 = AtomicU32::new(DEFAULT_METHOD as u32);
+@@ -894,7 +894,7 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn the_defaults_are_smai_adaptive_180_low_latency_and_aml() {
++    fn the_defaults_are_dlss_adaptive_180_low_latency_and_aml() {
+         ask_method(None);
+         ask_target_fps(None);
+         ask_low_latency(None);

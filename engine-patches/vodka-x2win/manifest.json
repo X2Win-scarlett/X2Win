@@ -1,0 +1,108 @@
+{
+    "name":  "X2Win Vodka",
+    "sources":  [
+                    "https://github.com/skuza-oss/vodka"
+                ],
+    "bundle":  "vodka",
+    "base_commit":  "901ec6ca149c3440dbd732abfc98f64d00438ffe",
+    "result_tree":  "9f15052f3d58b1512e5e350641a46bd95dc604cd",
+    "source_commit":  "112c2da78a68b48ca7abea7ba06e1b45d6059406",
+    "patches":  [
+                    {
+                        "file":  "0001-Bench-hooks-scripted-keys-smoothness-log-and-capture.patch",
+                        "sha256":  "a2123ea5926667c9c802cec84fda834413d13ac84900a1a45c9d01353b4c1f94"
+                    },
+                    {
+                        "file":  "0002-Ray-tracing-off-switch-LARP_RAY_TRACING-off-or-ray_t.patch",
+                        "sha256":  "d310c8360d6e7b0be527163dc848f1fb300fa92aa6fbb17daa0f6ed827e0090e"
+                    },
+                    {
+                        "file":  "0003-Frame-generation-ported-natively-Suite-SMFG-and-SMAI.patch",
+                        "sha256":  "2b54092d4d651387cc70e071a2e3665babe33a93bd99d05555f092bba65d5ff2"
+                    },
+                    {
+                        "file":  "0004-Frame-generation-settings-method-multiplier-adaptive.patch",
+                        "sha256":  "e4784a42775814ced1961d2bc5a0831203f2444570d95dcfba3d3e20f7921152"
+                    },
+                    {
+                        "file":  "0005-Frame-generation-the-Suite-SMFG-and-SMAI-methods-pre.patch",
+                        "sha256":  "fba520d8593943ad0a055903a491c24050fad8f4ba3a30eebda1fa01cfb8f69e"
+                    },
+                    {
+                        "file":  "0006-X2Win-name-icon-and-look-windows-version-resource-F1.patch",
+                        "sha256":  "bbd6c812a725bd738e0b1d9b8e9dc79b1a543699223f29a5aa7bd7b184ad5904"
+                    },
+                    {
+                        "file":  "0007-CNF-is-X2Win-CNF-on-its-windows-DLSS-frame-generatio.patch",
+                        "sha256":  "f51e2823910dc68e57f6e62ab6260f6886f5be540fc253e905df10a0033a358c"
+                    },
+                    {
+                        "file":  "0008-SMAI-is-the-default-frame-generation-method-as-the-p.patch",
+                        "sha256":  "1d4b76ea5a03e80ec76fdd0c59bd0fc35f15264e26ec40fbc33d2af64671cfda"
+                    },
+                    {
+                        "file":  "0009-DLSS-is-the-default-frame-generation-method-again-as.patch",
+                        "sha256":  "713ca2b54ab575811657a6f09ccf6528dbe6a92d75e6eb09f62b3f0f3f706df0"
+                    },
+                    {
+                        "file":  "0010-Driver-s-seat-key-set-controls-driving.ini-Darner-s-.patch",
+                        "sha256":  "e4ad7b9f0c53da065e5269cbae827e6204f7c747c79077f0b3f41b8b59822bb3"
+                    },
+                    {
+                        "file":  "0011-Pipelines-panel-comes-down-when-its-count-stops-movi.patch",
+                        "sha256":  "4b5f98b86143aff4468d147006f268c8c52cd9f0da5f4642647a42af89b50808"
+                    },
+                    {
+                        "file":  "0012-Key-cap-prompts-follow-the-keys-in-use-the-driver-s-.patch",
+                        "sha256":  "42dab54d06930714227f1c5f6ccf58314f30f40bb4a4d0dd7e73d535b9d337ab"
+                    },
+                    {
+                        "file":  "0013-Motion-blur-scale-0-no-blur-with-its-pass-still-run-.patch",
+                        "sha256":  "60ae007c655cc935cc25bfea0ae99a766fc474ffa282bb2e998cd4fcc0a3dc91"
+                    },
+                    {
+                        "file":  "0014-Car-menus-take-the-on-foot-keys-reflection-estimate-.patch",
+                        "sha256":  "40d62a0ebc4a420d0f4e867782ef1dfe172f348767b3d9118db323f5626154fb"
+                    },
+                    {
+                        "file":  "0015-Driver-s-seat-a-key-held-when-the-key-set-changes-ke.patch",
+                        "sha256":  "8a51e89c5734e43838cf846c36184e3441aa95ebfbcfe5748b0f2b311bc54ab6"
+                    },
+                    {
+                        "file":  "0016-Scroll-wheel-zooms-scopes-and-binoculars-while-aimin.patch",
+                        "sha256":  "7ab644514a0b4d92debf33e30452a5fdd9011e93d190579d18fe7cc72804a7ca"
+                    },
+                    {
+                        "file":  "0017-Bicycles-GTA-V-s-PC-keys.patch",
+                        "sha256":  "c9eafdf6b51974084e261bd401d72a6057cc19737e28bf3f0bd1758329125de0"
+                    },
+                    {
+                        "file":  "0018-Freed-objects-go-to-the-reaper-thread-log-the-driven.patch",
+                        "sha256":  "731cfa1f94bae1a8d2ffd674430109924965f21c55cf8b0cf3320035af123238"
+                    },
+                    {
+                        "file":  "0019-Ray-tracing-off-Darner-s-ambient-light-stand-in-port.patch",
+                        "sha256":  "10a23adec4ed2f3b2d65ed502b1f34e89a5a89c90a3ffab997212d736002a844"
+                    },
+                    {
+                        "file":  "0020-Frame-generation-defaults-test-AML-is-asked-on-but-o.patch",
+                        "sha256":  "9666cb4a1d4356cdaf4fb23edcdbe2ca73e6dd12bc653f6980e580eddae6c5f4"
+                    },
+                    {
+                        "file":  "0021-Hitch-log-a-line-per-hitch-saying-where-its-time-wen.patch",
+                        "sha256":  "2d92946e354d1a4fa865fe7dc070731f7d45e45b7ad4b8b851312371534ec65b"
+                    },
+                    {
+                        "file":  "0022-Logs-the-key-each-prompt-shows-and-who-holds-a-lock-.patch",
+                        "sha256":  "b498fb5494939465be26c28bfe1525306f6243d52349177cf47dbddbc8a4efac"
+                    },
+                    {
+                        "file":  "0023-Log-a-landing-of-50-ms-or-more-step-by-step.patch",
+                        "sha256":  "446c939f05b8169c5c6d7d7b0b8f63f60ec292d13356681f93f5b109d15a1963"
+                    },
+                    {
+                        "file":  "0024-Log-a-long-landing-whole-not-only-its-first-part.patch",
+                        "sha256":  "56ad5501c73c341b2612139f2c3d7ce6cbed07d66035aeed077d315f5aeb52f3"
+                    }
+                ]
+}

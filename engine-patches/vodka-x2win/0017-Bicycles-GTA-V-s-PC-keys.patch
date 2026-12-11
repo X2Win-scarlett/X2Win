@@ -1,0 +1,102 @@
+From 7935712371c9c9df438a89775868df7aa079091f Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 22:31:05 -0500
+Subject: [PATCH] Bicycles: GTA V's PC keys
+
+On a bicycle (the game's vehicle type 8) the handbrake key (Space) hops
+(B) and the Focus key (CapsLock) pedals faster (A) instead of Focus; W / S
+pedal and brake as at any wheel.
+
+Vodka port: adapted to vodka's eval_pad: vehicle::DRIVEN_TYPE is set by vodka's seat() (logged once per change: 0028's driven-type log), and the bicycle swap applies with vodka's KeyboardDriving and with the driver's seat's own key set.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-hle/src/modules/gameinput/mnk.rs | 20 ++++++++++++++++----
+ crates/larp-hle/src/vehicle.rs               | 15 +++++++++++++++
+ 2 files changed, 31 insertions(+), 4 deletions(-)
+
+diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
+index f352c38692e74bf0ebb5c17e13569300f1d82099..dec8f8c3f3fc049d1a197aec11c7084b57d47466 100644
+--- a/crates/larp-hle/src/modules/gameinput/mnk.rs
++++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
+@@ -1403,6 +1403,14 @@ fn normalize_unit_circle(x: f32, y: f32) -> (f32, f32) {
+     if len > 1.0 { (x / len, y / len) } else { (x, y) }
+ }
+ 
++/// X2Win: the game's vehicle type of a bicycle (`u32 [model info + 0x1dc]`).
++const VEHICLE_TYPE_BICYCLE: u32 = 8;
++
++/// X2Win: the player drives a bicycle (as `vehicle::seat` last found).
++fn on_bicycle() -> bool {
++    crate::vehicle::DRIVEN_TYPE.load(Relaxed) == VEHICLE_TYPE_BICYCLE
++}
++
+ /// Evaluates the virtual gamepad state for the current seat, UI mode, and held keys.
+ #[allow(clippy::too_many_arguments)]
+ fn eval_pad(
+@@ -1427,8 +1435,12 @@ fn eval_pad(
+             .iter()
+             .any(|&(vk, bit)| bit == DOWN && vk != 0 && held(vk));
+     let driving = in_world && matches!(seat, Seat::Driver | Seat::BoatDriver);
+-    let handbrake_active =
+-        in_world && seat == Seat::Driver && !cinematic && !quick_nav_held && b.handbrake != 0;
++    // X2Win: on a bicycle (the game's vehicle type 8), GTA V's PC keys: the handbrake key
++    // (Space) hops (B) and the Focus key (CapsLock) pedals faster (A); W / S as at any wheel.
++    // Also with the driver's seat's own key set (which drives as on foot, `Seat::None`).
++    let bicycle = in_world && !quick_nav_held && on_bicycle();
++    let handbrake_active = (in_world && seat == Seat::Driver && !cinematic && !quick_nav_held || bicycle)
++        && b.handbrake != 0;
+     let piloting = in_world && seat == Seat::AircraftPilot && !quick_nav_held;
+     let yaw_left_vk = if piloting { b.aircraft_yaw_left } else { 0 };
+     let yaw_right_vk = if piloting { b.aircraft_yaw_right } else { 0 };
+@@ -1477,7 +1489,7 @@ fn eval_pad(
+         | sprint_buttons;
+ 
+     if handbrake_active && held(b.handbrake) {
+-        buttons |= A;
++        buttons |= if bicycle { B } else { A };
+     }
+     if yaw_left_vk != 0 && held(yaw_left_vk) {
+         buttons |= X;
+@@ -1489,7 +1501,7 @@ fn eval_pad(
+         buttons |= RIGHT_SHOULDER;
+     }
+     if in_world && b.focus.iter().copied().any(&held) {
+-        buttons |= LEFT_STICK | RIGHT_STICK;
++        buttons |= if bicycle { A } else { LEFT_STICK | RIGHT_STICK };
+     }
+ 
+     let axis_any = |vks: &[u8], skip_vk: &[u8]| -> f32 {
+diff --git a/crates/larp-hle/src/vehicle.rs b/crates/larp-hle/src/vehicle.rs
+index e151591992c7afefdfe25ea5147df6212a313db1..840a616c61f3262a8f0ba524e6ebcec739f05945 100644
+--- a/crates/larp-hle/src/vehicle.rs
++++ b/crates/larp-hle/src/vehicle.rs
+@@ -388,6 +388,10 @@ fn in_play(base: usize) -> bool {
+ }
+ 
+ /// Where the local player sits (`None` on foot, out of play, or unhooked).
++/// X2Win: the game's vehicle type of the vehicle the player drives (`u32::MAX`: none), as
++/// [`seat`] last found it.
++pub static DRIVEN_TYPE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
++
+ pub fn seat() -> Seat {
+     static LAST: AtomicU8 = AtomicU8::new(0);
+     static LAST_WHEELCHAIR: AtomicBool = AtomicBool::new(false);
+@@ -420,6 +424,17 @@ pub fn seat() -> Seat {
+             }
+         }
+     };
++    // X2Win: the type of the vehicle driven (u32::MAX: none), for the bicycle's keys.
++    let driven = match seat {
++        Seat::Driver | Seat::BoatDriver | Seat::AircraftPilot => veh_type.unwrap_or(u32::MAX),
++        _ => u32::MAX,
++    };
++    if DRIVEN_TYPE.load(Ordering::Relaxed) != driven {
++        DRIVEN_TYPE.store(driven, Ordering::Relaxed);
++        if driven != u32::MAX {
++            tracing::info!(vehicle_type = driven, "vehicle controls: driving a vehicle of this type (8: bicycle)");
++        }
++    }
+     let code = seat as u8;
+     if LAST.swap(code, Ordering::Relaxed) != code {
+         tracing::debug!(?seat, ?veh_type, wheelchair, "vehicle controls: seat changed");

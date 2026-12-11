@@ -1,0 +1,316 @@
+From 0196927834271ea288c728207609c151739cc235 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 22:26:00 -0500
+Subject: [PATCH] X2Win name, icon and look: windows, version resource, F10
+ menu and stats panel
+
+The title's window and the layer's own are named "X2Win (NVIDIA)" (LARP_PRODUCT_NAME,
+else DARNER_PRODUCT_NAME, at build time) and carry the program's icon, X2Win's own
+logo from the file LARP_ICON or DARNER_ICON names (X2Win's .cargo/config.toml
+sets it), written with a version resource as X2Win's Darner does. The F10 menu
+and the stats panel take the launcher's palette (pink into orange on dark violet)
+and the menu's title says X2Win. The caption still names the LarpCity release, and
+the README credits LarpCity, CNF's larp, VIctory and Darner (all GPL-3.0).
+
+Vodka port: adapted. Name and icon kept (vodka.exe had neither an icon nor a version resource); the resource is written only when LARP_ICON, DARNER_ICON or LARP_PRODUCT_NAME is set at build time, and the name defaults to "X2Win VODKA" (0008's rule: DARNER_PRODUCT_NAME is not read). The F10 menu and stats panel colours are not patched in: vodka themes every overlay through LARP_OVERLAY_THEME, so X2Win's palette is an extra preset there (LARP_OVERLAY_THEME=x2win) and vodka's Ember stays the default. The README section credits VODKA.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ README.md                                |  24 ++++
+ apps/larp/build.rs                       | 136 +++++++++++++++++++++++
+ crates/larp-core/src/lib.rs              |   8 ++
+ crates/larp-gpu/src/host.rs              |   5 +-
+ crates/larp-gpu/src/overlay.rs           |  19 ++++
+ crates/larp-hle/src/modules/lifecycle.rs |  22 ++++
+ 6 files changed, 213 insertions(+), 1 deletion(-)
+
+diff --git a/README.md b/README.md
+index 459fa07a7a1905f2d27dc76a3d40d1f1095764fd..9d7499eae767e562af05888fd3a969e0af1ef21f 100644
+--- a/README.md
++++ b/README.md
+@@ -1,3 +1,27 @@
++# X2Win VODKA: X2Win's build of VODKA
++
++This branch (`x2win-on-vodka`) is **VODKA v0.5.4 by skuza** (a fork of CNF's `larp`, with ports
++from LarpCity, Darner and others) with X2Win's engine changes on top, several of them ported from
++X2Win's forks of LarpCity and **Darner** (codefloe.com/TrustNo1/Darner). All of these are
++GPL-3.0-or-later, and so is this fork: VODKA's README and credits follow below, unchanged.
++
++What X2Win adds (each off or as VODKA unless asked for, where it would cost a hot path):
++
++- **Native frame generation methods** (`crates/larp-gpu/src/xfg`): the DLSS 5 SUITE's methods,
++  NODIX-TECH's SMFG and SMAI (ported with their permission), Adaptive MFG pacing and Adaptive
++  Motion Learning; `frame_gen_method` (`LARP_FRAME_GEN_METHOD`), `dlss` by default, which keeps
++  VODKA's own generators.
++- **Ray tracing off** as a setting (`ray_tracing = off`, `LARP_RAY_TRACING=off`) onto VODKA's
++  `LARP_RT=off`, with Darner's ambient light stand-in for it.
++- **The driver's seat's own key set** (`bindings-driving.ini` beside `bindings.ini`), menus in the
++  car taking the on-foot keys, the held-key latch, scroll-wheel zoom while aiming, key-cap prompts
++  that follow the set in use, and GTA V's bicycle keys.
++- Hitch and long-wait logs, and bench hooks (off unless their variables are set).
++- X2Win's name and icon on the windows and the program (`LARP_PRODUCT_NAME` / `LARP_ICON` at build
++  time) and an `x2win` overlay theme (`LARP_OVERLAY_THEME=x2win`).
++
++---
++
+ # VODKA
+ 
+ **[💬 Join VODKA on Fluxer](https://fluxer.gg/KWtkSeP9)** · **[☕ Support on Ko-fi](https://ko-fi.com/skuza)**
+diff --git a/apps/larp/build.rs b/apps/larp/build.rs
+index b391df497778407962249dbeda33ca3aae5d685e..4d314f4b385051ff6b35a65d8c5d7fbb5b16236e 100644
+--- a/apps/larp/build.rs
++++ b/apps/larp/build.rs
+@@ -31,11 +31,147 @@ fn main() {
+     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKVersion,DATA");
+         println!("cargo:rustc-link-arg-bins=/EXPORT:D3D12SDKPath,DATA");
++        icon();
+     }
+     replacements();
+     build_id();
+ }
+ 
++/// X2Win: the program's icon and name, as X2Win's Darner fork puts them in (`apps/darner/build.rs`
++/// there): the icon file `LARP_ICON` names, else `DARNER_ICON` (X2Win's `.cargo/config.toml` sets
++/// it to the icon `scripts/make-icon.ps1` makes from X2Win's own logo), written with a version
++/// resource into a `.res` handed to the linker, so no resource compiler is needed. Vodka port:
++/// only when one of `LARP_ICON`, `DARNER_ICON` or `LARP_PRODUCT_NAME` is set at build time, so
++/// vodka's own build is as it was.
++fn icon() {
++    println!("cargo:rerun-if-env-changed=LARP_ICON");
++    println!("cargo:rerun-if-env-changed=DARNER_ICON");
++    println!("cargo:rerun-if-env-changed=LARP_PRODUCT_NAME");
++    if ["LARP_ICON", "DARNER_ICON", "LARP_PRODUCT_NAME"].iter().all(|k| std::env::var_os(k).is_none_or(|v| v.is_empty())) {
++        return;
++    }
++    let file = std::env::var_os("LARP_ICON").or_else(|| std::env::var_os("DARNER_ICON")).map(PathBuf::from);
++    if let Some(file) = &file {
++        println!("cargo:rerun-if-changed={}", file.display());
++    }
++    let ico = file.and_then(|f| std::fs::read(f).ok()).unwrap_or_default();
++    fn entry(out: &mut Vec<u8>, kind: u16, id: u16, data: &[u8]) {
++        out.extend((data.len() as u32).to_le_bytes());
++        out.extend(32u32.to_le_bytes());
++        for n in [0xFFFF, kind, 0xFFFF, id] {
++            out.extend(n.to_le_bytes());
++        }
++        out.extend(0u32.to_le_bytes()); // data version
++        out.extend(0x1030u16.to_le_bytes()); // moveable, pure, discardable
++        out.extend(0x0409u16.to_le_bytes()); // language
++        out.extend([0u8; 8]); // version, characteristics
++        out.extend(data);
++        while !out.len().is_multiple_of(4) {
++            out.push(0);
++        }
++    }
++    let mut res = Vec::new();
++    entry(&mut res, 0, 0, &[]);
++    let word = |at: usize| u16::from_le_bytes([ico[at], ico[at + 1]]) as usize;
++    let long = |at: usize| u32::from_le_bytes([ico[at], ico[at + 1], ico[at + 2], ico[at + 3]]) as usize;
++    if ico.len() >= 6 && word(0) == 0 && word(2) == 1 && ico.len() >= 6 + 16 * word(4) {
++        let count = word(4);
++        let mut group = ico[..6].to_vec();
++        let mut pictures = Vec::new();
++        let mut whole = true;
++        for i in 0..count {
++            let at = 6 + 16 * i;
++            let (size, offset) = (long(at + 8), long(at + 12));
++            let Some(picture) = ico.get(offset..offset + size) else {
++                whole = false;
++                break;
++            };
++            pictures.push(picture);
++            group.extend(&ico[at..at + 12]);
++            group.extend((i as u16 + 1).to_le_bytes());
++        }
++        if whole {
++            for (i, picture) in pictures.iter().enumerate() {
++                entry(&mut res, 3, i as u16 + 1, picture);
++            }
++            entry(&mut res, 14, 1, &group);
++        } else {
++            println!("cargo:warning=the icon file is cut short: no icon");
++        }
++    } else if !ico.is_empty() {
++        println!("cargo:warning=the icon file is not an icon: no icon");
++    }
++    entry(&mut res, 16, 1, &version_info());
++    let out = Path::new(&std::env::var("OUT_DIR").expect("cargo sets OUT_DIR")).join("larp-icon.res");
++    std::fs::write(&out, res).expect("the .res is written into OUT_DIR");
++    println!("cargo:rustc-link-arg-bins={}", out.display());
++}
++
++/// The program's name and version as Windows shows them (Task Manager, the file's Properties):
++/// a VS_VERSIONINFO resource. `LARP_PRODUCT_NAME`, else "X2Win VODKA" (as
++/// `larp_core::PRODUCT_NAME`).
++fn version_info() -> Vec<u8> {
++    println!("cargo:rerun-if-env-changed=LARP_PRODUCT_NAME");
++    // (`DARNER_PRODUCT_NAME`, which X2Win's folder sets for every Darner build, is not read: it
++    // names the Darner fork.)
++    let name = std::env::var("LARP_PRODUCT_NAME")
++        .ok()
++        .filter(|n| !n.trim().is_empty())
++        .unwrap_or_else(|| "X2Win VODKA".to_owned());
++    let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
++    let mut parts = version.split(['.', '-']).map(|p| p.parse::<u16>().unwrap_or(0));
++    let (a, b, c) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0));
++    let ms = (u32::from(a) << 16) | u32::from(b);
++    let ls = u32::from(c) << 16;
++    fn pad(v: &mut Vec<u8>) {
++        while !v.len().is_multiple_of(4) {
++            v.push(0);
++        }
++    }
++    fn wide(s: &str) -> Vec<u8> {
++        s.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect()
++    }
++    // One block: length, value length, type (1: text), key, then its value and children,
++    // each on a 4-byte boundary.
++    fn node(key: &str, kind: u16, value: &[u8], value_len: u16, children: &[Vec<u8>]) -> Vec<u8> {
++        let mut v = vec![0, 0];
++        v.extend(value_len.to_le_bytes());
++        v.extend(kind.to_le_bytes());
++        v.extend(wide(key));
++        pad(&mut v);
++        v.extend(value);
++        for child in children {
++            pad(&mut v);
++            v.extend(child);
++        }
++        let len = v.len() as u16;
++        v[..2].copy_from_slice(&len.to_le_bytes());
++        v
++    }
++    let text = |key: &str, value: &str| {
++        let w = wide(value);
++        node(key, 1, &w, (w.len() / 2) as u16, &[])
++    };
++    let mut fixed = Vec::new();
++    for n in [0xFEEF_04BDu32, 0x0001_0000, ms, ls, ms, ls, 0x3F, 0, 0x0004_0004, 1, 0, 0, 0] {
++        fixed.extend(n.to_le_bytes());
++    }
++    let strings = [
++        text("FileDescription", &name),
++        text("ProductName", &name),
++        text("FileVersion", &version),
++        text("ProductVersion", &version),
++        text("CompanyName", "X2Win, built on VODKA by skuza, CNF/LarpCity and Darner (GPL-3.0)"),
++        text("InternalName", "vodka"),
++        text("OriginalFilename", "vodka.exe"),
++    ];
++    let table = node("040904b0", 1, &[], 0, &strings);
++    let string_info = node("StringFileInfo", 1, &[], 0, &[table]);
++    let translation = node("Translation", 0, &0x04b0_0409u32.to_le_bytes(), 4, &[]);
++    let var_info = node("VarFileInfo", 1, &[], 0, &[translation]);
++    node("VS_VERSION_INFO", 0, &fixed, fixed.len() as u16, &[string_info, var_info])
++}
++
+ /// Embeds `VODKA_BUILD_ID` (set by `scripts/build-release.ps1` to the commit
+ /// and a per-build nonce; `dev` otherwise) as `BUILD_ID` in `main.rs`. The
+ /// release script looks for that exact text in the executable it packages,
+diff --git a/crates/larp-core/src/lib.rs b/crates/larp-core/src/lib.rs
+index e829fbd0c6823a81a1337eec97222a0592f7468a..050ad937209e32489ff5112f17449986d12afd58 100644
+--- a/crates/larp-core/src/lib.rs
++++ b/crates/larp-core/src/lib.rs
+@@ -12,4 +12,12 @@ pub mod policy;
+ pub mod switch;
+ 
+ pub use config::Config;
++
++/// X2Win: the name the program shows on its windows (the title's, the layer's own) and in
++/// its version resource (`apps/larp/build.rs`). `LARP_PRODUCT_NAME` at build time, else
++/// "X2Win VODKA" (X2Win's build of vodka).
++pub const PRODUCT_NAME: &str = match option_env!("LARP_PRODUCT_NAME") {
++    Some(name) => name,
++    None => "X2Win VODKA",
++};
+ pub use policy::{PolicyError, ensure_outside_repo};
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 09f7fa98eceaaa1fef35672131596fe12235be42..827dd70b41aacfaa89f01a9bbe58ea077b856461 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -16128,10 +16128,13 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
+             bottom: height as i32,
+         };
+         AdjustWindowRect(&mut rect, WS_OVERLAPPEDWINDOW, false)?;
++        // X2Win: the program's name on the layer's own window.
++        let name: Vec<u16> = larp_core::PRODUCT_NAME.encode_utf16().chain(Some(0)).collect();
+         CreateWindowExW(
+             WINDOW_EX_STYLE(0),
+             CLASS,
+-            w!("larp"),
++            // X2Win: the program's name on the layer's own window.
++            PCWSTR(name.as_ptr()),
+             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+             CW_USEDEFAULT,
+             CW_USEDEFAULT,
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+index e929496e25dae22e6126a5136cf1b9c58e3fb0dd..a525dda0f0143d40bb12588e7eff40fd45b2b9c5 100644
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -267,6 +267,24 @@ impl OverlayPalette {
+         danger: [0xf8, 0x71, 0x71],
+     };
+ 
++    /// X2Win's colours, its launcher's: dark violet behind, pink and orange on what is picked
++    /// (`LARP_OVERLAY_THEME=x2win`). Vodka's Ember stays the default.
++    const X2WIN: Self = Self {
++        bg: [0x0c, 0x08, 0x16],
++        bg_elevated: [0x12, 0x0c, 0x20],
++        surface: [0x22, 0x14, 0x3a],
++        surface_hover: [0x3c, 0x1e, 0x54],
++        border: [0x2a, 0x1a, 0x40],
++        border_strong: [0x4a, 0x32, 0x66],
++        fg: [0xf4, 0xee, 0xff],
++        fg_muted: [0xce, 0xc4, 0xe4],
++        fg_subtle: [0xaa, 0x9e, 0xc4],
++        accent: [0xff, 0x2e, 0x93],
++        ok: [0x4a, 0xde, 0x80],
++        warn: [0xff, 0x8c, 0x42],
++        danger: [0xf8, 0x71, 0x71],
++    };
++
+     const OBSIDIAN: Self = Self {
+         bg: [0x0c, 0x0c, 0x0c],
+         bg_elevated: [0x12, 0x12, 0x12],
+@@ -355,6 +373,7 @@ impl OverlayPalette {
+             "zinc" => Some(Self::ZINC),
+             "chalk" => Some(Self::CHALK),
+             "ink" => Some(Self::INK),
++            "x2win" => Some(Self::X2WIN),
+             _ => None,
+         }
+     }
+diff --git a/crates/larp-hle/src/modules/lifecycle.rs b/crates/larp-hle/src/modules/lifecycle.rs
+index d8647e8ae263222176db5c7d6b37c8519a0ac515..d9d9e19d28b034d7c202e95c5342c19dbed5e836 100644
+--- a/crates/larp-hle/src/modules/lifecycle.rs
++++ b/crates/larp-hle/src/modules/lifecycle.rs
+@@ -160,6 +160,28 @@ fn hook(hwnd: HWND) {
+         wm::SetPropW(hwnd, TITLE_PROC, title as *mut c_void);
+         wm::SetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC, window_proc as *const () as isize);
+     }
++    brand(hwnd);
++}
++
++/// X2Win: [`larp_core::PRODUCT_NAME`] and the program's own icon (the first in its resources:
++/// X2Win's logo when the build put one in, `apps/larp/build.rs`) on the title's top-level window,
++/// as X2Win's Darner did. The caption the layer writes every second starts from this text
++/// (`larp_gpu::host`).
++fn brand(hwnd: HWND) {
++    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
++    let name: Vec<u16> = larp_core::PRODUCT_NAME.encode_utf16().chain(Some(0)).collect();
++    // SAFETY: a window this thread created; the icon is the program's own resource, or none.
++    unsafe {
++        if !wm::GetParent(hwnd).is_null() {
++            return;
++        }
++        wm::SetWindowTextW(hwnd, name.as_ptr());
++        let icon = wm::LoadIconW(GetModuleHandleW(std::ptr::null()), std::ptr::without_provenance(1));
++        if !icon.is_null() {
++            wm::SendMessageW(hwnd, wm::WM_SETICON, wm::ICON_BIG as usize, icon as isize);
++            wm::SendMessageW(hwnd, wm::WM_SETICON, wm::ICON_SMALL as usize, icon as isize);
++        }
++    }
+ }
+ 
+ extern "system" fn window_proc(

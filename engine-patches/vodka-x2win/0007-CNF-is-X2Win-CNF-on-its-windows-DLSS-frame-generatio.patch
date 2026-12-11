@@ -1,0 +1,72 @@
+From 94278b856434da9fd663532dfa665dce1d4d8e42 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 22:26:07 -0500
+Subject: [PATCH] CNF is "X2Win CNF" on its windows; DLSS frame generation
+ stays the default for now
+
+The window and version resource said "X2Win (NVIDIA)", the Darner fork's name;
+DARNER_PRODUCT_NAME is no longer read. The Suite/SMAI methods are chosen only
+when asked for until SMAI has run on the card, so the player's own 4x DLSS
+frame generation is unchanged by this build. The card-name test lists the
+X2Win generator.
+
+Vodka port: the frame-generation defaults are applied as they were; the name part went in with 0004 ("X2Win VODKA" here, not "X2Win CNF").
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-game/src/settings.rs |  2 +-
+ crates/larp-gpu/src/xfg/mod.rs   | 10 ++++++----
+ 2 files changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index 71e8c652353610975386eabae2e103d3faa80c62..9855454f227084bfe6be0c3bf54cdee5c68e15c2 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -104,7 +104,7 @@ impl Target {
+             Target::Reflex => Some("on"),
+             Target::FrameGeneration => Some("off"),
+             Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
+-            Target::FrameGenMethod => Some("smai"),
++            Target::FrameGenMethod => Some("dlss"),
+             Target::FrameGenTargetFps => Some("180"),
+             Target::FrameGenLowLatency | Target::FrameGenAml => Some("on"),
+             Target::TextureDetail => Some("full"),
+diff --git a/crates/larp-gpu/src/xfg/mod.rs b/crates/larp-gpu/src/xfg/mod.rs
+index ef9c7a11fd065162c396f97624542fc915f3af0f..cee5b5ebcd26d0445772a18a6920f1d8cd4fa8f2 100644
+--- a/crates/larp-gpu/src/xfg/mod.rs
++++ b/crates/larp-gpu/src/xfg/mod.rs
+@@ -154,7 +154,9 @@ pub fn parse_switch(text: &str) -> Option<bool> {
+     }
+ }
+ 
+-const DEFAULT_METHOD: Method = Method::Smai;
++// DLSS (the player's own frame generation) until SMAI has run on the card; then `Method::Smai`, the
++// player's choice (2026-12-08).
++const DEFAULT_METHOD: Method = Method::Dlss;
+ const DEFAULT_TARGET_FPS: u32 = 180;
+ 
+ static METHOD: AtomicU32 = AtomicU32::new(DEFAULT_METHOD as u32);
+@@ -162,7 +164,7 @@ static TARGET_FPS: AtomicU32 = AtomicU32::new(DEFAULT_TARGET_FPS);
+ static LOW_LATENCY: AtomicBool = AtomicBool::new(true);
+ static AML: AtomicBool = AtomicBool::new(true);
+ 
+-/// Asks for a method (`None`: the default, SMAI); taken at the title's next present.
++/// Asks for a method (`None`: the default, [`DEFAULT_METHOD`]); taken at the title's next present.
+ pub fn ask_method(method: Option<Method>) {
+     METHOD.store(method.unwrap_or(DEFAULT_METHOD) as u32, Relaxed);
+ }
+@@ -892,12 +894,12 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn the_defaults_are_smai_adaptive_180_low_latency_and_aml() {
++    fn the_defaults_are_dlss_adaptive_180_low_latency_and_aml() {
+         ask_method(None);
+         ask_target_fps(None);
+         ask_low_latency(None);
+         ask_aml(None);
+-        assert_eq!(method(), Method::Smai);
++        assert_eq!(method(), DEFAULT_METHOD);
+         assert_eq!(target_fps(), 180);
+         assert!(low_latency());
+         assert!(aml_on());
