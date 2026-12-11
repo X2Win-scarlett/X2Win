@@ -19,7 +19,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  4 files changed, 15 insertions(+), 17 deletions(-)
 
 diff --git a/apps/larp/build.rs b/apps/larp/build.rs
-index fabf1eb..16fed53 100644
+index fabf1eb65ddac9d464a73a072e7fdf1059c83f3a..16fed538798714f5510900730b39c776f42a8bf6 100644
 --- a/apps/larp/build.rs
 +++ b/apps/larp/build.rs
 @@ -158,15 +158,14 @@ fn icon() {
@@ -45,7 +45,7 @@ index fabf1eb..16fed53 100644
      let mut parts = version.split(['.', '-']).map(|p| p.parse::<u16>().unwrap_or(0));
      let (a, b, c) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0));
 diff --git a/crates/larp-core/src/lib.rs b/crates/larp-core/src/lib.rs
-index ab0709a..23e35da 100644
+index ab0709a3f424695e211a59e3a4261155bca4301b..23e35da5910c3c77447667d7e107b81104821665 100644
 --- a/crates/larp-core/src/lib.rs
 +++ b/crates/larp-core/src/lib.rs
 @@ -18,13 +18,10 @@ pub use config::Config;
@@ -65,7 +65,7 @@ index ab0709a..23e35da 100644
  pub use policy::{PolicyError, ensure_outside_repo};
  
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index d810261..dfcc9a6 100644
+index d810261c04c3c01df5bacb81b5dcc659ebf023b3..dfcc9a66608d62a9fc2cc936c8a4d12902ad23b0 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
 @@ -96,7 +96,7 @@ impl Target {
@@ -78,7 +78,7 @@ index d810261..dfcc9a6 100644
              Target::FrameGenLowLatency | Target::FrameGenAml => Some("on"),
              Target::TextureDetail => Some("full"),
 diff --git a/crates/larp-gpu/src/xfg/mod.rs b/crates/larp-gpu/src/xfg/mod.rs
-index f66d83f..7244317 100644
+index f66d83f0039292588925ef5ab87072808b3880fc..7244317489c803eae46e18560112591ea6ef62f0 100644
 --- a/crates/larp-gpu/src/xfg/mod.rs
 +++ b/crates/larp-gpu/src/xfg/mod.rs
 @@ -154,7 +154,9 @@ pub fn parse_switch(text: &str) -> Option<bool> {
@@ -116,6 +116,3 @@ index f66d83f..7244317 100644
          assert_eq!(target_fps(), 180);
          assert!(low_latency());
          assert!(aml_on());
--- 
-2.55.0.windows.5
-

@@ -16,7 +16,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 30 insertions(+)
 
 diff --git a/crates/larp-gpu/src/watch.rs b/crates/larp-gpu/src/watch.rs
-index 2a9379b..c5f2bb9 100644
+index 2a9379bd4d2040da0c4126837c4e7705f8d32890..c5f2bb9290c16253d90703d3e7452dfd85e72e31 100644
 --- a/crates/larp-gpu/src/watch.rs
 +++ b/crates/larp-gpu/src/watch.rs
 @@ -717,12 +717,22 @@ fn locked<T>(lock: &'static Mutex<T>, which: usize) -> std::sync::MutexGuard<'st
@@ -43,7 +43,7 @@ index 2a9379b..c5f2bb9 100644
          }
      };
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index a29ac23..93d4035 100644
+index a29ac23647f3a340f53de4e2f5d0177901c03251..93d4035951116512f45c661a20d88b6c2d19185e 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
 @@ -2171,6 +2171,25 @@ fn wheel_buttons(wheel: i32, aiming: bool, now_us: u64) -> u32 {
@@ -80,6 +80,3 @@ index a29ac23..93d4035 100644
      let keys_now = latch_held_keys(keys, &full, at_wheel, seat == crate::vehicle::Seat::Driver);
      let keys: &[KeyState] = &keys_now;
      let driving = !at_wheel
--- 
-2.55.0.windows.5
-

@@ -17,7 +17,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 crates/larp-hle/src/modules/gameinput/benchkeys.rs
 
 diff --git a/crates/larp-gpu/src/capture.rs b/crates/larp-gpu/src/capture.rs
-index d844cf2..ababf9c 100644
+index d844cf2472275d657f12ed63c0d3d695181f560e..ababf9cb82f37c4ef06c37e888fb0b2f2d1062fa 100644
 --- a/crates/larp-gpu/src/capture.rs
 +++ b/crates/larp-gpu/src/capture.rs
 @@ -223,11 +223,26 @@ fn world_on() -> bool {
@@ -48,7 +48,7 @@ index d844cf2..ababf9c 100644
          && drawn.saturating_sub(before) >= 500
          && WORLD.compare_exchange(u64::MAX, frame, Relaxed, Relaxed).is_ok()
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index 43d13d9..c4e903b 100644
+index 43d13d9c6fbe25f6deccff50c482f974c7361dcc..c4e903b97fa3655150fb980cdda680296b8a80cf 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
 @@ -15087,6 +15087,34 @@ struct Presenter {
@@ -201,7 +201,7 @@ index 43d13d9..c4e903b 100644
          }
      }
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index 0bf0ac8..9ce8309 100644
+index 0bf0ac852e550d9d8b975e5fc4b14eba6b9bc81f..9ce83096c9e09c4c3d660ea12c07ae4bf0a191d6 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
 @@ -61,6 +61,8 @@ pub mod fsr;
@@ -215,7 +215,7 @@ index 0bf0ac8..9ce8309 100644
  #[cfg(feature = "diagnostics")]
 diff --git a/crates/larp-gpu/src/smooth.rs b/crates/larp-gpu/src/smooth.rs
 new file mode 100644
-index 0000000..78f7832
+index 0000000000000000000000000000000000000000..78f783298c6d78d42de5df527620c2e6b488fe6a
 --- /dev/null
 +++ b/crates/larp-gpu/src/smooth.rs
 @@ -0,0 +1,263 @@
@@ -483,7 +483,7 @@ index 0000000..78f7832
 +    sorted[sorted.len() / 2]
 +}
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
-index 819224d..1c9fbc9 100644
+index 819224dbf96f85b98236f22dcc1a4f1fda08a068..1c9fbc9a9f04f2d71bb70b2815b65a3ac3708c20 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
 @@ -30,6 +30,8 @@ mod taps;
@@ -523,7 +523,7 @@ index 819224d..1c9fbc9 100644
      #[cfg(test)]
 diff --git a/crates/larp-hle/src/modules/gameinput/benchkeys.rs b/crates/larp-hle/src/modules/gameinput/benchkeys.rs
 new file mode 100644
-index 0000000..e513446
+index 0000000000000000000000000000000000000000..e513446c13173acf91d3b3ab948d6c5ed9a22b07
 --- /dev/null
 +++ b/crates/larp-hle/src/modules/gameinput/benchkeys.rs
 @@ -0,0 +1,148 @@
@@ -675,6 +675,3 @@ index 0000000..e513446
 +    assert_eq!((k.vk, k.from, k.hold), (0x26, t + Duration::from_secs(2), Duration::from_millis(500)));
 +    assert!(live_line("Shift", t).is_none());
 +}
--- 
-2.55.0.windows.5
-

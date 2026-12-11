@@ -17,7 +17,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  3 files changed, 4 insertions(+), 2 deletions(-)
 
 diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
-index ceb8acb..9306faa 100644
+index ceb8acb3703ce3e080738b6d5b0d6bb8788827b6..9306faa066e471adf70052d7f0527d8673a4c010 100644
 --- a/crates/larp-gpu/src/pipeline/make.rs
 +++ b/crates/larp-gpu/src/pipeline/make.rs
 @@ -3300,6 +3300,7 @@ mod tests {
@@ -29,7 +29,7 @@ index ceb8acb..9306faa 100644
              quad: OnceLock::new(),
          })
 diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
-index 6b3ab1a..4a88b2f 100644
+index 6b3ab1af611b5e1e6a6b332641ff8392e0995dd4..4a88b2fda01439a03bcd3251c1f9784dcbb0256b 100644
 --- a/crates/larp-hle/src/settings.rs
 +++ b/crates/larp-hle/src/settings.rs
 @@ -404,7 +404,7 @@ fn env_values(s: &Setting) -> String {
@@ -42,7 +42,7 @@ index 6b3ab1a..4a88b2f 100644
          Target::Language => format!("auto, system, {}", names()),
      }
 diff --git a/crates/larp-hle/src/settings/look.rs b/crates/larp-hle/src/settings/look.rs
-index ef8abae..6bbaa50 100644
+index ef8abae01947022f9ffa4429f181936e1a2d0473..6bbaa50ac93baf9465aeeb4c9a2c0f37b1d09d01 100644
 --- a/crates/larp-hle/src/settings/look.rs
 +++ b/crates/larp-hle/src/settings/look.rs
 @@ -1904,7 +1904,8 @@ mod tests {
@@ -55,6 +55,3 @@ index ef8abae..6bbaa50 100644
      }
  
      /// A picture of the look in `LARP_MENU_SHOT` (a .ppm file), to compare with Darner's.
--- 
-2.55.0.windows.5
-

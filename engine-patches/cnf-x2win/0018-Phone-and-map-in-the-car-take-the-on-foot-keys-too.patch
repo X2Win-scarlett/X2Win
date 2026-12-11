@@ -16,7 +16,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 9 insertions(+), 2 deletions(-)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index e388762..46afd63 100644
+index e3887627b02d508ffe150bddcfb287b60f1bd142..46afd63ecdee28db6767428bc9066c0c3045dce0 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
 @@ -3648,7 +3648,14 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
@@ -36,7 +36,7 @@ index e388762..46afd63 100644
          (Some(w), true) => Arc::clone(w),
          _ => cfg,
 diff --git a/crates/larp-hle/src/mousehook.rs b/crates/larp-hle/src/mousehook.rs
-index d4fd6dc..277995e 100644
+index d4fd6dcca631762048e884a35e4ce9fb9b5c7e2a..277995e2f66cfde99aba424df5192bd2ba728c4b 100644
 --- a/crates/larp-hle/src/mousehook.rs
 +++ b/crates/larp-hle/src/mousehook.rs
 @@ -294,7 +294,7 @@ unsafe fn hud_comp_visible(base: usize, entries: u64, count: usize, hash: u32) -
@@ -48,6 +48,3 @@ index d4fd6dc..277995e 100644
  
  /// Whether the title shows the phone (and no pause menu).
  pub fn is_phone_active() -> bool {
--- 
-2.55.0.windows.5
-

@@ -24,7 +24,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  7 files changed, 213 insertions(+), 17 deletions(-)
 
 diff --git a/README.md b/README.md
-index a632fae..c9ec12c 100644
+index a632fae6555194f841173c2ac8e4fc56cfe86332..c9ec12c9d1c563a8fa263d752ac3cf3aabdc12ef 100644
 --- a/README.md
 +++ b/README.md
 @@ -1,3 +1,32 @@
@@ -61,7 +61,7 @@ index a632fae..c9ec12c 100644
  
  [![CI](https://github.com/larpcity/larp/actions/workflows/ci.yml/badge.svg)](https://github.com/larpcity/larp/actions/workflows/ci.yml)
 diff --git a/apps/larp/build.rs b/apps/larp/build.rs
-index 95a7420..fabf1eb 100644
+index 95a74201e76e7e451b2e93e9db48d6816245eeb7..fabf1eb65ddac9d464a73a072e7fdf1059c83f3a 100644
 --- a/apps/larp/build.rs
 +++ b/apps/larp/build.rs
 @@ -87,10 +87,140 @@ fn main() {
@@ -206,7 +206,7 @@ index 95a7420..fabf1eb 100644
  const STAGES: [(&str, &str); 4] = [("compute", "cs_6_6"), ("pixel", "ps_6_6"), ("vertex", "vs_6_6"), ("mesh", "ms_6_6")];
  
 diff --git a/crates/larp-core/src/lib.rs b/crates/larp-core/src/lib.rs
-index 22310b8..ab0709a 100644
+index 22310b827e815720141cf62a60c92015ad8f2b97..ab0709a3f424695e211a59e3a4261155bca4301b 100644
 --- a/crates/larp-core/src/lib.rs
 +++ b/crates/larp-core/src/lib.rs
 @@ -15,6 +15,17 @@ pub mod runinfo;
@@ -228,7 +228,7 @@ index 22310b8..ab0709a 100644
  
  /// Native ultrawide output selected and verified by the runner before GPU startup.
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index c4e903b..62e4c79 100644
+index c4e903b97fa3655150fb980cdda680296b8a80cf..62e4c794538f77f01939671f0d6dec4843ad3382 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
 @@ -19570,10 +19570,12 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
@@ -246,7 +246,7 @@ index c4e903b..62e4c79 100644
              CW_USEDEFAULT,
              CW_USEDEFAULT,
 diff --git a/crates/larp-gpu/src/overlay/painted/paint.rs b/crates/larp-gpu/src/overlay/painted/paint.rs
-index a57fa9b..dbe7efb 100644
+index a57fa9b62ce7587fe8a535a437d01883ab306cf7..dbe7efb1028b1b4aa8bdefe71ea5143d40a0f807 100644
 --- a/crates/larp-gpu/src/overlay/painted/paint.rs
 +++ b/crates/larp-gpu/src/overlay/painted/paint.rs
 @@ -17,7 +17,7 @@ pub(super) struct Snapshot {
@@ -262,7 +262,7 @@ index a57fa9b..dbe7efb 100644
 +pub(super) const O_LABEL: [u8; 3] = [206, 196, 228];
 +pub(super) const O_CYAN: [u8; 3] = [255, 46, 147];
 diff --git a/crates/larp-hle/src/modules/lifecycle.rs b/crates/larp-hle/src/modules/lifecycle.rs
-index 0090b04..a50d1e7 100644
+index 0090b04d10dffee248328b4842dcdef209054863..a50d1e7bd7d8bd6df4009a7c92de5b3c661b5d14 100644
 --- a/crates/larp-hle/src/modules/lifecycle.rs
 +++ b/crates/larp-hle/src/modules/lifecycle.rs
 @@ -284,9 +284,30 @@ fn hook(hwnd: HWND) {
@@ -297,7 +297,7 @@ index 0090b04..a50d1e7 100644
  /// Sogou, etc.) never pop up candidate boxes or intercept WASD/Shift keys
  /// during gameplay. Opt out with `LARP_IME_DETACH=0`.
 diff --git a/crates/larp-hle/src/settings/look.rs b/crates/larp-hle/src/settings/look.rs
-index a6e5354..776b4bb 100644
+index a6e53542e4e2826a7835e470f3d50fe7d2adf6b4..776b4bb8c5293a3f07c0d7e7efe90010b82e3abd 100644
 --- a/crates/larp-hle/src/settings/look.rs
 +++ b/crates/larp-hle/src/settings/look.rs
 @@ -904,7 +904,8 @@ fn view(s: &mut State) -> View {
@@ -356,6 +356,3 @@ index a6e5354..776b4bb 100644
          let mut ty = ly + 45.0;
          for l in c.wrap(&v.words.reset_text, help_font, geo.s(620.0)) {
              c.text(geo.x(480.0), geo.y(ty), &l, help_font, WHITE);
--- 
-2.55.0.windows.5
-

@@ -13,7 +13,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 13 insertions(+), 2 deletions(-)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index bf5713a..fb1e573 100644
+index bf5713a81727f9234082bcbe4e912193ef7b883b..fb1e573abfefee122da9441f8ef97a90c2127cb4 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
 @@ -3339,6 +3339,14 @@ fn normalize_unit_circle(x: f32, y: f32) -> (f32, f32) {
@@ -49,6 +49,3 @@ index bf5713a..fb1e573 100644
      }
  
      let mouse_claimed = |vk: u8| {
--- 
-2.55.0.windows.5
-

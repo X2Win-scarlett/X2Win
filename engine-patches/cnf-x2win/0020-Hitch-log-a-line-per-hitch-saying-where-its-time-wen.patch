@@ -44,7 +44,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 crates/larp-gpu/src/hitch.rs
 
 diff --git a/crates/larp-gpu/src/framewaits.rs b/crates/larp-gpu/src/framewaits.rs
-index 66b4bdc..244ca0e 100644
+index 66b4bdcf5af7c94eb08e9437a04cb15d9c329f90..244ca0eaaff7c24e23046fa08d4b925a3a44d1a8 100644
 --- a/crates/larp-gpu/src/framewaits.rs
 +++ b/crates/larp-gpu/src/framewaits.rs
 @@ -248,6 +248,7 @@ thread_local! {
@@ -56,7 +56,7 @@ index 66b4bdc..244ca0e 100644
          return sleep();
      }
 diff --git a/crates/larp-gpu/src/heaps.rs b/crates/larp-gpu/src/heaps.rs
-index 9316b32..f3b2b64 100644
+index 9316b32d6849c6fa28c109c6e58b9c41d9a801e9..f3b2b642c94f178a1a4190826f06d5ae066b7e06 100644
 --- a/crates/larp-gpu/src/heaps.rs
 +++ b/crates/larp-gpu/src/heaps.rs
 @@ -244,8 +244,11 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
@@ -89,7 +89,7 @@ index 9316b32..f3b2b64 100644
          static SAID: std::sync::Once = std::sync::Once::new();
 diff --git a/crates/larp-gpu/src/hitch.rs b/crates/larp-gpu/src/hitch.rs
 new file mode 100644
-index 0000000..2c18ce1
+index 0000000000000000000000000000000000000000..2c18ce147d12f1c47243e8d927f73475eb03a5fc
 --- /dev/null
 +++ b/crates/larp-gpu/src/hitch.rs
 @@ -0,0 +1,730 @@
@@ -824,7 +824,7 @@ index 0000000..2c18ce1
 +    }
 +}
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index 62e4c79..326de58 100644
+index 62e4c794538f77f01939671f0d6dec4843ad3382..326de58aee2d01f45168b0bd5e8d4209585bbe15 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
 @@ -7486,6 +7486,7 @@ fn relay_wait(why: usize, done: impl Fn(&Line) -> bool) {
@@ -908,7 +908,7 @@ index 62e4c79..326de58 100644
              Ok(()) => buffer,
              Err(e) => {
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index 019e2b0..702e164 100644
+index 019e2b0094469d28b0f9c309c176f1ed16617c25..702e1648fc60182e6d69d4d3f185c6154fbeb10b 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
 @@ -139,6 +139,8 @@ mod texture;
@@ -921,7 +921,7 @@ index 019e2b0..702e164 100644
  pub mod tablefill;
  mod vmcalls;
 diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
-index 5297fd7..2c449f5 100644
+index 5297fd7a4964bfff89427a089a826763a64fe2dc..2c449f5f5a6eeda8be274ac28eb4a1c33aa22f11 100644
 --- a/crates/larp-gpu/src/list.rs
 +++ b/crates/larp-gpu/src/list.rs
 @@ -2444,6 +2444,7 @@ fn count_draw() {
@@ -933,7 +933,7 @@ index 5297fd7..2c449f5 100644
  
  /// `ExecuteIndirect(signature, max count, arguments, offset, count buffer,
 diff --git a/crates/larp-gpu/src/ownedslab.rs b/crates/larp-gpu/src/ownedslab.rs
-index 250a09f..79999ad 100644
+index 250a09fb29dc44c77429c3d5948cc26e9d0f3dfd..79999ad5950a1f833964351f2c89b8d2cad372dd 100644
 --- a/crates/larp-gpu/src/ownedslab.rs
 +++ b/crates/larp-gpu/src/ownedslab.rs
 @@ -185,8 +185,11 @@ fn make() -> Option<ID3D12Heap> {
@@ -951,7 +951,7 @@ index 250a09f..79999ad 100644
          static SAID: std::sync::Once = std::sync::Once::new();
          SAID.call_once(|| {
 diff --git a/crates/larp-gpu/src/poolheap.rs b/crates/larp-gpu/src/poolheap.rs
-index 6c907ff..ee3badb 100644
+index 6c907ff14f69c55c09ffabad48b2b04b2bec729b..ee3badb8913359f74975bb55553d9e4364e711bd 100644
 --- a/crates/larp-gpu/src/poolheap.rs
 +++ b/crates/larp-gpu/src/poolheap.rs
 @@ -394,8 +394,11 @@ fn lay_out(members: &BTreeMap<usize, Member>, range: (usize, usize), placement:
@@ -969,7 +969,7 @@ index 6c907ff..ee3badb 100644
              tracing::warn!(
                  error = ?made.err(),
 diff --git a/crates/larp-gpu/src/queue.rs b/crates/larp-gpu/src/queue.rs
-index 2d5c3a0..1c49154 100644
+index 2d5c3a0af2f5d61dd0a1d81d81f2d6851b80cc8c..1c491545d722d4efcdb4e734a6f2a4a8cbdfd923 100644
 --- a/crates/larp-gpu/src/queue.rs
 +++ b/crates/larp-gpu/src/queue.rs
 @@ -765,6 +765,7 @@ extern "system" fn execute(this: This, count: u32, lists: *const This) {
@@ -991,7 +991,7 @@ index 2d5c3a0..1c49154 100644
      let _timed = crate::framewaits::call(crate::framewaits::Call::Present);
      #[cfg(feature = "diagnostics")]
 diff --git a/crates/larp-gpu/src/resource.rs b/crates/larp-gpu/src/resource.rs
-index 75fc1b2..ce7caf6 100644
+index 75fc1b21476cf738c507f73558fa2f7be333ca5c..ce7caf62f08b607f35c7c6dbb3f44b40df190cb4 100644
 --- a/crates/larp-gpu/src/resource.rs
 +++ b/crates/larp-gpu/src/resource.rs
 @@ -1174,6 +1174,7 @@ pub(crate) extern "system" fn create_heap(
@@ -1011,7 +1011,7 @@ index 75fc1b2..ce7caf6 100644
      let d = host_desc(desc);
      const TARGET: u32 = 1;
 diff --git a/crates/larp-gpu/src/shader_cache.rs b/crates/larp-gpu/src/shader_cache.rs
-index 40ea284..dc90162 100644
+index 40ea284971e2c52abd77bad01b52a91560a829b7..dc90162ebe4705378ade1a363a6e6e7f82d84cea 100644
 --- a/crates/larp-gpu/src/shader_cache.rs
 +++ b/crates/larp-gpu/src/shader_cache.rs
 @@ -114,6 +114,7 @@ fn translation(
@@ -1023,7 +1023,7 @@ index 40ea284..dc90162 100644
          Some(cache) => cached(
              cache,
 diff --git a/crates/larp-gpu/src/stall.rs b/crates/larp-gpu/src/stall.rs
-index 7689b75..589e98e 100644
+index 7689b75a54b630a92eb030b03a6c70dca48e722b..589e98e99033537590ab97b5a949e75fe5a39d2d 100644
 --- a/crates/larp-gpu/src/stall.rs
 +++ b/crates/larp-gpu/src/stall.rs
 @@ -89,6 +89,11 @@ struct Slot {
@@ -1132,7 +1132,7 @@ index 7689b75..589e98e 100644
      use windows_sys::Win32::System::Threading::{GetThreadDescription, OpenThread, THREAD_QUERY_LIMITED_INFORMATION};
      // SAFETY: a handle opened and closed here; the description is the
 diff --git a/crates/larp-gpu/src/submitzones.rs b/crates/larp-gpu/src/submitzones.rs
-index 68914b8..b7c2ce0 100644
+index 68914b82d1b70f239626ed1f4ed68fd807d9433d..b7c2ce0b0968f587c99fbeeee16c96f4ce2acb73 100644
 --- a/crates/larp-gpu/src/submitzones.rs
 +++ b/crates/larp-gpu/src/submitzones.rs
 @@ -87,6 +87,23 @@ pub(crate) enum Kind {
@@ -1203,7 +1203,7 @@ index 68914b8..b7c2ce0 100644
              return;
          }
 diff --git a/crates/larp-hle/src/modules/audio.rs b/crates/larp-hle/src/modules/audio.rs
-index 08fda29..9d27c0b 100644
+index 08fda29fad6e0dafed1e48ab299470e5a4f086c7..9d27c0bbdeef2e76888392eb0bb046ab049edb07 100644
 --- a/crates/larp-hle/src/modules/audio.rs
 +++ b/crates/larp-hle/src/modules/audio.rs
 @@ -1007,6 +1007,7 @@ impl Xma {
@@ -1215,7 +1215,7 @@ index 08fda29..9d27c0b 100644
          busy.extend((0..self.slots.len() as u32).filter(|&i| {
              self.slots[i as usize].state.load(Ordering::Acquire) != SLOT_INACTIVE
 diff --git a/crates/larp-hle/src/modules/dstorage.rs b/crates/larp-hle/src/modules/dstorage.rs
-index 8eed8d4..917362a 100644
+index 8eed8d455274dc7a3779f13db7bc91ecc266974b..917362a27ec065b7250ce5f6450638d053e69e8e 100644
 --- a/crates/larp-hle/src/modules/dstorage.rs
 +++ b/crates/larp-hle/src/modules/dstorage.rs
 @@ -683,7 +683,10 @@ fn work(scheduler: &'static Scheduler) {
@@ -1231,7 +1231,7 @@ index 8eed8d4..917362a 100644
          // queued read can enter staging without waiting on GPU upload scheduling.
          if matches!(job.into, Some(Destination::Buffer(_))) && job.staging > 0 {
 diff --git a/crates/larp-hle/src/modules/files.rs b/crates/larp-hle/src/modules/files.rs
-index ac198ae..98d90c3 100644
+index ac198aecafa6127948eec998c5c699ecdae54573..98d90c3e0e1cc49668f81f97a6953287211d84aa 100644
 --- a/crates/larp-hle/src/modules/files.rs
 +++ b/crates/larp-hle/src/modules/files.rs
 @@ -566,6 +566,8 @@ pub extern "system" fn ReadFile(
@@ -1251,6 +1251,3 @@ index ac198ae..98d90c3 100644
      // An overflowing request goes to the CRT as-is, like the null-buffer
      // case below, never through the chunked copy with a saturated total:
      // saturating to `usize::MAX` would stream the whole file past the
--- 
-2.55.0.windows.5
-

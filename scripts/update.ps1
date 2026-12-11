@@ -3,6 +3,7 @@
 # It pulls the newest code and rebuilds only what the new code changed:
 #   the emulator (and its shaders) when crates\ or Cargo.* changed,
 #   Darner when its recipe (engine-patches\darner) or our logo changed,
+#   X2Win CNF when its recipe (engine-patches\cnf-x2win) or our logo changed,
 #   the launcher when launcher\ changed: the running launcher is renamed to
 #   "X2Win Launcher.exe.old" and the new one put in its place; it restarts into it.
 # Nothing is asked: Setup (scripts\setup.ps1) is the interactive, everything-again route.
@@ -26,7 +27,7 @@ $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [En
 
 try {
     if (-not (Test-Path (Join-Path $root '.git'))) { throw 'This folder is not a Git download, so it cannot update itself: download it again with git clone.' }
-    $game = @(Get-Process victory, darner, 'Play GTA VI' -ErrorAction SilentlyContinue)
+    $game = @(Get-Process victory, darner, larp, vodka, 'Play GTA VI' -ErrorAction SilentlyContinue)
     if ($game.Count) { throw 'The game is running: close it, then update.' }
     if (@(git status --porcelain --untracked-files=no).Count) { throw 'Files of X2Win were changed here, so the update would overwrite them. Keep them aside (git stash) and update again.' }
 
@@ -73,6 +74,25 @@ try {
             Push-Location $engine
             try { cargo build --locked --release -p darner 2>&1 | ForEach-Object { "$_" } } finally { Pop-Location; Remove-Item Env:DARNER_ICON, Env:DARNER_PRODUCT_NAME -ErrorAction SilentlyContinue }
             if ($LASTEXITCODE -ne 0) { Say note 'Darner did not build: the earlier build stays.' }
+        }
+    }
+
+    # X2Win CNF, the same way: only a checkout Setup made from the recipe moves and is rebuilt.
+    $cnf = Join-Path $root 'engines\cnf'
+    if ((Test-Path (Join-Path $cnf '.git')) -and (Touched '^(engine-patches/cnf-x2win/|scripts/(make-icon|apply-engine-fixes|upgrade-engine)\.ps1$|launcher/logo/)')) {
+        Say step 'Checking X2Win CNF against the new recipe'
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'upgrade-engine.ps1') -EngineRoot $cnf -Recipe cnf-x2win 2>&1 | ForEach-Object { "$_" }
+        $build = $LASTEXITCODE -eq 0
+        if ($LASTEXITCODE -eq 2) { Say note 'X2Win CNF here has its own changes: kept as it is, and not rebuilt.' }
+        elseif (-not $build) { Say note 'X2Win CNF kept its earlier version (the new recipe could not be applied).' }
+        if ($build) {
+            Say step 'Building X2Win CNF (about 10 minutes)'
+            $icon = Join-Path $root 'target\x2win-icon\x2win.ico'
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'make-icon.ps1') -Out $icon 2>&1 | ForEach-Object { "$_" }
+            $env:LARP_ICON = $icon; $env:LARP_PRODUCT_NAME = 'X2Win CNF'
+            Push-Location $cnf
+            try { cargo build --locked --release -p larp 2>&1 | ForEach-Object { "$_" } } finally { Pop-Location; Remove-Item Env:LARP_ICON, Env:LARP_PRODUCT_NAME -ErrorAction SilentlyContinue }
+            if ($LASTEXITCODE -ne 0) { Say note 'X2Win CNF did not build: the earlier build stays.' }
         }
     }
 

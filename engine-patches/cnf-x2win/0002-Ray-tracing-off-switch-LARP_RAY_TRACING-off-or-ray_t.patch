@@ -20,7 +20,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 crates/larp-gpu/src/rayswitch.rs
 
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index b9eb477..76f060b 100644
+index b9eb477c4e8370be0710d5ec0062d303934b42e0..76f060b7aa6859b5ab4ba9ceac6f2692e4a58152 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
 @@ -54,6 +54,9 @@ pub enum Target {
@@ -67,7 +67,7 @@ index b9eb477..76f060b 100644
          key: "first_person",
          page: Page::Picture,
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index 9ce8309..4db725a 100644
+index 9ce83096c9e09c4c3d660ea12c07ae4bf0a191d6..4db725a11bf6c9eb6f894058db1d0d91a0bf86cf 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
 @@ -112,6 +112,7 @@ pub mod resource;
@@ -80,7 +80,7 @@ index 9ce8309..4db725a 100644
  pub mod shader_replace;
 diff --git a/crates/larp-gpu/src/rayswitch.rs b/crates/larp-gpu/src/rayswitch.rs
 new file mode 100644
-index 0000000..5ee38bd
+index 0000000000000000000000000000000000000000..5ee38bdb215c79678249a722197afdbb4e9d89e5
 --- /dev/null
 +++ b/crates/larp-gpu/src/rayswitch.rs
 @@ -0,0 +1,64 @@
@@ -149,7 +149,7 @@ index 0000000..5ee38bd
 +    }
 +}
 diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
-index 3d28bd0..37b82e5 100644
+index 3d28bd01af5250ec53de3aa872e34e8b8150384f..37b82e515021ee86a61b5dbccf11f5b880dec156 100644
 --- a/crates/larp-gpu/src/rt.rs
 +++ b/crates/larp-gpu/src/rt.rs
 @@ -2105,6 +2105,9 @@ struct Job {
@@ -198,7 +198,7 @@ index 3d28bd0..37b82e5 100644
          C[C_PREBUILD_STREAM].fetch_add(1, Ordering::Relaxed);
          static SAID: std::sync::Once = std::sync::Once::new();
 diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
-index c2d02d6..df3dd4b 100644
+index c2d02d63c68ba962580ed8277144a0d4375c25cf..df3dd4b8d4750e86a51e65792211c799b24291e3 100644
 --- a/crates/larp-hle/src/settings.rs
 +++ b/crates/larp-hle/src/settings.rs
 @@ -338,7 +338,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
@@ -242,6 +242,3 @@ index c2d02d6..df3dd4b 100644
              | Target::FirstPerson
              | Target::Language => {}
          }
--- 
-2.55.0.windows.5
-

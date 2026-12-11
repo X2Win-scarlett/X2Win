@@ -10,7 +10,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index dfcc9a6..9ba3836 100644
+index dfcc9a66608d62a9fc2cc936c8a4d12902ad23b0..9ba3836b0fff4438a82959b09758085942666230 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
 @@ -633,9 +633,9 @@ pub const SETTINGS: &[Setting] = &[
@@ -25,6 +25,3 @@ index dfcc9a6..9ba3836 100644
          when: When::Now,
          env: None,
      },
--- 
-2.55.0.windows.5
-

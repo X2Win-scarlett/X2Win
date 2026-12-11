@@ -13,7 +13,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 49 insertions(+), 3 deletions(-)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 2653660..1e9636a 100644
+index 2653660533daf363c26c8d53efdba67958d3b7d1..1e9636a63eb562b802346afb94ce95f5e56001b7 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
 @@ -2148,6 +2148,29 @@ fn latch_held_keys(keys: &[KeyState], full: &Bindings, at_wheel: bool, in_seat:
@@ -96,6 +96,3 @@ index 2653660..1e9636a 100644
      #[test]
      fn a_key_held_across_a_set_change_keeps_its_control() {
          let _guard = test_lock();
--- 
-2.55.0.windows.5
-

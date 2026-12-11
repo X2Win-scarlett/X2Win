@@ -1,6 +1,7 @@
 # Keeps a private safety copy of the outside sources X2Win builds from, so this PC can still
 # set up and rebuild everything if a host takes them down: the exact Darner commit of the
-# recipe (engine-patches\darner) and the reviewed ViceHook commit (mods\x2win-assist).
+# recipe (engine-patches\darner), LarpCity's of X2Win CNF's (engine-patches\cnf-x2win) and the
+# reviewed ViceHook commit (mods\x2win-assist).
 # The copies are Git bundles in %LOCALAPPDATA%\x2win\sources, made from the checkouts already
 # on this PC. Nothing is uploaded; Setup, the updater and build-assist read them when every
 # online source fails. Run by setup.ps1; safe to run any time.
@@ -39,6 +40,12 @@ function Save-Bundle([string]$repo, [string]$name, [string]$commit) {
 
 $recipe = Get-Content (Join-Path $root 'engine-patches\darner\manifest.json') -Raw | ConvertFrom-Json
 $null = Save-Bundle (Join-Path $root 'engines\darner') 'darner' $recipe.base_commit
+# LarpCity, the base of X2Win CNF's recipe (engine-patches\cnf-x2win): engines\cnf as Setup
+# downloads it, else any full LarpCity checkout kept beside X2Win (a shallow one cannot be used).
+$cnfRecipe = Get-Content (Join-Path $root 'engine-patches\cnf-x2win\manifest.json') -Raw | ConvertFrom-Json
+$larpCandidates = @(Join-Path $root 'engines\cnf') + @(Get-ChildItem -LiteralPath $root -Directory -Filter 'upstream-*' -ErrorAction SilentlyContinue |
+    Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'larp' } | Where-Object { Test-Path -LiteralPath $_ })
+foreach ($candidate in $larpCandidates) { if (Save-Bundle $candidate $cnfRecipe.bundle $cnfRecipe.base_commit) { break } }
 
 # ViceHook: a full checkout on this PC if there is one (build-assist's are shallow), else one
 # full download of its source while the repository is still up.

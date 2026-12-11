@@ -42,7 +42,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 crates/larp-gpu/src/xfg/suite.rs
 
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index 4db725a..bde3c62 100644
+index 4db725a11bf6c9eb6f894058db1d0d91a0bf86cf..bde3c62000e7a4a6f7b400f20afaf7c3850c5921 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
 @@ -52,6 +52,7 @@ pub mod tableslots;
@@ -55,7 +55,7 @@ index 4db725a..bde3c62 100644
  pub mod mfg;
 diff --git a/crates/larp-gpu/src/xfg/aml.rs b/crates/larp-gpu/src/xfg/aml.rs
 new file mode 100644
-index 0000000..591b7af
+index 0000000000000000000000000000000000000000..591b7af0c7ae58186367bf0695445d81ce75cce8
 --- /dev/null
 +++ b/crates/larp-gpu/src/xfg/aml.rs
 @@ -0,0 +1,358 @@
@@ -419,7 +419,7 @@ index 0000000..591b7af
 +}
 diff --git a/crates/larp-gpu/src/xfg/mod.rs b/crates/larp-gpu/src/xfg/mod.rs
 new file mode 100644
-index 0000000..f66d83f
+index 0000000000000000000000000000000000000000..f66d83f0039292588925ef5ab87072808b3880fc
 --- /dev/null
 +++ b/crates/larp-gpu/src/xfg/mod.rs
 @@ -0,0 +1,910 @@
@@ -1335,7 +1335,7 @@ index 0000000..f66d83f
 +}
 diff --git a/crates/larp-gpu/src/xfg/onnx.rs b/crates/larp-gpu/src/xfg/onnx.rs
 new file mode 100644
-index 0000000..d470d44
+index 0000000000000000000000000000000000000000..d470d444e393e45c42391a8bb624ab2418bb6fcb
 --- /dev/null
 +++ b/crates/larp-gpu/src/xfg/onnx.rs
 @@ -0,0 +1,623 @@
@@ -1964,7 +1964,7 @@ index 0000000..d470d44
 +}
 diff --git a/crates/larp-gpu/src/xfg/pace.rs b/crates/larp-gpu/src/xfg/pace.rs
 new file mode 100644
-index 0000000..f2111b4
+index 0000000000000000000000000000000000000000..f2111b4294ab5c4bccaddce026be8346713a2f62
 --- /dev/null
 +++ b/crates/larp-gpu/src/xfg/pace.rs
 @@ -0,0 +1,323 @@
@@ -2293,7 +2293,7 @@ index 0000000..f2111b4
 +}
 diff --git a/crates/larp-gpu/src/xfg/smai.rs b/crates/larp-gpu/src/xfg/smai.rs
 new file mode 100644
-index 0000000..0093c87
+index 0000000000000000000000000000000000000000..0093c87245cacbaf0f035fe5ae4ac4facbfe2528
 --- /dev/null
 +++ b/crates/larp-gpu/src/xfg/smai.rs
 @@ -0,0 +1,504 @@
@@ -2803,7 +2803,7 @@ index 0000000..0093c87
 +}
 diff --git a/crates/larp-gpu/src/xfg/smai_draw.hlsl b/crates/larp-gpu/src/xfg/smai_draw.hlsl
 new file mode 100644
-index 0000000..2635e9f
+index 0000000000000000000000000000000000000000..2635e9f450ba2bf1049938c08db9246a77b2c9fa
 --- /dev/null
 +++ b/crates/larp-gpu/src/xfg/smai_draw.hlsl
 @@ -0,0 +1,328 @@
@@ -3137,7 +3137,7 @@ index 0000000..2635e9f
 +}
 diff --git a/crates/larp-gpu/src/xfg/smai_net.hlsl b/crates/larp-gpu/src/xfg/smai_net.hlsl
 new file mode 100644
-index 0000000..c7b9341
+index 0000000000000000000000000000000000000000..c7b9341d37b25bfc1e9abb8c4808631a9d9333fd
 --- /dev/null
 +++ b/crates/larp-gpu/src/xfg/smai_net.hlsl
 @@ -0,0 +1,121 @@
@@ -3264,7 +3264,7 @@ index 0000000..c7b9341
 +}
 diff --git a/crates/larp-gpu/src/xfg/smfg.hlsl b/crates/larp-gpu/src/xfg/smfg.hlsl
 new file mode 100644
-index 0000000..e679dd5
+index 0000000000000000000000000000000000000000..e679dd50472c2abb9bd61643e15e6bf45edda5cd
 --- /dev/null
 +++ b/crates/larp-gpu/src/xfg/smfg.hlsl
 @@ -0,0 +1,1207 @@
@@ -4477,7 +4477,7 @@ index 0000000..e679dd5
 +}
 diff --git a/crates/larp-gpu/src/xfg/smfg.rs b/crates/larp-gpu/src/xfg/smfg.rs
 new file mode 100644
-index 0000000..1ec1472
+index 0000000000000000000000000000000000000000..1ec147248e425137e89f412f1cfb979c9968d743
 --- /dev/null
 +++ b/crates/larp-gpu/src/xfg/smfg.rs
 @@ -0,0 +1,1083 @@
@@ -5566,7 +5566,7 @@ index 0000000..1ec1472
 +}
 diff --git a/crates/larp-gpu/src/xfg/suite.hlsl b/crates/larp-gpu/src/xfg/suite.hlsl
 new file mode 100644
-index 0000000..302da66
+index 0000000000000000000000000000000000000000..302da660d53273194edac64d747adc3e1a5a3a7e
 --- /dev/null
 +++ b/crates/larp-gpu/src/xfg/suite.hlsl
 @@ -0,0 +1,425 @@
@@ -5997,7 +5997,7 @@ index 0000000..302da66
 +}
 diff --git a/crates/larp-gpu/src/xfg/suite.rs b/crates/larp-gpu/src/xfg/suite.rs
 new file mode 100644
-index 0000000..7a858d9
+index 0000000000000000000000000000000000000000..7a858d9400e496e2d8e63bf01d9f8f52ae0d4ffd
 --- /dev/null
 +++ b/crates/larp-gpu/src/xfg/suite.rs
 @@ -0,0 +1,424 @@
@@ -6426,7 +6426,7 @@ index 0000000..7a858d9
 +    }
 +}
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 8d9fc58..9bec4b8 100644
+index 8d9fc5872bb22210a03b2105215bad6ad160af42..9bec4b878e7343c0a12c6dcf0d05bd0a1a79a7e7 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
 @@ -3047,6 +3047,8 @@ pub fn handle_window_message(
@@ -6438,6 +6438,3 @@ index 8d9fc58..9bec4b8 100644
                  }
                  if deliberate_motion(dx, dy) {
                      super::note_input(super::LastInput::KeyboardMouse);
--- 
-2.55.0.windows.5
-

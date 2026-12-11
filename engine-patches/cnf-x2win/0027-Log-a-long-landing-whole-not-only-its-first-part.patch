@@ -13,7 +13,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 16 insertions(+), 1 deletion(-)
 
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index 9599fe6..c08b65b 100644
+index 9599fe640f325410c8058278c351b1c007693965..c08b65bc9b48adadc24db5b9e8b91c7415b26f05 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
 @@ -10287,6 +10287,9 @@ impl Host {
@@ -54,6 +54,3 @@ index 9599fe6..c08b65b 100644
      }
  
      /// After a submission ran, for copies in the card's memory: the pieces
--- 
-2.55.0.windows.5
-

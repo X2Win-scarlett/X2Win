@@ -27,7 +27,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 91 insertions(+), 12 deletions(-)
 
 diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
-index 3a48a87..ee75761 100644
+index 3a48a877fbd5038eb2938a7264d1dfc34d2e87bb..ee75761a4155cc3f97ec040ddb77f53cca9f3334 100644
 --- a/crates/larp-gpu/src/ambient.rs
 +++ b/crates/larp-gpu/src/ambient.rs
 @@ -72,7 +72,9 @@
@@ -133,7 +133,7 @@ index 3a48a87..ee75761 100644
      fn settings() {
          // CNF: unset is the default share; set but empty or 0 is off.
 diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
-index 61c16c1..56b992a 100644
+index 61c16c182b11a1e45fd938b57d2c786df913b10f..56b992a8117f37a40ef646b87a89db311e259a58 100644
 --- a/crates/larp-gpu/src/draw.rs
 +++ b/crates/larp-gpu/src/draw.rs
 @@ -4519,8 +4519,8 @@ impl State {
@@ -191,6 +191,3 @@ index 61c16c1..56b992a 100644
                       {} dispatches in the last {:.0} s",
                      SKY_MISS_LEFT_OUT.swap(0, Ordering::Relaxed),
                      now.duration_since(since).as_secs_f32()
--- 
-2.55.0.windows.5
-

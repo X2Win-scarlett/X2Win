@@ -191,6 +191,90 @@ if ($pc.Gpu.Vendor -eq 'nvidia') {
     }
 }
 
+# X2Win CNF: LarpCity's source at the commit our recipe was made on, plus our verified patches
+# (engine-patches\cnf-x2win, made by scripts\make-engine-recipe.ps1), built into engines\cnf.
+$cnfRecipe = Get-Content (Join-Path $root 'engine-patches\cnf-x2win\manifest.json') -Raw | ConvertFrom-Json
+$cnfSources = @($cnfRecipe.sources)
+$savedLarp = Join-Path $env:LOCALAPPDATA "x2win\sources\$($cnfRecipe.bundle).bundle"
+if (Test-Path -LiteralPath $savedLarp) { $cnfSources += $savedLarp }
+if ($pc.Gpu.Vendor -eq 'nvidia') {
+    Step "X2Win CNF (LarpCity with X2Win's changes: the launcher's other NVIDIA engine)"
+    $cnf = Join-Path $root 'engines\cnf'
+    $downloadedCnf = $false
+    $env:GIT_TERMINAL_PROMPT = '0'
+    $noLogin = @('-c', 'credential.helper=', '-c', 'credential.interactive=never')
+    if (-not (Test-Path (Join-Path $cnf '.git'))) {
+        if (Test-Path -LiteralPath $cnf) {
+            Warn "Keeping the existing non-Git folder $cnf intact. Move it before installing X2Win CNF here."
+        } elseif (Ask "Download LarpCity's source (open source, GPL-3.0) and build X2Win CNF (5-15 minutes)?") {
+            $cnfParent = [IO.Path]::GetFullPath((Split-Path -Parent $cnf))
+            New-Item -ItemType Directory -Force -Path $cnfParent | Out-Null
+            foreach ($src in $cnfSources) {
+                $pendingCnf = Join-Path $cnfParent ('.cnf-fetch-' + [guid]::NewGuid().ToString('N'))
+                try {
+                    git @noLogin clone -- $src $pendingCnf
+                    if ($LASTEXITCODE -ne 0) { throw 'clone failed' }
+                    git -C $pendingCnf cat-file -e "$($cnfRecipe.base_commit)^{commit}" 2>$null
+                    if ($LASTEXITCODE -ne 0) {
+                        git @noLogin -C $pendingCnf fetch --quiet origin $cnfRecipe.base_commit
+                        if ($LASTEXITCODE -ne 0) { throw 'pinned commit unavailable' }
+                    }
+                    git -C $pendingCnf checkout --quiet --detach $cnfRecipe.base_commit
+                    if ($LASTEXITCODE -ne 0 -or (git -C $pendingCnf rev-parse HEAD) -ne $cnfRecipe.base_commit) {
+                        throw 'pinned source verification failed'
+                    }
+                    & (Join-Path $PSScriptRoot 'apply-engine-fixes.ps1') -EngineRoot $pendingCnf -Manifest (Join-Path $root 'engine-patches\cnf-x2win\manifest.json')
+                    if (Test-Path -LiteralPath $cnf) { throw 'destination appeared during download' }
+                    Move-Item -LiteralPath $pendingCnf -Destination $cnf
+                    $downloadedCnf = $true
+                    break
+                } catch {
+                    Warn "Could not obtain the tested source from ${src}: $_; trying the next place."
+                } finally {
+                    # Delete only the unique staging directory created by this attempt.
+                    if (Test-Path -LiteralPath $pendingCnf) {
+                        $resolvedPending = (Resolve-Path -LiteralPath $pendingCnf).ProviderPath
+                        if ([IO.Path]::GetDirectoryName($resolvedPending) -ne $cnfParent -or
+                            [IO.Path]::GetFileName($resolvedPending) -notlike '.cnf-fetch-*') {
+                            throw "Refusing cleanup outside the engine staging folder: $resolvedPending"
+                        }
+                        Remove-Item -LiteralPath $resolvedPending -Recurse -Force
+                    }
+                }
+            }
+            if (-not (Test-Path (Join-Path $cnf '.git'))) { Warn "Could not download LarpCity anywhere: the launcher plays with the other engines." }
+        }
+    }
+    if (Test-Path (Join-Path $cnf '.git')) {
+        $buildCnf = $true
+        if ($downloadedCnf) {
+            if ((git -C $cnf rev-parse 'HEAD^{tree}') -ne $cnfRecipe.result_tree) {
+                throw 'Fresh LarpCity source no longer matches the verified X2Win recipe.'
+            }
+        } else {
+            # A checkout Setup made moves to the current recipe; one with its own changes is kept.
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'upgrade-engine.ps1') -EngineRoot $cnf -Recipe cnf-x2win
+            if ($LASTEXITCODE -eq 0) { Ok "X2Win CNF's source is on the current X2Win recipe" }
+            elseif ($LASTEXITCODE -eq 2) {
+                # Unlike Darner's, not rebuilt: a working copy like this one is built (and its
+                # larp.exe sometimes swapped in from another checkout) by whoever works on it.
+                Ok "Keeping the installed X2Win CNF source, its own changes and its build as they are."
+                $buildCnf = $false
+            }
+            else { Warn "X2Win CNF could not move to the new recipe: rebuilding the version it has." }
+        }
+        if ($buildCnf) {
+            $icon = Join-Path $root 'target\x2win-icon\x2win.ico'
+            & (Join-Path $PSScriptRoot 'make-icon.ps1') -Out $icon
+            $env:LARP_ICON = $icon; $env:LARP_PRODUCT_NAME = 'X2Win CNF'
+            Push-Location $cnf
+            try { cargo build --locked --release -p larp } finally { Pop-Location; Remove-Item Env:LARP_ICON, Env:LARP_PRODUCT_NAME -ErrorAction SilentlyContinue }
+            if ($LASTEXITCODE -eq 0) { Ok "Built engines\cnf: X2Win CNF in the launcher (Settings > Engine)" }
+            else { Warn "X2Win CNF did not build: the launcher plays with the other engines." }
+        }
+    }
+}
+
 Step "Keeping a safety copy of the outside sources (in case a host takes them down)"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'save-sources.ps1')
 

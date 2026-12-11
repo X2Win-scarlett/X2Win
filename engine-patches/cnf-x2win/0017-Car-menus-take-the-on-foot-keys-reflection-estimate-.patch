@@ -21,7 +21,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  3 files changed, 86 insertions(+), 9 deletions(-)
 
 diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
-index ee75761..644d522 100644
+index ee75761a4155cc3f97ec040ddb77f53cca9f3334..644d5227accc06517ca9da5bf9186caa498d86dd 100644
 --- a/crates/larp-gpu/src/ambient.rs
 +++ b/crates/larp-gpu/src/ambient.rs
 @@ -340,22 +340,23 @@ pub(crate) fn specular_on() -> bool {
@@ -68,7 +68,7 @@ index ee75761..644d522 100644
          assert!(!estimated_from(Some(OsStr::new(" 0 "))));
      }
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 15e802b..e388762 100644
+index 15e802bbb9e9fad02a1edd8d5bc8d432c97d93ea..e3887627b02d508ffe150bddcfb287b60f1bd142 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
 @@ -3499,6 +3499,25 @@ fn apply_flight_overrides(
@@ -129,7 +129,7 @@ index 15e802b..e388762 100644
      let flight_mouse = flying && captured && !map_open && FLIGHT_MOUSE.load(Ordering::Relaxed);
  
 diff --git a/crates/larp-hle/src/mousehook.rs b/crates/larp-hle/src/mousehook.rs
-index c643bc9..d4fd6dc 100644
+index c643bc9eef0dae7d246e0efbdbb2e525f7e47998..d4fd6dcca631762048e884a35e4ce9fb9b5c7e2a 100644
 --- a/crates/larp-hle/src/mousehook.rs
 +++ b/crates/larp-hle/src/mousehook.rs
 @@ -292,6 +292,55 @@ unsafe fn hud_comp_visible(base: usize, entries: u64, count: usize, hash: u32) -
@@ -188,6 +188,3 @@ index c643bc9..d4fd6dc 100644
  /// The HUD table, when it is there: `(entries, count)`.
  unsafe fn hud_table(base: usize) -> Option<(u64, usize)> {
      // SAFETY: `base + UI_HUD_MGR` lies in the known build's `.data`; the
--- 
-2.55.0.windows.5
-

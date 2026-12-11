@@ -19,7 +19,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  4 files changed, 27 insertions(+), 9 deletions(-)
 
 diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
-index ba89c71..380a3eb 100644
+index ba89c710f269e2676c10edea275e94451d1b4f31..380a3eb309365783b013674ddc92da949127f415 100644
 --- a/crates/larp-gpu/src/ambient.rs
 +++ b/crates/larp-gpu/src/ambient.rs
 @@ -856,7 +856,9 @@ const POINT_BYTES: u64 = (160 * 90 * 3 + 1) * 16;
@@ -45,7 +45,7 @@ index ba89c71..380a3eb 100644
  
  /// What the passes read and write, as views in the heap the list has set.
 diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
-index aa62321..23c69ad 100644
+index aa62321d8efecafcc1ee5d0d81a23affd3d77fb0..23c69add5f6f0127eea82b6de979df6f429ebc50 100644
 --- a/crates/larp-gpu/src/draw.rs
 +++ b/crates/larp-gpu/src/draw.rs
 @@ -3552,6 +3552,7 @@ impl State {
@@ -68,7 +68,7 @@ index aa62321..23c69ad 100644
              && !(layer == crate::ambient::MISS_OPAQUE || (alpha_too && layer == crate::ambient::MISS_ALPHA))
          {
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 93d4035..bf5713a 100644
+index 93d4035951116512f45c661a20d88b6c2d19185e..bf5713a81727f9234082bcbe4e912193ef7b883b 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
 @@ -2105,7 +2105,17 @@ fn generic_vk(vk: u8) -> u8 {
@@ -127,7 +127,7 @@ index 93d4035..bf5713a 100644
      }
      let shown: Vec<String> = bound_keys_of(cfg)
 diff --git a/crates/larp-hle/src/vehicle.rs b/crates/larp-hle/src/vehicle.rs
-index a70df31..00f0a74 100644
+index a70df311d11a5d234246ab6a20163e3102674a1d..00f0a74150bccf61b748a971d73e743c37b63dfb 100644
 --- a/crates/larp-hle/src/vehicle.rs
 +++ b/crates/larp-hle/src/vehicle.rs
 @@ -661,7 +661,8 @@ unsafe fn note_vehicle_type(veh: u64) {
@@ -140,6 +140,3 @@ index a70df31..00f0a74 100644
          tracing::info!(vehicle_type = t, "vehicle controls: driving a vehicle of model type {t}");
      }
  }
--- 
-2.55.0.windows.5
-

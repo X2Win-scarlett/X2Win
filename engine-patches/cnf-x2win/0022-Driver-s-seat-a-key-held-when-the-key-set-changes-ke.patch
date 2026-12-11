@@ -16,7 +16,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 86 insertions(+)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 46afd63..2653660 100644
+index 46afd63ecdee28db6767428bc9066c0c3045dce0..2653660533daf363c26c8d53efdba67958d3b7d1 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
 @@ -2090,6 +2090,64 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
@@ -130,6 +130,3 @@ index 46afd63..2653660 100644
      #[test]
      #[cfg(windows)]
      fn gamepad_cursor_hides_only_over_foreground_client_area() {
--- 
-2.55.0.windows.5
-

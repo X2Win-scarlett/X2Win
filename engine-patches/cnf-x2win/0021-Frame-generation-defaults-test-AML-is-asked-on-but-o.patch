@@ -12,7 +12,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 3 insertions(+), 1 deletion(-)
 
 diff --git a/crates/larp-gpu/src/xfg/mod.rs b/crates/larp-gpu/src/xfg/mod.rs
-index e9e5bf2..3c2cf67 100644
+index e9e5bf2bc1d9dbd3d120aaeea6ac9daf2e2ddbb9..3c2cf67e32dd1cf8181aaa137e02bc89df8c3403 100644
 --- a/crates/larp-gpu/src/xfg/mod.rs
 +++ b/crates/larp-gpu/src/xfg/mod.rs
 @@ -894,7 +894,9 @@ mod tests {
@@ -26,6 +26,3 @@ index e9e5bf2..3c2cf67 100644
          ask_target_fps(Some(10));
          assert_eq!(target_fps(), 30);
          ask_target_fps(Some(0));
--- 
-2.55.0.windows.5
-

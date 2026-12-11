@@ -22,7 +22,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 234 insertions(+), 11 deletions(-)
 
 diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
-index ecf5c83..7939cdc 100644
+index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c47dbee220 100644
 --- a/crates/larp-gpu/src/dlssfg.rs
 +++ b/crates/larp-gpu/src/dlssfg.rs
 @@ -138,10 +138,13 @@ pub enum Generator {
@@ -444,6 +444,3 @@ index ecf5c83..7939cdc 100644
              "layer: frame generation's copies of the title's picture",
              "layer: frame generation's pictures into the window",
          ];
--- 
-2.55.0.windows.5
-

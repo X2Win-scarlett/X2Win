@@ -12,7 +12,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 16 insertions(+), 1 deletion(-)
 
 diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
-index c906566..ceb8acb 100644
+index c906566cda2136e48b0db954ea2f1c35cf070596..ceb8acb3703ce3e080738b6d5b0d6bb8788827b6 100644
 --- a/crates/larp-gpu/src/pipeline/make.rs
 +++ b/crates/larp-gpu/src/pipeline/make.rs
 @@ -1969,6 +1969,11 @@ fn progress() {
@@ -53,6 +53,3 @@ index c906566..ceb8acb 100644
              translated: OnceLock::new(),
              quad: OnceLock::new(),
          });
--- 
-2.55.0.windows.5
-

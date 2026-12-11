@@ -14,7 +14,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 5 insertions(+), 5 deletions(-)
 
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index dfcc9a6..d810261 100644
+index dfcc9a66608d62a9fc2cc936c8a4d12902ad23b0..d810261c04c3c01df5bacb81b5dcc659ebf023b3 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
 @@ -96,7 +96,7 @@ impl Target {
@@ -27,7 +27,7 @@ index dfcc9a6..d810261 100644
              Target::FrameGenLowLatency | Target::FrameGenAml => Some("on"),
              Target::TextureDetail => Some("full"),
 diff --git a/crates/larp-gpu/src/xfg/mod.rs b/crates/larp-gpu/src/xfg/mod.rs
-index 7244317..aaf5611 100644
+index 7244317489c803eae46e18560112591ea6ef62f0..aaf5611afc5395b371052060761f1c9066d980f3 100644
 --- a/crates/larp-gpu/src/xfg/mod.rs
 +++ b/crates/larp-gpu/src/xfg/mod.rs
 @@ -154,9 +154,9 @@ pub fn parse_switch(text: &str) -> Option<bool> {
@@ -52,6 +52,3 @@ index 7244317..aaf5611 100644
          ask_method(None);
          ask_target_fps(None);
          ask_low_latency(None);
--- 
-2.55.0.windows.5
-

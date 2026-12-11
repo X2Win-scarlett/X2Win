@@ -19,7 +19,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  3 files changed, 61 insertions(+), 10 deletions(-)
 
 diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
-index ba1bba3..c906566 100644
+index ba1bba3dc848664dd51c6d3500aba1037e95fcf3..c906566cda2136e48b0db954ea2f1c35cf070596 100644
 --- a/crates/larp-gpu/src/pipeline/make.rs
 +++ b/crates/larp-gpu/src/pipeline/make.rs
 @@ -1961,6 +1961,7 @@ fn progress() {
@@ -43,7 +43,7 @@ index ba1bba3..c906566 100644
                  crate::overlay::show_at_top(progress_panel(made, of, loading_cache));
              }
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 9bec4b8..8b94494 100644
+index 9bec4b878e7343c0a12c6dcf0d05bd0a1a79a7e7..8b94494024fc235349a0ad61fd87fbda8e775dc0 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
 @@ -613,6 +613,11 @@ struct Bindings {
@@ -167,7 +167,7 @@ index 9bec4b8..8b94494 100644
              look: Default::default(),
              buttons: vec![
 diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
-index bcb7bc4..6b3ab1a 100644
+index bcb7bc428fddb6c3633e8522209139e2df6d0612..6b3ab1af611b5e1e6a6b332641ff8392e0995dd4 100644
 --- a/crates/larp-hle/src/settings.rs
 +++ b/crates/larp-hle/src/settings.rs
 @@ -402,7 +402,10 @@ fn env_values(s: &Setting) -> String {
@@ -182,6 +182,3 @@ index bcb7bc4..6b3ab1a 100644
          Target::Language => format!("auto, system, {}", names()),
      }
  }
--- 
-2.55.0.windows.5
-

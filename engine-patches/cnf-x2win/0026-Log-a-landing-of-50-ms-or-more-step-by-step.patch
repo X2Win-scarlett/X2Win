@@ -13,7 +13,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 22 insertions(+)
 
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index 326de58..9599fe6 100644
+index 326de58aee2d01f45168b0bd5e8d4209585bbe15..9599fe640f325410c8058278c351b1c007693965 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
 @@ -10235,7 +10235,9 @@ impl Host {
@@ -59,6 +59,3 @@ index 326de58..9599fe6 100644
                  COPY_BACK[0].fetch_add(landing.elapsed().as_micros() as u64, Ordering::Relaxed);
                  RELAY_STATS[0].fetch_add(1, Ordering::Relaxed);
                  RELAY_STATS[1].fetch_add(flights.len() as u64, Ordering::Relaxed);
--- 
-2.55.0.windows.5
-

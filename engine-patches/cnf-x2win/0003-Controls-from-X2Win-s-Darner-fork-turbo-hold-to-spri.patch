@@ -17,7 +17,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 111 insertions(+), 1 deletion(-)
 
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
-index 1c9fbc9..7e706c4 100644
+index 1c9fbc9a9f04f2d71bb70b2815b65a3ac3708c20..7e706c4e0da0067657dd61506c0def6fc7bd7071 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
 @@ -448,7 +448,7 @@ type Rumbler = Box<dyn FnMut(usize, u16, u16) + Send>;
@@ -30,7 +30,7 @@ index 1c9fbc9..7e706c4 100644
      let on = |vk: u8| {
          if keys.iter().any(|k| k.virtual_key == vk) {
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 219f239..8d9fc58 100644
+index 219f239a04fd6d0171ab4744144c04396e5f9eb3..8d9fc5872bb22210a03b2105215bad6ad160af42 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
 @@ -604,6 +604,15 @@ struct Bindings {
@@ -178,6 +178,3 @@ index 219f239..8d9fc58 100644
      #[test]
      fn parse_vk_supports_extended_keys() {
          assert_eq!(parse_vk("SHIFT"), Some(0x10));
--- 
-2.55.0.windows.5
-

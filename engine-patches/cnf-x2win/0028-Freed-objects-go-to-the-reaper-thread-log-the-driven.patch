@@ -19,7 +19,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 52 insertions(+), 6 deletions(-)
 
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index c08b65b..5ecc8d3 100644
+index c08b65bc9b48adadc24db5b9e8b91c7415b26f05..5ecc8d3e81be13529fd548c4f7dd076ce09e8592 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
 @@ -1673,11 +1673,21 @@ pub(crate) fn retire_release<T: Send + 'static>(bytes: usize, object: T) {
@@ -91,7 +91,7 @@ index c08b65b..5ecc8d3 100644
          }
          RELAY_STATS[4].fetch_add(all.as_micros() as u64, Ordering::Relaxed);
 diff --git a/crates/larp-hle/src/vehicle.rs b/crates/larp-hle/src/vehicle.rs
-index cb6f70a..a70df31 100644
+index cb6f70a08caa2f262ee52edb9edc07e9080e314c..a70df311d11a5d234246ab6a20163e3102674a1d 100644
 --- a/crates/larp-hle/src/vehicle.rs
 +++ b/crates/larp-hle/src/vehicle.rs
 @@ -384,6 +384,7 @@ pub fn seat() -> Seat {
@@ -136,6 +136,3 @@ index cb6f70a..a70df31 100644
  /// # Safety
  /// `veh` may be any value.
  unsafe fn is_aircraft(veh: u64) -> bool {
--- 
-2.55.0.windows.5
-

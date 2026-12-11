@@ -1,4 +1,5 @@
-# Reproduce X2Win's source fixes in a clean, freshly downloaded Darner tree.
+# Reproduce X2Win's source fixes in a clean, freshly downloaded engine tree: Darner by default,
+# or another recipe folder's manifest (-Manifest engine-patches\cnf-x2win\manifest.json for CNF).
 # Existing installations are deliberately not reset or rewritten by Setup.
 [CmdletBinding()]
 param(
@@ -37,6 +38,8 @@ $tree = git -C $engine write-tree
 if ($LASTEXITCODE -ne 0 -or $tree -ne $recipe.result_tree) { throw 'The resulting source differs from the verified tree.' }
 # The distributable mail patches retain original authors and upstream IDs.
 # This generated local commit needs no personal Git identity from an installer.
-git -C $engine -c user.name='X2Win Build' -c user.email='build@x2win.invalid' commit --quiet -m 'Apply the verified X2Win source recipe (provenance: engine-patches/darner)'
+# The subject names the recipe's folder; upgrade-engine.ps1 recognises a checkout Setup made by it.
+$provenance = 'engine-patches/' + (Split-Path -Leaf $patchRoot)
+git -C $engine -c user.name='X2Win Build' -c user.email='build@x2win.invalid' commit --quiet -m "Apply the verified X2Win source recipe (provenance: $provenance)"
 if ($LASTEXITCODE -ne 0) { throw 'Could not record the verified source fixes.' }
 Write-Host "Verified X2Win engine source tree: $tree"

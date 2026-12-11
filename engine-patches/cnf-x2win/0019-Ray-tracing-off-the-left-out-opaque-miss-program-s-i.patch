@@ -30,7 +30,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 265 insertions(+), 26 deletions(-)
 
 diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
-index 644d522..ba89c71 100644
+index 644d5227accc06517ca9da5bf9186caa498d86dd..ba89c710f269e2676c10edea275e94451d1b4f31 100644
 --- a/crates/larp-gpu/src/ambient.rs
 +++ b/crates/larp-gpu/src/ambient.rs
 @@ -1026,7 +1026,12 @@ struct NeutralPass {
@@ -189,7 +189,7 @@ index 644d522..ba89c71 100644
      fn raymiss_estimated_is_off_unless_one() {
          use std::ffi::OsStr;
 diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
-index 56b992a..aa62321 100644
+index 56b992a8117f37a40ef646b87a89db311e259a58..aa62321d8efecafcc1ee5d0d81a23affd3d77fb0 100644
 --- a/crates/larp-gpu/src/draw.rs
 +++ b/crates/larp-gpu/src/draw.rs
 @@ -3549,6 +3549,32 @@ impl State {
@@ -400,6 +400,3 @@ index 56b992a..aa62321 100644
                  );
              }
              Some(_) => {}
--- 
-2.55.0.windows.5
-

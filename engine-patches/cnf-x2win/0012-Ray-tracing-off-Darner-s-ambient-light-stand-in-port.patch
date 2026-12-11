@@ -27,7 +27,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 
 diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
 new file mode 100644
-index 0000000..3a48a87
+index 0000000000000000000000000000000000000000..3a48a877fbd5038eb2938a7264d1dfc34d2e87bb
 --- /dev/null
 +++ b/crates/larp-gpu/src/ambient.rs
 @@ -0,0 +1,1599 @@
@@ -1631,7 +1631,7 @@ index 0000000..3a48a87
 +
 +}
 diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
-index efe2a37..61c16c1 100644
+index efe2a37aa342abc0f98a64b38f5b34178e50d500..61c16c182b11a1e45fd938b57d2c786df913b10f 100644
 --- a/crates/larp-gpu/src/draw.rs
 +++ b/crates/larp-gpu/src/draw.rs
 @@ -4519,6 +4519,12 @@ impl State {
@@ -2120,7 +2120,7 @@ index efe2a37..61c16c1 100644
 +    }
 +}
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index bde3c62..019e2b0 100644
+index bde3c62000e7a4a6f7b400f20afaf7c3850c5921..019e2b0094469d28b0f9c309c176f1ed16617c25 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
 @@ -20,6 +20,8 @@ pub mod framewaits;
@@ -2133,7 +2133,7 @@ index bde3c62..019e2b0 100644
  mod texheap;
  mod barriers;
 diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
-index c99d8d0..4e12ac1 100644
+index c99d8d0a43791e532d16a385d1ed9c867fd9d140..4e12ac196f1b84fc531ce59b6d9076e887b88502 100644
 --- a/crates/larp-gpu/src/pipeline.rs
 +++ b/crates/larp-gpu/src/pipeline.rs
 @@ -61,6 +61,8 @@ pub(crate) struct Shader {
@@ -2161,6 +2161,3 @@ index c99d8d0..4e12ac1 100644
          translated,
          quad: OnceLock::new(),
      }))
--- 
-2.55.0.windows.5
-

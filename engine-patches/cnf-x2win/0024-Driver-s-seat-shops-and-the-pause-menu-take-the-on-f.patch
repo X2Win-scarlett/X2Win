@@ -16,7 +16,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 27 insertions(+), 2 deletions(-)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 1e9636a..a29ac23 100644
+index 1e9636a63eb562b802346afb94ce95f5e56001b7..a29ac23647f3a340f53de4e2f5d0177901c03251 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
 @@ -3724,10 +3724,10 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
@@ -33,7 +33,7 @@ index 1e9636a..a29ac23 100644
      if AT_WHEEL.swap(at_wheel, Ordering::Relaxed) != at_wheel && seat == crate::vehicle::Seat::Driver {
          tracing::info!(
 diff --git a/crates/larp-hle/src/mousehook.rs b/crates/larp-hle/src/mousehook.rs
-index 277995e..add910e 100644
+index 277995e2f66cfde99aba424df5192bd2ba728c4b..add910e0bfff389168dbf9eb9d53cbec6488f4d8 100644
 --- a/crates/larp-hle/src/mousehook.rs
 +++ b/crates/larp-hle/src/mousehook.rs
 @@ -321,6 +321,31 @@ pub fn is_phone_active() -> bool {
@@ -68,6 +68,3 @@ index 277995e..add910e 100644
  /// The HUD components shown now, by name hash (`LARP_HUD_LOG=1` logs their changes).
  pub fn visible_hud() -> Vec<u32> {
      let base = BASE.load(Ordering::Acquire);
--- 
-2.55.0.windows.5
-
