@@ -4,4 +4,5 @@
 *.ps1 text eol=crlf
 # Mail patches require a space prefix on blank context lines. Preserve them.
 engine-patches/darner/*.txt whitespace=-blank-at-eol,-blank-at-eof
+engine-patches/cnf-x2win/*.patch whitespace=-blank-at-eol,-blank-at-eof
 mod-patches/*.txt whitespace=-blank-at-eol,-blank-at-eof
