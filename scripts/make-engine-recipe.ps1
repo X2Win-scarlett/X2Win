@@ -48,7 +48,7 @@ if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurs
 try {
     # Reproducible patches: no signature line, full blob hashes (the short ones grow with the
     # repository), binary diffs kept.
-    git -C $engine format-patch --quiet --no-signature --full-index --binary -o $staging "$Base..HEAD"
+    git -C $engine format-patch --quiet --no-numbered --no-signature --full-index --binary -o $staging "$Base..HEAD"
     if ($LASTEXITCODE -ne 0) { throw 'git format-patch failed.' }
     $files = @(Get-ChildItem -LiteralPath $staging -Filter '*.patch' | Sort-Object Name)
     if (-not $files.Count) { throw 'No commits on top of the base.' }
@@ -75,10 +75,11 @@ try {
         if ($p.file -and [IO.Path]::GetFileName($p.file) -eq $p.file) { Remove-Item -LiteralPath (Join-Path $folder $p.file) -ErrorAction SilentlyContinue }
     }
     Get-ChildItem -LiteralPath $folder -File | Where-Object { $_.Name -match '^\d{4}-' -and $_.Extension -in '.patch', $ext } | Remove-Item -Force
+    # Not $name: PowerShell names ignore case, so that would be the -Name parameter.
     $names = foreach ($f in $files) {
-        $name = [IO.Path]::ChangeExtension($f.Name, $ext.TrimStart('.'))
-        Move-Item -LiteralPath $f.FullName -Destination (Join-Path $folder $name)
-        $name
+        $patchFile = [IO.Path]::ChangeExtension($f.Name, $ext.TrimStart('.'))
+        Move-Item -LiteralPath $f.FullName -Destination (Join-Path $folder $patchFile)
+        $patchFile
     }
     $manifest = [ordered]@{
         name          = $Name
@@ -87,8 +88,8 @@ try {
         base_commit   = $Base
         result_tree   = $headTree
         source_commit = (git -C $engine rev-parse HEAD)
-        patches       = @(foreach ($name in $names) {
-            [ordered]@{ file = $name; sha256 = (Get-FileHash -LiteralPath (Join-Path $folder $name) -Algorithm SHA256).Hash.ToLower() }
+        patches       = @(foreach ($patchFile in $names) {
+            [ordered]@{ file = $patchFile; sha256 = (Get-FileHash -LiteralPath (Join-Path $folder $patchFile) -Algorithm SHA256).Hash.ToLower() }
         })
     }
     # UTF-8 without a byte-order mark, LF endings: the same bytes on every PC.
