@@ -75,6 +75,16 @@
       "needs": ["Rust"]
     },
     {
+      "id": "worldsmith",
+      "name": "worldsmith trainer",
+      "group": "menu",
+      "kind": "page",
+      "engines": [],
+      "about": "Menu on F8 (pad: RB + D-pad left): first person anytime, make any car yours, bodyguards, wardrobe, weapons, world and camera. Knows this game version (1.0.2.1). Its working DLL holds game data its public source leaves out, so X2Win cannot build it: OPEN PAGE, download worldsmith.dll and put it in engines\\cnf\\target\\release\\mods (X2Win CNF loads it by itself) or %LOCALAPPDATA%\\darner\\mods (Darner (old)). Delete it there to turn it off. By worldsmithh and contributors.",
+      "page": "https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI/releases/latest",
+      "license": "GPL-3.0-or-later"
+    },
+    {
       "id": "openvi",
       "name": "OpenVI",
       "group": "tool",
