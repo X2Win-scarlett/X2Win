@@ -1,8 +1,8 @@
 From 98f37415dcc28048b846a1deb57924124acded77 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 01:10:22 -0500
-Subject: [PATCH 22/31] Driver's seat: a key held when the key set changes
- keeps its control
+Subject: [PATCH] Driver's seat: a key held when the key set changes keeps its
+ control
 
 Holding Q (the D-pad's left in the driving set) opens the radio wheel; the
 wheel switched the seat to the on-foot keys, where Q is RB, so the radio

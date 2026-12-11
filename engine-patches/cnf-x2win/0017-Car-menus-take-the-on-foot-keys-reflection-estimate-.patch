@@ -1,8 +1,8 @@
 From 741f40bae759dd9bc9fd6578cbb387471d894076 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 16:17:49 -0500
-Subject: [PATCH 17/31] Car menus take the on-foot keys; reflection estimate
- opt-in again
+Subject: [PATCH] Car menus take the on-foot keys; reflection estimate opt-in
+ again
 
 In the driver's seat, an open weapon wheel, map or phone now uses the
 on-foot key set instead of the driving one, so Q turns the wheel's pages

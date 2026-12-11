@@ -1,7 +1,7 @@
 From a7dcf3f37d6a1b4e1729f648d6f8b1dcc69917ed Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 21:15:33 -0500
-Subject: [PATCH 28/31] Freed objects go to the reaper thread; log the driven
+Subject: [PATCH] Freed objects go to the reaper thread; log the driven
  vehicle's type
 
 A bike ride's log: the relay spent 300-500 ms after each landing, and the

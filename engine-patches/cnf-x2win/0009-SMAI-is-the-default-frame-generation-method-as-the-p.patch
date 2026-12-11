@@ -1,8 +1,8 @@
 From 08eb5e2f1aa84407b25a0bf83aab76ad9ac9339a Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 23:28:17 -0500
-Subject: [PATCH 09/31] SMAI is the default frame generation method, as the
- player chose
+Subject: [PATCH] SMAI is the default frame generation method, as the player
+ chose
 
 On the card (bench r17-smai-1): 2.8 frames made to each of the title's at
 22.7 fps, no hitch, no pause, no error; DLSS's run beside it 22.3 fps, no hitch.

@@ -1,7 +1,7 @@
 From 769ceafd1926fcf52ee75c88aa7bc318e3e5ff9b Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 18:15:44 -0500
-Subject: [PATCH 18/31] Phone and map in the car take the on-foot keys too
+Subject: [PATCH] Phone and map in the car take the on-foot keys too
 
 The phone is the HUD component joaat("cellphone") and the full map
 joaat("map"), found with LARP_HUD_LOG=1. While either (or the wheel) is

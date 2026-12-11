@@ -1,8 +1,8 @@
 From 2e165c4b4bf04ca5d348ec1ae81626a11c46e2ff Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 21:39:39 -0500
-Subject: [PATCH 07/31] Frame generation: the Suite, SMFG and SMAI methods
- present through dlssfg
+Subject: [PATCH] Frame generation: the Suite, SMFG and SMAI methods present
+ through dlssfg
 
 A fifth generator (Xfg), chosen whenever frame_gen_method is not dlss. It
 needs neither the upscaler's inputs nor the camera: the pair is the title's

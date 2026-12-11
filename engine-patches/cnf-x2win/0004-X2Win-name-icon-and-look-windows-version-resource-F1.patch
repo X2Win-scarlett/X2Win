@@ -1,8 +1,8 @@
 From b0f096d450d4a273e51e3c139938e25d6f66a75e Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 01:04:09 -0500
-Subject: [PATCH 04/31] X2Win name, icon and look: windows, version resource,
- F10 menu and stats panel
+Subject: [PATCH] X2Win name, icon and look: windows, version resource, F10
+ menu and stats panel
 
 The title's window and the layer's own are named "X2Win (NVIDIA)" (LARP_PRODUCT_NAME,
 else DARNER_PRODUCT_NAME, at build time) and carry the program's icon, X2Win's own

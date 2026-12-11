@@ -1,8 +1,8 @@
 From e6837a5197b0e8e905c57efe7f662f9c58118337 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 22:11:39 -0500
-Subject: [PATCH 08/31] CNF is "X2Win CNF" on its windows; DLSS frame
- generation stays the default for now
+Subject: [PATCH] CNF is "X2Win CNF" on its windows; DLSS frame generation
+ stays the default for now
 
 The window and version resource said "X2Win (NVIDIA)", the Darner fork's name;
 DARNER_PRODUCT_NAME is no longer read. The Suite/SMAI methods are chosen only

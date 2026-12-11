@@ -1,7 +1,7 @@
 From b6a3bca7e5d9198344ff6dcf1beb2ec7b8e1b0f0 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 21:56:49 -0500
-Subject: [PATCH 31/31] Bicycles: GTA V's PC keys
+Subject: [PATCH] Bicycles: GTA V's PC keys
 
 On a bicycle (the game's vehicle type 8) the handbrake key (Space) hops
 (B) and the Focus key (CapsLock) pedals faster (A) instead of Focus; W / S

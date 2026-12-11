@@ -1,8 +1,8 @@
 From e985c2682f0c0d6c839b5c080c24c5c9a88b0940 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 00:25:06 -0500
-Subject: [PATCH 13/31] Key-cap prompts follow the keys in use: the driver's
- seat's own set in a car, and F10's changes
+Subject: [PATCH] Key-cap prompts follow the keys in use: the driver's seat's
+ own set in a car, and F10's changes
 
 They were the walking keys read once at the start.
 

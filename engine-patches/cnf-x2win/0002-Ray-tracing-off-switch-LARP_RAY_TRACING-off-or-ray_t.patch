@@ -1,8 +1,8 @@
 From a3559c61a3733b57009d461a1635488c4b2732e3 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 00:55:42 -0500
-Subject: [PATCH 02/31] Ray tracing off switch: LARP_RAY_TRACING=off or
- ray_tracing = off (F10, next start)
+Subject: [PATCH] Ray tracing off switch: LARP_RAY_TRACING=off or ray_tracing =
+ off (F10, next start)
 
 Off answers every structure prebuild 0, the title's word for no structure, so it
 allocates and builds none on the card; the builder's other calls do nothing and

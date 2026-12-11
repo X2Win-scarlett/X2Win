@@ -1,8 +1,8 @@
 From c2e9be9a31bb2da00e811ebeb930141de586f635 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 03:33:55 -0500
-Subject: [PATCH 25/31] Logs: the key each prompt shows, and who holds a lock
- on a long wait
+Subject: [PATCH] Logs: the key each prompt shows, and who holds a lock on a
+ long wait
 
 Once per key set, the key each control's prompt shows (to check the
 on-screen keys against the bindings), and for a wait of 50 ms or more at

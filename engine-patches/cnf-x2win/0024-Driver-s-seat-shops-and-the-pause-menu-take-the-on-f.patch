@@ -1,8 +1,8 @@
 From 75b7646eba0b9942a2baeccfb15281bbe4628dda Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 02:15:10 -0500
-Subject: [PATCH 24/31] Driver's seat: shops and the pause menu take the
- on-foot keys too
+Subject: [PATCH] Driver's seat: shops and the pause menu take the on-foot keys
+ too
 
 The auto shop is entered at the wheel, so its menu read the driving keys
 (Ctrl is the stick there) and holding Ctrl did not back out. A shop menu,

@@ -1,8 +1,8 @@
 From b27184ed04ecfa5dcd576b74f11ac9393930b3c7 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 00:08:16 -0500
-Subject: [PATCH 12/31] Ray tracing off: Darner's ambient light stand-in,
- ported (LARP_AMBIENT, 0.9 by default)
+Subject: [PATCH] Ray tracing off: Darner's ambient light stand-in, ported
+ (LARP_AMBIENT, 0.9 by default)
 
 With ray tracing off the title's screen probes resolve to the sky's light
 outdoors and nothing indoors, so CNF rooms were near black with blue speckle.

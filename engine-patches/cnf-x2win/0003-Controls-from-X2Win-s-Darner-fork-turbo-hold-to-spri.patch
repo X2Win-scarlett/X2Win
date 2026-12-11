@@ -1,8 +1,8 @@
 From 38e0052ac3cc888273a841ffa4190f86373312b8 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 01:00:32 -0500
-Subject: [PATCH 03/31] Controls from X2Win's Darner fork: turbo (hold to
- sprint) and look keys
+Subject: [PATCH] Controls from X2Win's Darner fork: turbo (hold to sprint) and
+ look keys
 
 controls.ini takes `turbo = LS`: a held key taps that pad button over and over,
 as GTA VI sprints by tapping the left stick's click. `look_left`, `look_right`,

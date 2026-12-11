@@ -1,7 +1,7 @@
 From a145747b1c8455e69c2b7a5710f4f60727e77596 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 01:22:39 -0500
-Subject: [PATCH 23/31] Scroll wheel zooms scopes and binoculars while aiming
+Subject: [PATCH] Scroll wheel zooms scopes and binoculars while aiming
 
 GTA VI zooms a scope with the D-pad's up / down held. While the left trigger
 is held (aiming), each wheel notch now holds up (in) or down (out) for

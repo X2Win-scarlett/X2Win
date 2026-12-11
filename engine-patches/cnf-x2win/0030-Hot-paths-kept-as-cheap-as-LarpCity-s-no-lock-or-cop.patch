@@ -1,8 +1,8 @@
 From b7951da3b8899215d3bc05b91fe4806f1a68be98 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 21:48:56 -0500
-Subject: [PATCH 30/31] Hot paths kept as cheap as LarpCity's: no lock or copy
- per input poll, switches read once
+Subject: [PATCH] Hot paths kept as cheap as LarpCity's: no lock or copy per
+ input poll, switches read once
 
 The held-key latch takes no lock and copies no keys when there is no driving key set
 (it ran on every input poll); the prompt-keys log and the driven vehicle's type read

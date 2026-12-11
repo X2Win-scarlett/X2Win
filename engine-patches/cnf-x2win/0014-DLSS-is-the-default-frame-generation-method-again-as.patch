@@ -1,8 +1,8 @@
 From 484147d6c133316b23d9d64a87f110e498384487 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 00:45:04 -0500
-Subject: [PATCH 14/31] DLSS is the default frame generation method again, as
- the player chose
+Subject: [PATCH] DLSS is the default frame generation method again, as the
+ player chose
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---

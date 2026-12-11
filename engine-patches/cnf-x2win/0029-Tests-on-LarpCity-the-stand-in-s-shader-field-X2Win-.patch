@@ -1,8 +1,8 @@
 From 290e93198074062abe6d85b4b7058dda4ae54af2 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 21:48:55 -0500
-Subject: [PATCH 29/31] Tests on LarpCity: the stand-in's shader field, X2Win's
- white tab, the target's listed values
+Subject: [PATCH] Tests on LarpCity: the stand-in's shader field, X2Win's white
+ tab, the target's listed values
 
 LarpCity's newer tests met our changes: its pipeline-queue test makes a Shader without
 the stand-in's ambient field, its F10 tab test expects pure white where X2Win's look

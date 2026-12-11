@@ -1,8 +1,8 @@
 From c1a85385524bb3488130779bdf54d4db619dd5cc Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 10:20:50 -0500
-Subject: [PATCH 16/31] Ray tracing off: the opaque reflections' miss program
- runs under the estimate (LARP_RAYMISS_ESTIMATED, on by default)
+Subject: [PATCH] Ray tracing off: the opaque reflections' miss program runs
+ under the estimate (LARP_RAYMISS_ESTIMATED, on by default)
 
 Left out, the texels its rays did not resolve kept earlier frames' bytes:
 black/white speckle on shiny surfaces (car trim, rocker panels). Run raw

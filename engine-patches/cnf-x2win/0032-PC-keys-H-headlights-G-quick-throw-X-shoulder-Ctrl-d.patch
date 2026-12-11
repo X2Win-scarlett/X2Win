@@ -1,0 +1,2215 @@
+From c444de568fac499f1d8943838383f5c5842b91cd Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 03:28:46 -0500
+Subject: [PATCH] PC keys: H headlights, G quick throw, X shoulder, Ctrl dive,
+ the wheel's weapons
+
+The game's own PC controls, pressed directly (crate::pckeys, build 1.0.2.1
+only: its hash and every function's first bytes are checked, else one line
+and nothing hooked). The title's input update subscribes its controls to its
+keyboard / mouse device; the mappings of INPUT_VEH_HEADLIGHT_NEXT,
+INPUT_QUICK_THROW_AIM / DETONATE / SCOPED_DETONATE, INPUT_SWITCH_SHOULDER and
+INPUT_DIVE get one more source there, in a list of their own; INPUT_NEXT /
+PREV_WEAPON get a mapping each, active while INPUT_JUMP's is. The input poll
+says what is held and where wheel notches go through atomics; the hook reads
+no keys and allocates nothing once warm, and takes the title's lock only on a
+scan (every 30 frames) or while it keeps the weapon mappings.
+
+- headlights_toggle = H, quick_throw = G, switch_shoulder = X, dive = Ctrl
+  (F10 rows; none turns one off). A key acts only where the keys in use
+  bind it to nothing else: the user's driving set has H on D-pad Right and
+  Ctrl on the gas, B is Ctrl on foot, G is the pilot's landing gear; there
+  the key stays what it was. The log lists each such place at start.
+- wheel_weapon_switch = 1: on foot, not aiming, no menu, phone or map, the
+  wheel cycles weapons; with the weapon wheel open, its items. Aiming it
+  still zooms; in a vehicle, or until the game's controls are live, the
+  D-pad as before. A notch is a press and a release of a frame or more
+  each, so two notches stay two at 5 fps.
+- Vehicle aim not added: the driving set already has LB = Mouse2, Tab.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ apps/larp/src/run.rs                          |    3 +
+ crates/larp-hle/src/lib.rs                    |    1 +
+ .../larp-hle/src/modules/gameinput/mouse.rs   |  407 ++++-
+ crates/larp-hle/src/pckeys.rs                 | 1622 +++++++++++++++++
+ docs/controls-and-input.md                    |    6 +
+ docs/controls.example.ini                     |   14 +
+ 6 files changed, 2052 insertions(+), 1 deletion(-)
+ create mode 100644 crates/larp-hle/src/pckeys.rs
+
+diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
+index 98c1378edf1f6cc963644b6900ae9105ba9e0518..5e35ea0de05bda6d6f0b0639fd8a222d2f55ab48 100644
+--- a/apps/larp/src/run.rs
++++ b/apps/larp/src/run.rs
+@@ -295,6 +295,9 @@ pub fn run(
+     // Keyboard driving and the vehicle camera auto-center switch (both opt-in).
+     // SAFETY: the mapped title image; no title thread runs yet.
+     unsafe { larp_hle::vehicle::install(&hash, image.base()) };
++    // The game's own PC controls on H / G / X / Ctrl and the wheel (`controls.ini`).
++    // SAFETY: the mapped title image; no title thread runs yet.
++    unsafe { larp_hle::pckeys::install(&hash, image.base()) };
+     let late = LateDlls {
+         host: resolver.host.clone(),
+         title_dir: title_dir.to_owned(),
+diff --git a/crates/larp-hle/src/lib.rs b/crates/larp-hle/src/lib.rs
+index 5d2b46886e42e3c5f4c0cb289f4d0424a53196aa..bfc1088f18dc30ceead631e7f1c2a0954c8e969f 100644
+--- a/crates/larp-hle/src/lib.rs
++++ b/crates/larp-hle/src/lib.rs
+@@ -38,6 +38,7 @@ pub mod rainrange;
+ pub mod runtime;
+ pub mod mapmouse;
+ pub mod memcheck;
++pub mod pckeys;
+ pub mod settings;
+ pub mod spatial_fallback;
+ pub mod vehicle;
+diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
+index fb1e573abfefee122da9441f8ef97a90c2127cb4..e02a5f38de93657550b729ed5e3b75eb26804dcb 100644
+--- a/crates/larp-hle/src/modules/gameinput/mouse.rs
++++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
+@@ -28,6 +28,7 @@ use super::{
+     A, B, DOWN, LEFT, LEFT_SHOULDER, LEFT_STICK, MENU, PadState, RIGHT, RIGHT_SHOULDER, RIGHT_STICK,
+     UP, VIEW, X, Y, KeyState,
+ };
++use crate::pckeys;
+ 
+ #[derive(Clone, Copy, PartialEq, Eq)]
+ pub enum ControlsMode {
+@@ -117,6 +118,10 @@ const DEFAULT_WALK_SCALE: f32 = 0.4;
+ /// the mouse wheel while the radial wheel is open steps panels (LB / RB)
+ /// instead of sending D-pad Left / Right (#5304).
+ static WHEEL_RADIAL_PANELS: AtomicBool = AtomicBool::new(false);
++/// `wheel_weapon_switch` (on by default; read at start): on foot and not aiming, the wheel
++/// cycles the weapons, and the weapon wheel's items while it is open, through the game's
++/// own PC controls (`crate::pckeys`) instead of pressing the D-pad.
++static PC_WHEEL: AtomicBool = AtomicBool::new(true);
+ /// Vehicle camera auto-center mode (`vehicle_auto_center` / `LARP_VEHICLE_AUTO_CENTER`).
+ #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+ #[repr(u8)]
+@@ -513,6 +518,44 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
+         about: "Pilot seat only: landing gear (sends Left Stick click). Unbound by default (Classic PC profile: G).",
+         default_text: "none",
+     },
++    // The game's own PC controls (`crate::pckeys`, build 1.0.2.1): no pad button presses them.
++    ControlMeta {
++        key: "headlights_toggle",
++        aliases: &["headlightstoggle"],
++        label: "Headlights toggle (PC key)",
++        about: "In a vehicle: headlights on / off without ducking (the game's own PC control). Acts only where the keys in use bind the key to nothing else.",
++        default_text: "H",
++    },
++    ControlMeta {
++        key: "quick_throw",
++        aliases: &["quickthrow"],
++        label: "Quick throw / detonate (PC key)",
++        about: "While aiming: throw the equipped explosive; detonate placed ones (the game's own PC controls). Acts only where the keys in use bind the key to nothing else.",
++        default_text: "G",
++    },
++    ControlMeta {
++        key: "switch_shoulder",
++        aliases: &["switchshoulder"],
++        label: "Switch shoulder (PC key)",
++        about: "Swaps the camera to the other shoulder (the game's own PC control). Acts only where the keys in use bind the key to nothing else.",
++        default_text: "X",
++    },
++    ControlMeta {
++        key: "dive",
++        aliases: &[],
++        label: "Dive while swimming (PC key)",
++        about: "Swimming: dive (the game's own PC control). Acts only where the keys in use bind the key to nothing else.",
++        default_text: "Ctrl",
++    },
++];
++
++/// The game's own PC controls on keys (`crate::pckeys`), in [`Bindings::pc_keys`]' order:
++/// the `controls.ini` names (as [`CONTROLS`] has them), the default key, the action.
++const PC_KEYS: [(&[&str], u8, u32); 4] = [
++    (&["headlights_toggle", "headlightstoggle"], b'H', pckeys::HEADLIGHTS),
++    (&["quick_throw", "quickthrow"], b'G', pckeys::QUICK_THROW),
++    (&["switch_shoulder", "switchshoulder"], b'X', pckeys::SWITCH_SHOULDER),
++    (&["dive"], 0x11, pckeys::DIVE),
+ ];
+ 
+ /// The keys that fly an aircraft from the pilot's seat (`flight_*`,
+@@ -604,6 +647,9 @@ struct Bindings {
+     right_drag_vks: Vec<u8>,
+     /// Pilot-seat keys. None by default.
+     flight: FlightBinds,
++    /// The game's own PC controls' keys ([`PC_KEYS`]: headlights, quick throw, shoulder,
++    /// dive; H, G, X, Ctrl by default). Only the on-foot set's are read.
++    pc_keys: [Vec<u8>; 4],
+     /// X2Win (from its Darner fork): pad buttons a held key taps over and over
+     /// (`turbo = LS` in controls.ini): GTA VI sprints by tapping the left stick's
+     /// click, so holding the sprint key sprints as on PC. None by default.
+@@ -1047,6 +1093,7 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
+             fire: optional_keys(&["flight_fire", "flightfire"]),
+             gear: optional_keys(&["flight_gear", "flightgear"]),
+         },
++        pc_keys: PC_KEYS.map(|(names, default, _)| key_for(names, default)),
+     }
+ }
+ 
+@@ -1314,8 +1361,10 @@ fn store() -> &'static Mutex<LiveStore> {
+             .or_else(|| env_f32("LARP_STICK_DRAG_RANGE"))
+             .unwrap_or(DEFAULT_DRAG_RANGE)
+             .clamp(50.0, 5000.0);
++        let wheel_weapon_switch = wheel_weapon_switch_of(&custom);
+         FLIGHT_MOUSE.store(flight_mouse, Ordering::Relaxed);
+         WHEEL_RADIAL_PANELS.store(wheel_radial_panels, Ordering::Relaxed);
++        PC_WHEEL.store(wheel_weapon_switch, Ordering::Relaxed);
+         DRAG_RANGE_BITS.store(drag_range.to_bits(), Ordering::Relaxed);
+         LMB_MELEE.store(lmb_melee, Ordering::Relaxed);
+         ADS_SENS_BITS.store(ads_sens.to_bits(), Ordering::Relaxed);
+@@ -3739,6 +3788,201 @@ fn wheel_scroll_buttons(wheel: i32, wheel_open: bool, radial_panels: bool) -> u3
+     }
+ }
+ 
++/// `wheel_weapon_switch` in `controls.ini` (alias `wheelweaponswitch`): on unless `0`,
++/// `false` or `off`.
++fn wheel_weapon_switch_of(entries: &HashMap<String, String>) -> bool {
++    entries
++        .get("wheel_weapon_switch")
++        .or_else(|| entries.get("wheelweaponswitch"))
++        .is_none_or(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no"))
++}
++
++/// Whether keys `a` and `b` go down together: the same key, or a plain Shift / Ctrl / Alt
++/// and one of its sides ([`key_held`] reads plain Ctrl as either Ctrl).
++fn same_key(a: u8, b: u8) -> bool {
++    a == b || (matches!(a, 0x10..=0x12) && generic_vk(b) == a) || (matches!(b, 0x10..=0x12) && generic_vk(a) == b)
++}
++
++/// The `controls.ini` name of pad button `bit`.
++fn button_name(bit: u32) -> &'static str {
++    match bit {
++        A => "A",
++        B => "B",
++        X => "X",
++        Y => "Y",
++        LEFT_SHOULDER => "LB",
++        RIGHT_SHOULDER => "RB",
++        LEFT_STICK => "LS",
++        RIGHT_STICK => "RS",
++        MENU => "Menu",
++        VIEW => "View",
++        UP => "DpadUp",
++        DOWN => "DpadDown",
++        LEFT => "DpadLeft",
++        RIGHT => "DpadRight",
++        _ => "a pad button",
++    }
++}
++
++/// What `vk` does in pad emulation with key set `cfg` in this seat (`driving`: larp's
++/// keyboard driving keys at the wheel; `flying`: the pilot's seat), by its `controls.ini`
++/// name; `full` is the on-foot set, whose look keys every seat reads. A game PC key on such
++/// a key stands aside there ([`pc_keys_held`]): one press never does two things.
++fn pad_claim(full: &Bindings, cfg: &Bindings, vk: u8, driving: bool, flying: bool) -> Option<&'static str> {
++    let hit = |vks: &[u8]| vks.iter().any(|&k| same_key(k, vk));
++    if is_mouse_vk(vk) {
++        // Unbound, the mouse's buttons still press the triggers, RS, LB and RB.
++        return Some("a mouse button");
++    }
++    if flying && cfg.flight.all().any(|k| same_key(k, vk)) {
++        return Some("a flight key");
++    }
++    if driving {
++        if matches!(generic_vk(vk), 0x10 | 0x11) {
++            return Some("lean");
++        }
++        for (vks, name) in [
++            (std::slice::from_ref(&cfg.handbrake_vk), "handbrake"),
++            (&cfg.horn_vks[..], "horn"),
++            (&cfg.radio_vks[..], "radio_wheel"),
++            (&cfg.headlights_vks[..], "headlights"),
++        ] {
++            if hit(vks) {
++                return Some(name);
++            }
++        }
++    }
++    if let Some(&(_, bit)) = cfg.buttons.iter().find(|&&(k, _)| same_key(k, vk)) {
++        return Some(button_name(bit));
++    }
++    for (vks, name) in [
++        (&cfg.focus_vks[..], "focus"),
++        (std::slice::from_ref(&cfg.left_trigger_vk), "aim_key"),
++        (std::slice::from_ref(&cfg.right_trigger_vk), "shoot_key"),
++        (&cfg.move_up[..], "move_up"),
++        (&cfg.move_down[..], "move_down"),
++        (&cfg.move_left[..], "move_left"),
++        (&cfg.move_right[..], "move_right"),
++        (&cfg.right_stick_up[..], "right_stick_up"),
++        (&cfg.right_stick_down[..], "right_stick_down"),
++        (&cfg.right_stick_left[..], "right_stick_left"),
++        (&cfg.right_stick_right[..], "right_stick_right"),
++        (std::slice::from_ref(&cfg.right_stick_mouse_vk), "right_stick_mouse"),
++        (&cfg.left_drag_vks[..], "left_stick_drag"),
++        (&cfg.right_drag_vks[..], "right_stick_drag"),
++    ] {
++        if hit(vks) {
++            return Some(name);
++        }
++    }
++    if !driving && !flying && hit(&cfg.walk_vks) {
++        return Some("walk");
++    }
++    if full.look.iter().any(|vks| hit(vks)) {
++        return Some("a look key");
++    }
++    None
++}
++
++/// The game's PC controls held now ([`crate::pckeys::set_held`]'s bits): each whose key
++/// (from the on-foot set, `full`) is held and does nothing in pad emulation with the key set
++/// in use (`cfg`) in this seat ([`pad_claim`]). Only a held key is checked.
++fn pc_keys_held(full: &Bindings, cfg: &Bindings, keys: &[KeyState], mb: u32, driving: bool, flying: bool) -> u32 {
++    let mut held = 0;
++    for (vks, &(_, _, action)) in full.pc_keys.iter().zip(&PC_KEYS) {
++        if vks
++            .iter()
++            .any(|&vk| bound_vk_held(keys, mb, vk) && pad_claim(full, cfg, vk, driving, flying).is_none())
++        {
++            held |= action;
++        }
++    }
++    held
++}
++
++/// Where a wheel notch goes when not aiming (aiming, it zooms) and `wheel_weapon_switch` is
++/// on: on foot with the weapon wheel open its items, on foot with no menu, phone or map the
++/// weapons, each once the hook has it live (`ready`, [`crate::pckeys::ready`]; with the
++/// direct camera's hook, which sees the menus). `None`: the D-pad, as before. With
++/// `wheel_radial_panels` the open wheel's panels keep the notches.
++fn pc_wheel_target(on_foot: bool, wheel_open: bool, menu: bool, radial_panels: bool, ready: u8) -> Option<pckeys::WheelTarget> {
++    if !on_foot {
++        None
++    } else if wheel_open {
++        (!radial_panels && ready & pckeys::ITEMS_READY != 0).then_some(pckeys::WheelTarget::Items)
++    } else {
++        (!menu && ready & pckeys::WEAPONS_READY != 0).then_some(pckeys::WheelTarget::Weapons)
++    }
++}
++
++/// What `crate::pckeys` is asked for: the keys (named, for its log) and the wheel's part.
++pub(crate) struct PcKeys {
++    pub(crate) keys: String,
++    pub(crate) wheel: bool,
++}
++
++/// The game's PC controls asked for in `controls.ini`, none when all are off or mouse and
++/// keyboard is never used (`LARP_CONTROLS=pad`). Logs, once, the keys that stand aside
++/// for a pad input somewhere ([`pc_key_conflicts`]).
++pub(crate) fn pc_keys_wanted() -> Option<PcKeys> {
++    if controls_mode() == ControlsMode::Pad {
++        return None;
++    }
++    let cfg = load_config();
++    let wheel = PC_WHEEL.load(Ordering::Relaxed);
++    if !wheel && cfg.pc_keys.iter().all(Vec::is_empty) {
++        tracing::info!("PC keys: all off in controls.ini; nothing hooked");
++        return None;
++    }
++    let keys = PC_KEYS
++        .iter()
++        .zip(&cfg.pc_keys)
++        .map(|(&(names, _, _), vks)| {
++            let shown: Vec<String> = vks.iter().map(|&vk| vk_name(vk)).collect();
++            format!("{}={}", names[0], if shown.is_empty() { "none".to_owned() } else { shown.join(",") })
++        })
++        .collect::<Vec<_>>()
++        .join(" ");
++    let conflicts = pc_key_conflicts(&cfg, keyboard_driving_wanted());
++    if !conflicts.is_empty() {
++        tracing::info!(
++            "PC keys: these keys stay their pad input where the keys in use bind them (the game's control is not pressed there): {}",
++            conflicts.join("; ")
++        );
++    }
++    Some(PcKeys { keys, wheel })
++}
++
++/// Where each PC key of `cfg` (the on-foot set) stands aside for a pad input: on foot, at
++/// the wheel (the driving set if there is one, else larp's keyboard driving keys when
++/// `keyboard_driving`), and in the pilot's seat when flight keys are bound.
++fn pc_key_conflicts(cfg: &Bindings, keyboard_driving: bool) -> Vec<String> {
++    let mut out = Vec::new();
++    for (vks, &(names, _, _)) in cfg.pc_keys.iter().zip(&PC_KEYS) {
++        for &vk in vks {
++            let mut places = Vec::new();
++            if let Some(what) = pad_claim(cfg, cfg, vk, false, false) {
++                places.push(format!("{what} on foot"));
++            }
++            let wheel = match &cfg.at_wheel {
++                Some(w) => pad_claim(cfg, w, vk, false, false).map(|what| format!("{what} in the driving set")),
++                None if keyboard_driving => pad_claim(cfg, cfg, vk, true, false).map(|what| format!("{what} at the wheel")),
++                None => None,
++            };
++            places.extend(wheel);
++            if cfg.flight.any()
++                && let Some(what) = pad_claim(cfg, cfg, vk, false, true)
++            {
++                places.push(format!("{what} in the pilot's seat"));
++            }
++            if !places.is_empty() {
++                out.push(format!("{} {}: {}", names[0], vk_name(vk), places.join(", ")));
++            }
++        }
++    }
++    out
++}
++
+ /// Builds a `PadState` from PC Mouse & Keyboard when `LARP_CONTROLS=mnk` or mouse is captured.
+ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+     let cfg = load_config();
+@@ -3866,8 +4110,30 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+     let wheel = wheel_press();
+     let aiming = left_trigger > 0.5 && !wheel_open;
+     buttons |= wheel_buttons(if aiming { wheel } else { 0 }, aiming, super::now());
++    // The game's own PC controls (`crate::pckeys`, once its hook is in): the keys held that
++    // the keys in use leave free (none with a wheel, the map, a menu or the phone open), and
++    // on foot, not aiming, the wheel's weapons (the open weapon wheel's items) instead of the
++    // D-pad ([`pc_wheel_target`]).
++    let pc = pckeys::installed();
++    let pc_wheel = pc && PC_WHEEL.load(Ordering::Relaxed);
++    // The map, a menu or the phone: `menu_in_car` but for the weapon wheel.
++    let menu = !wheel_open && menu_in_car;
++    if pc {
++        pckeys::set_held(if menu_in_car { 0 } else { pc_keys_held(&full, &cfg, keys, mb, driving, flying) });
++        pckeys::keep_notches(pc_wheel && !aiming && !menu && !wheel_open, pc_wheel && wheel_open);
++    }
+     if !aiming {
+-        buttons |= wheel_scroll_buttons(wheel, wheel_open, WHEEL_RADIAL_PANELS.load(Ordering::Relaxed));
++        let radial_panels = WHEEL_RADIAL_PANELS.load(Ordering::Relaxed);
++        let pc_target = if wheel != 0 && pc_wheel && crate::mousehook::active() {
++            let on_foot = crate::vehicle::seat() == crate::vehicle::Seat::None;
++            pc_wheel_target(on_foot, wheel_open, menu, radial_panels, pckeys::ready())
++        } else {
++            None
++        };
++        match pc_target {
++            Some(target) => pckeys::scroll(target, wheel),
++            None => buttons |= wheel_scroll_buttons(wheel, wheel_open, radial_panels),
++        }
+     }
+ 
+     // The world map's clicks (`crate::mapmouse`): short presses of A, B, X,
+@@ -4699,6 +4965,7 @@ mod tests {
+             left_drag_vks: Vec::new(),
+             right_drag_vks: Vec::new(),
+             flight: FlightBinds::default(),
++            pc_keys: [vec![b'H'], vec![b'G'], vec![b'X'], vec![0x11]],
+         }
+     }
+ 
+@@ -6426,4 +6693,142 @@ mod tests {
+         assert_eq!(wheel_scroll_buttons(1, true, true), LEFT_SHOULDER);
+         assert_eq!(wheel_scroll_buttons(-1, true, true), RIGHT_SHOULDER);
+     }
++
++    /// The user's keys as X2Win's launcher writes them (`controls.ini`, and
++    /// `controls-driving.ini` for the driver's seat), the parts the PC keys meet.
++    const X2WIN_ON_FOOT: &str = "profile = custom\nkeyboard_driving = 1\nA = Space, Enter\nB = Ctrl, Backspace\nX = R\nY = F\nLB = Tab\nRB = Q\nLS = Shift\nRS = Mouse3\nView = M\nLookLeft = J, 0x64\nLookRight = L, 0x66\nshoot_key = none\naim_key = none\nwalk = none\nfocus = CapsLock\nhorn = E\nradio_wheel = B\nheadlights = H\nhandbrake = Space\nflight_yaw_left = Q, NUM7\nflight_yaw_right = E, NUM9\nflight_fire = SPACE, NUM0\nflight_gear = G\n";
++    const X2WIN_DRIVING: &str = "MoveUp = Ctrl\nMoveDown = Shift\nA = Mouse1, Enter\nB = Backspace\nX = R\nLB = Mouse2, Tab\nRB = Space\nLS = E\nRS = C, Mouse3\nDpadDown = Down, Z, Alt\nDpadLeft = Q, Left\nDpadRight = H, Right\nshoot_key = W\naim_key = S\nheadlights = none\nhandbrake = Space\nflight_gear = G\n";
++
++    fn x2win_sets() -> Bindings {
++        let mut on_foot = build_bindings(&parse_ini_text(X2WIN_ON_FOOT));
++        on_foot.at_wheel = Some(Arc::new(build_bindings(&parse_ini_text(X2WIN_DRIVING))));
++        on_foot
++    }
++
++    #[test]
++    fn pc_keys_default_to_h_g_x_ctrl_and_none_turns_one_off() {
++        let b = build_bindings(&parse_ini_text(""));
++        assert_eq!(b.pc_keys, [vec![b'H'], vec![b'G'], vec![b'X'], vec![0x11]]);
++        let b = build_bindings(&parse_ini_text(
++            "headlights_toggle = F7, H\nquick_throw = none\nswitchshoulder = Z\ndive = unbound\n",
++        ));
++        assert_eq!(b.pc_keys, [vec![0x76, b'H'], vec![], vec![b'Z'], vec![]]);
++        // Each has an F10 row, its default as the bindings read it.
++        for (names, default, _) in PC_KEYS {
++            let m = CONTROLS.iter().find(|m| m.key == names[0]).expect("a row");
++            assert_eq!(parse_vk(m.default_text), Some(default), "{}", m.key);
++            assert_eq!(&names[1..], m.aliases, "{}", m.key);
++        }
++        assert!(default_controls_ini_text(false).contains("dive = Ctrl\n"));
++    }
++
++    #[test]
++    fn the_wheel_weapon_switch_is_on_unless_turned_off() {
++        assert!(wheel_weapon_switch_of(&parse_ini_text("")));
++        assert!(wheel_weapon_switch_of(&parse_ini_text("wheel_weapon_switch = 1\n")));
++        assert!(!wheel_weapon_switch_of(&parse_ini_text("wheel_weapon_switch = 0\n")));
++        assert!(!wheel_weapon_switch_of(&parse_ini_text("WheelWeaponSwitch = off\n")));
++        assert!(!wheel_weapon_switch_of(&parse_ini_text("wheel_weapon_switch = False\n")));
++    }
++
++    #[test]
++    fn plain_modifiers_match_either_side() {
++        assert!(same_key(0x11, 0xA2) && same_key(0xA3, 0x11) && same_key(0x11, 0x11));
++        assert!(same_key(0x10, 0xA1) && same_key(0x12, 0xA4));
++        assert!(!same_key(0xA2, 0xA3), "left and right Ctrl are two keys");
++        assert!(!same_key(0x11, 0x10) && !same_key(b'H', b'G'));
++    }
++
++    #[test]
++    fn a_pc_key_stands_aside_where_the_keys_in_use_bind_it() {
++        let full = x2win_sets();
++        let wheel = full.at_wheel.clone().expect("a driving set");
++        // X: free everywhere.
++        assert_eq!(pad_claim(&full, &full, b'X', false, false), None);
++        assert_eq!(pad_claim(&full, &wheel, b'X', false, false), None);
++        assert_eq!(pad_claim(&full, &full, b'X', false, true), None);
++        // G: free on foot and at the wheel; the landing gear in the pilot's seat.
++        assert_eq!(pad_claim(&full, &full, b'G', false, false), None);
++        assert_eq!(pad_claim(&full, &wheel, b'G', false, false), None);
++        assert_eq!(pad_claim(&full, &full, b'G', false, true), Some("a flight key"));
++        // H: free on foot (`headlights` acts only at the wheel); the driving set's D-pad Right.
++        assert_eq!(pad_claim(&full, &full, b'H', false, false), None);
++        assert_eq!(pad_claim(&full, &wheel, b'H', false, false), Some("DpadRight"));
++        // Ctrl: B on foot, the gas at the wheel; either side counts.
++        assert_eq!(pad_claim(&full, &full, 0x11, false, false), Some("B"));
++        assert_eq!(pad_claim(&full, &wheel, 0x11, false, false), Some("move_up"));
++        assert_eq!(pad_claim(&full, &full, 0xA3, false, false), Some("B"));
++        // The look keys every seat reads, and the mouse's buttons.
++        assert_eq!(pad_claim(&full, &wheel, 0x64, false, false), Some("a look key"));
++        assert_eq!(pad_claim(&full, &full, 0x05, false, false), Some("a mouse button"));
++        // larp's own keyboard driving keys (no driving set): Ctrl leans, H is `headlights`.
++        let plain = build_bindings(&parse_ini_text("B = Backspace\nheadlights = H\n"));
++        assert_eq!(pad_claim(&plain, &plain, 0x11, true, false), Some("lean"));
++        assert_eq!(pad_claim(&plain, &plain, b'H', true, false), Some("headlights"));
++        assert_eq!(pad_claim(&plain, &plain, b'H', false, false), None);
++
++        let conflicts = pc_key_conflicts(&full, true);
++        assert_eq!(conflicts.len(), 3, "{conflicts:?}");
++        assert!(conflicts.iter().any(|c| c.starts_with("headlights_toggle H: DpadRight in the driving set")), "{conflicts:?}");
++        assert!(conflicts.iter().any(|c| c.starts_with("quick_throw G: a flight key in the pilot's seat")), "{conflicts:?}");
++        assert!(conflicts.iter().any(|c| c.starts_with("dive Ctrl: B on foot, move_up in the driving set")), "{conflicts:?}");
++    }
++
++    #[test]
++    fn the_classic_profile_keeps_its_keys() {
++        let b = build_bindings(&preset_entries(Profile::Classic));
++        for vk in [b'G', b'X', 0x11] {
++            assert!(pad_claim(&b, &b, vk, false, false).is_some(), "{}", vk_name(vk));
++        }
++        assert_eq!(pad_claim(&b, &b, b'H', false, false), None);
++        assert_eq!(pad_claim(&b, &b, b'H', true, false), Some("headlights"));
++        assert_eq!(pad_key_held_actions(&b, &[ks(b'X')], false), 0);
++        assert_eq!(pad_key_held_actions(&b, &[ks(b'H')], false), pckeys::HEADLIGHTS);
++        assert_eq!(pad_key_held_actions(&b, &[ks(b'H')], true), 0);
++    }
++
++    fn pad_key_held_actions(b: &Bindings, keys: &[KeyState], driving: bool) -> u32 {
++        pc_keys_held(b, b, keys, 0, driving, false)
++    }
++
++    #[test]
++    fn held_pc_keys_press_only_the_free_ones() {
++        let full = x2win_sets();
++        let wheel = full.at_wheel.clone().expect("a driving set");
++        assert_eq!(pc_keys_held(&full, &full, &[ks(b'X')], 0, false, false), pckeys::SWITCH_SHOULDER);
++        assert_eq!(
++            pc_keys_held(&full, &full, &[ks(b'X'), ks(b'G'), ks(b'H')], 0, false, false),
++            pckeys::SWITCH_SHOULDER | pckeys::QUICK_THROW | pckeys::HEADLIGHTS
++        );
++        // Ctrl crouches (B), left or right.
++        assert_eq!(pc_keys_held(&full, &full, &[ks(0xA2)], 0, false, false), 0);
++        // At the wheel H is the driving set's D-pad Right; as a passenger, the headlights.
++        assert_eq!(pc_keys_held(&full, &wheel, &[ks(b'H')], 0, false, false), 0);
++        assert_eq!(pc_keys_held(&full, &full, &[ks(b'H')], 0, false, false), pckeys::HEADLIGHTS);
++        // The pilot's G is the landing gear.
++        assert_eq!(pc_keys_held(&full, &full, &[ks(b'G')], 0, false, true), 0);
++        // A free Ctrl dives; turned off, nothing.
++        let free = build_bindings(&parse_ini_text("B = Backspace\nLS = Shift\n"));
++        assert_eq!(pc_keys_held(&free, &free, &[ks(0xA3)], 0, false, false), pckeys::DIVE);
++        let off = build_bindings(&parse_ini_text("B = Backspace\nLS = Shift\ndive = none\n"));
++        assert_eq!(pc_keys_held(&off, &off, &[ks(0xA3)], 0, false, false), 0);
++        assert_eq!(pc_keys_held(&free, &free, &[], 0, false, false), 0);
++    }
++
++    #[test]
++    fn the_wheel_cycles_weapons_only_on_foot_with_nothing_open() {
++        use pckeys::WheelTarget::{Items, Weapons};
++        let both = pckeys::WEAPONS_READY | pckeys::ITEMS_READY;
++        // (on foot, weapon wheel open, menu / phone / map, radial panels, ready)
++        assert_eq!(pc_wheel_target(true, false, false, false, both), Some(Weapons));
++        assert_eq!(pc_wheel_target(true, false, true, false, both), None, "a menu, the phone or the map");
++        assert_eq!(pc_wheel_target(false, false, false, false, both), None, "in a vehicle");
++        assert_eq!(pc_wheel_target(false, true, false, false, both), None, "a vehicle's wheel");
++        assert_eq!(pc_wheel_target(true, false, false, false, pckeys::ITEMS_READY), None, "weapons not live");
++        assert_eq!(pc_wheel_target(true, true, false, false, both), Some(Items));
++        assert_eq!(pc_wheel_target(true, true, false, true, both), None, "wheel_radial_panels keeps the wheel");
++        assert_eq!(pc_wheel_target(true, true, false, false, pckeys::WEAPONS_READY), None, "items not live");
++        // Radial panels do not stop the weapons with the wheel closed.
++        assert_eq!(pc_wheel_target(true, false, false, true, pckeys::WEAPONS_READY), Some(Weapons));
++    }
+ }
+diff --git a/crates/larp-hle/src/pckeys.rs b/crates/larp-hle/src/pckeys.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..9d37de464af3397d5813ce5720e400a5c4c2c249
+--- /dev/null
++++ b/crates/larp-hle/src/pckeys.rs
+@@ -0,0 +1,1622 @@
++//! The game's own PC controls on the keyboard and the mouse wheel, build 1.0.2.1 only
++//! (RVAs from the preferred base `0x140000000`; the image's BLAKE3 hash is checked, and the
++//! first bytes of every function called or hooked). The pad stand-in (`gameinput::mouse`)
++//! cannot press these: the console layout has no button for them, or puts them on a button
++//! that does something else too (X tapped in a car is the headlights, held it ducks).
++//!
++//! | `controls.ini` | default | the game's controls |
++//! |---|---|---|
++//! | `headlights_toggle` | H | `INPUT_VEH_HEADLIGHT_NEXT`, without the duck |
++//! | `quick_throw` | G | `INPUT_QUICK_THROW_AIM`, `INPUT_DETONATE`, `INPUT_SCOPED_DETONATE` |
++//! | `switch_shoulder` | X | `INPUT_SWITCH_SHOULDER` |
++//! | `dive` | Ctrl | `INPUT_DIVE` (swimming) |
++//! | `wheel_weapon_switch` | 1 | the wheel on foot, not aiming: `INPUT_NEXT_WEAPON` / `INPUT_PREV_WEAPON`, and with the weapon wheel open `INPUT_HUD_QUICK_SELECT_NEXT_ITEM` / `..._PREV_ITEM` |
++//!
++//! `none` turns a key off, `wheel_weapon_switch = 0` the wheel; with all of them off
++//! nothing is hooked. A key the key set in use binds to a pad input (in that seat) stays
++//! that input only: the game's control is not pressed with it (`mouse::pc_keys_held`).
++//!
++//! How: the title's per-frame input update (`0x142232ff0`) is hooked. There its control
++//! system is subscribed to the title's keyboard / mouse device; each mapping of the
++//! controls above gets one more source on that device, in a copy of its source list made
++//! with the title's allocator (a list other mappings share stays as it is); the two weapon
++//! controls, which have no mapping on the console, get one each, active while
++//! `INPUT_JUMP`'s is (on foot); and the sources are set down and up as the keys go. The
++//! input poll (`mouse::mnk_pad`) says which keys are held and where wheel notches go
++//! ([`set_held`], [`scroll`]): the hook reads atomics, no keys, and makes no system call.
++//! A wheel notch is a press of one input frame or more, then a release of one or more, so
++//! two notches stay two at any frame rate.
++
++use std::collections::HashMap;
++use std::sync::atomic::{AtomicI32, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
++use std::sync::{LazyLock, Mutex, OnceLock, TryLockError};
++use std::time::Instant;
++
++use larp_loader::callhook::{self, Regs};
++
++use crate::modules::gameinput::mouse;
++
++/// Build 1.0.2.1 (`larp_game::KNOWN_BUILDS`): the only image these RVAs are for.
++const BUILD: &str = "b99f876b74d4a77f03af5f878223b27bd647b5c35a79d5decd9f716504239e93";
++const PREFERRED: usize = 0x1_4000_0000;
++
++// The title's functions, each with the bytes it starts with in this build.
++/// The per-frame input update (hooked): `push rsi; push rdi; sub rsp, 0x48`.
++const INPUT_UPDATE: usize = 0x0223_2ff0;
++const INPUT_UPDATE_START: [u8; 6] = [0x56, 0x57, 0x48, 0x83, 0xec, 0x48];
++/// `subscribe(device index)`: puts a device in one of the control system's slots.
++const SUBSCRIBE: usize = 0x041c_9310;
++/// `lock(lock)` / `unlock(lock)`: the control system's own lock ([`SYSTEM_LOCK`]).
++const LOCK: usize = 0x0000_4b40;
++const UNLOCK: usize = 0x04d9_dab0;
++/// `alloc(alignment, bytes)`: the calling thread's allocator, which the title frees with.
++const ALLOC: usize = 0x04d9_c140;
++/// `find_insert(source map, out, &source)`: the source's record, made if missing.
++const FIND_INSERT: usize = 0x0509_1ff0;
++/// `append(record lists, list, mapping)`: lists a mapping under a source.
++const APPEND: usize = 0x001d_69d0;
++/// `make_mapping(context, source list, &[control lo, control hi, stamp, 0])`.
++const MAKE_MAPPING: usize = 0x0140_5630;
++/// `set_active(mapping, on)`.
++const SET_ACTIVE: usize = 0x001d_6990;
++/// `set_source(device, &state, source, &flags, value)`: a source of a device goes down / up.
++const SET_SOURCE: usize = 0x00a7_5a50;
++
++/// Every function called or hooked, as checked before anything is placed.
++const STARTS: &[(&str, usize, &[u8])] = &[
++    ("input update", INPUT_UPDATE, &INPUT_UPDATE_START),
++    (
++        "subscribe",
++        SUBSCRIBE,
++        &[0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x20, 0x80],
++    ),
++    ("lock", LOCK, &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57]),
++    ("unlock", UNLOCK, &[0x48, 0x8b, 0x01, 0xff, 0x49, 0x10]),
++    ("alloc", ALLOC, &[0x48, 0x89, 0xc8, 0x48, 0x89, 0xd1]),
++    (
++        "find_insert",
++        FIND_INSERT,
++        &[0x41, 0x57, 0x41, 0x56, 0x41, 0x54],
++    ),
++    ("append", APPEND, &[0x41, 0x57, 0x41, 0x56, 0x56, 0x57]),
++    (
++        "make_mapping",
++        MAKE_MAPPING,
++        &[0x41, 0x56, 0x56, 0x57, 0x53, 0x48],
++    ),
++    (
++        "set_active",
++        SET_ACTIVE,
++        &[0x88, 0x51, 0x41, 0x8b, 0x41, 0x1c],
++    ),
++    (
++        "set_source",
++        SET_SOURCE,
++        &[0x56, 0x57, 0x53, 0x48, 0x83, 0xec, 0x70],
++    ),
++];
++
++// The control system's globals.
++const SYSTEM_LOCK: usize = 0x0ab7_7b98;
++/// The controls: `u32` count, then the array's address; `CONTROL_SIZE` bytes each, the
++/// control's mappings at `+4` (`u32` count) / `+8` (address), its name hash at `+0x128`.
++const CONTROLS: usize = 0x0ab7_7bd4;
++const CONTROL_SIZE: u64 = 0x160;
++/// The source map: `u32` group count (low 28 bits), its groups' address at `+8`; a group
++/// has 16 control bytes (`< 0x80`: used) and 16 records of `RECORD_SIZE` from `+0x10`; a
++/// record is a source (`u32`) and two mapping lists (`u32` capacity, `u32` count, address)
++/// at `+8` and `+0x18`.
++const SOURCE_MAP: usize = 0x0ab7_7e80;
++const GROUP_SIZE: u64 = 0x790;
++const RECORD_SIZE: u64 = 0x78;
++/// The 8 device slots (`0x30` apart, the device index at `+0x28`): pads are 1..0x20, the
++/// keyboard / mouse device 0.
++const DEVICE_SLOTS: usize = 0x0ab7_a0c0;
++const KBM_DEVICE: usize = 0x09ab_1bc0;
++
++/// Mapping kinds, by vtable: a button, and the two that step or threshold an input.
++const KIND_PLAIN: u64 = 0x065b_4c80;
++const KIND_STEPS: u64 = 0x065b_4e00;
++const KIND_THRESHOLD: u64 = 0x065b_4f20;
++
++/// A source list entry is `(source, second source, mode)`; no second source is this.
++const NO_SOURCE: u32 = 0xf000;
++/// The pad's sources; the last four are its sticks' axes.
++const PAD_SOURCES: std::ops::RangeInclusive<u32> = 0x3000..=0x3013;
++const STICK_SOURCES: std::ops::RangeInclusive<u32> = 0x3010..=0x3013;
++/// Our sources on the keyboard / mouse device, one of each per slot: a button
++/// (`0x1020 + slot`, clear of the cursor's `0x1040`), and a second source for mappings that
++/// step or threshold an input (`0x2200 + slot`).
++const BUTTON_SOURCES: u32 = 0x1020;
++const SECOND_SOURCES: u32 = 0x2200;
++
++// The controls, by `joaat` of their names.
++const HASH_JUMP: u32 = joaat("INPUT_JUMP");
++const HASH_NEXT_WEAPON: u32 = joaat("INPUT_NEXT_WEAPON");
++const HASH_PREV_WEAPON: u32 = joaat("INPUT_PREV_WEAPON");
++const HASH_HUD_NEXT_ITEM: u32 = joaat("INPUT_HUD_QUICK_SELECT_NEXT_ITEM");
++const HASH_HUD_PREV_ITEM: u32 = joaat("INPUT_HUD_QUICK_SELECT_PREV_ITEM");
++const HASH_HEADLIGHT_NEXT: u32 = joaat("INPUT_VEH_HEADLIGHT_NEXT");
++const HASH_QUICK_THROW_AIM: u32 = joaat("INPUT_QUICK_THROW_AIM");
++const HASH_DETONATE: u32 = joaat("INPUT_DETONATE");
++const HASH_SCOPED_DETONATE: u32 = joaat("INPUT_SCOPED_DETONATE");
++const HASH_SWITCH_SHOULDER: u32 = joaat("INPUT_SWITCH_SHOULDER");
++const HASH_DIVE: u32 = joaat("INPUT_DIVE");
++
++// Slots: one source of each kind per action (their numbers are the sources').
++const NEXT_WEAPON: usize = 0;
++const PREV_WEAPON: usize = 1;
++const NEXT_ITEM: usize = 2;
++const PREV_ITEM: usize = 3;
++const SLOT_HEADLIGHTS: usize = 4;
++const SLOT_QUICK_THROW: usize = 5;
++const SLOT_SWITCH_SHOULDER: usize = 6;
++const SLOT_DIVE: usize = 7;
++const SLOTS: usize = 8;
++
++/// The actions [`set_held`] takes, a bit each.
++pub(crate) const HEADLIGHTS: u32 = 1 << SLOT_HEADLIGHTS;
++pub(crate) const QUICK_THROW: u32 = 1 << SLOT_QUICK_THROW;
++pub(crate) const SWITCH_SHOULDER: u32 = 1 << SLOT_SWITCH_SHOULDER;
++pub(crate) const DIVE: u32 = 1 << SLOT_DIVE;
++
++/// [`ready`]: the weapon controls' mappings are made and active (on foot), and the
++/// weapon wheel's item controls have our source.
++pub(crate) const WEAPONS_READY: u8 = 1;
++pub(crate) const ITEMS_READY: u8 = 2;
++
++/// The controls whose mappings get a source: hash, slot, name, and whether only with
++/// the wheel on.
++const TARGETS: [(u32, usize, &str, bool); 8] = [
++    (
++        HASH_HUD_NEXT_ITEM,
++        NEXT_ITEM,
++        "INPUT_HUD_QUICK_SELECT_NEXT_ITEM",
++        true,
++    ),
++    (
++        HASH_HUD_PREV_ITEM,
++        PREV_ITEM,
++        "INPUT_HUD_QUICK_SELECT_PREV_ITEM",
++        true,
++    ),
++    (
++        HASH_HEADLIGHT_NEXT,
++        SLOT_HEADLIGHTS,
++        "INPUT_VEH_HEADLIGHT_NEXT",
++        false,
++    ),
++    (
++        HASH_QUICK_THROW_AIM,
++        SLOT_QUICK_THROW,
++        "INPUT_QUICK_THROW_AIM",
++        false,
++    ),
++    (HASH_DETONATE, SLOT_QUICK_THROW, "INPUT_DETONATE", false),
++    (
++        HASH_SCOPED_DETONATE,
++        SLOT_QUICK_THROW,
++        "INPUT_SCOPED_DETONATE",
++        false,
++    ),
++    (
++        HASH_SWITCH_SHOULDER,
++        SLOT_SWITCH_SHOULDER,
++        "INPUT_SWITCH_SHOULDER",
++        false,
++    ),
++    (HASH_DIVE, SLOT_DIVE, "INPUT_DIVE", false),
++];
++
++/// The controls the console leaves without a mapping (made here, with the wheel on).
++const MADE: [(u32, usize, &str); 2] = [
++    (HASH_NEXT_WEAPON, NEXT_WEAPON, "INPUT_NEXT_WEAPON"),
++    (HASH_PREV_WEAPON, PREV_WEAPON, "INPUT_PREV_WEAPON"),
++];
++
++/// Input frames between looks for mappings the title made since (a context's, when it
++/// starts); and between tries to subscribe while that has not taken.
++const SCAN_EVERY: u64 = 30;
++const SUBSCRIBE_EVERY: u64 = 15;
++/// Input frames between walks of the source map for an active `INPUT_JUMP` mapping
++/// when its own list has none.
++const JUMP_WALK_EVERY: u64 = 8;
++/// A wheel notch's press and the release after it (each at least one input frame).
++const NOTCH_DOWN_US: u64 = 100_000;
++const NOTCH_UP_US: u64 = 60_000;
++/// Wheel notches kept for later presses.
++const NOTCH_BACKLOG: i32 = 4;
++/// Held keys the input poll has not said again in this long count as let go (the poll
++/// runs every 8 ms; it stops while F10 or the shader warm-up has the keys).
++const HELD_MAX_AGE_US: u64 = 100_000;
++
++/// The image while the hook is in and working (0: off).
++static BASE: AtomicUsize = AtomicUsize::new(0);
++static TITLE: OnceLock<Title> = OnceLock::new();
++static ENGINE: LazyLock<Mutex<Engine>> = LazyLock::new(|| Mutex::new(Engine::default()));
++static START: LazyLock<Instant> = LazyLock::new(Instant::now);
++/// From the input poll: the actions held ([`HEADLIGHTS`], ...), and when it said so.
++static HELD: AtomicU32 = AtomicU32::new(0);
++static HELD_AT_US: AtomicU64 = AtomicU64::new(0);
++/// From the input poll: wheel notches waiting, up positive.
++static WEAPON_NOTCHES: AtomicI32 = AtomicI32::new(0);
++static ITEM_NOTCHES: AtomicI32 = AtomicI32::new(0);
++/// From the hook: [`WEAPONS_READY`], [`ITEMS_READY`].
++static READY: AtomicU8 = AtomicU8::new(0);
++
++fn now_us() -> u64 {
++    START.elapsed().as_micros() as u64 + 1
++}
++
++fn ptr_ok(at: u64) -> bool {
++    at >= 0x1_0000 && (at >> 47) == 0 && (at & 3) == 0
++}
++
++/// # Safety
++/// `at` is readable for `T`.
++unsafe fn rd<T: Copy>(at: u64) -> T {
++    // SAFETY: the caller's promise.
++    unsafe { (at as *const T).read_unaligned() }
++}
++
++/// # Safety
++/// `at` is writable for `T`.
++unsafe fn wr<T: Copy>(at: u64, value: T) {
++    // SAFETY: the caller's promise.
++    unsafe { (at as *mut T).write_unaligned(value) }
++}
++
++/// Rockstar's one-at-a-time hash of a name, as the controls are known by (lower-cased).
++pub(crate) const fn joaat(name: &str) -> u32 {
++    let bytes = name.as_bytes();
++    let mut h: u32 = 0;
++    let mut i = 0;
++    while i < bytes.len() {
++        h = h.wrapping_add(bytes[i].to_ascii_lowercase() as u32);
++        h = h.wrapping_add(h << 10);
++        h ^= h >> 6;
++        i += 1;
++    }
++    h = h.wrapping_add(h << 3);
++    h ^= h >> 11;
++    h.wrapping_add(h << 15)
++}
++
++/// Where a wheel notch goes ([`scroll`]).
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum WheelTarget {
++    /// `INPUT_NEXT_WEAPON` (down) / `INPUT_PREV_WEAPON` (up).
++    Weapons,
++    /// The weapon wheel's `INPUT_HUD_QUICK_SELECT_NEXT_ITEM` (down) / `..._PREV_ITEM` (up).
++    Items,
++}
++
++/// Whether the hook is in (the input poll then says what is held).
++pub(crate) fn installed() -> bool {
++    BASE.load(Ordering::Relaxed) != 0
++}
++
++/// What the hook has made live: [`WEAPONS_READY`], [`ITEMS_READY`].
++pub(crate) fn ready() -> u8 {
++    READY.load(Ordering::Relaxed)
++}
++
++/// The actions held now (the input poll, every 8 ms). Nothing is written while nothing
++/// is held and nothing was.
++pub(crate) fn set_held(actions: u32) {
++    if actions != 0 {
++        HELD_AT_US.store(now_us(), Ordering::Relaxed);
++        HELD.store(actions, Ordering::Release);
++    } else if HELD.load(Ordering::Relaxed) != 0 {
++        HELD.store(0, Ordering::Release);
++    }
++}
++
++/// The actions held, or none when the poll has not said so lately.
++fn held_at(now: u64) -> u32 {
++    let held = HELD.load(Ordering::Acquire);
++    if held != 0 && now.saturating_sub(HELD_AT_US.load(Ordering::Relaxed)) > HELD_MAX_AGE_US {
++        return 0;
++    }
++    held
++}
++
++/// One wheel notch for `target` (`wheel` up positive), pressed by the hook in turn.
++pub(crate) fn scroll(target: WheelTarget, wheel: i32) {
++    let queue = match target {
++        WheelTarget::Weapons => &WEAPON_NOTCHES,
++        WheelTarget::Items => &ITEM_NOTCHES,
++    };
++    let dir = wheel.signum();
++    if dir != 0 {
++        let _ = queue.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
++            Some(queued(n, dir))
++        });
++    }
++}
++
++/// Drops the notches waiting for what the wheel can no longer do (aiming, a menu, the
++/// weapon wheel opened or closed).
++pub(crate) fn keep_notches(weapons: bool, items: bool) {
++    for (keep, queue) in [(weapons, &WEAPON_NOTCHES), (items, &ITEM_NOTCHES)] {
++        if !keep && queue.load(Ordering::Relaxed) != 0 {
++            queue.store(0, Ordering::Relaxed);
++        }
++    }
++}
++
++/// `waiting` notches with one more in direction `dir`: the other way starts over.
++fn queued(waiting: i32, dir: i32) -> i32 {
++    if waiting.signum() == -dir {
++        dir
++    } else {
++        (waiting + dir).clamp(-NOTCH_BACKLOG, NOTCH_BACKLOG)
++    }
++}
++
++/// The direction of one waiting notch, taken from `queue`.
++fn take_notch(queue: &AtomicI32) -> Option<i32> {
++    queue
++        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
++            (n != 0).then(|| n - n.signum())
++        })
++        .ok()
++        .map(i32::signum)
++}
++
++/// The press of the wheel's notches, stepped once per input frame: down for at least
++/// [`NOTCH_DOWN_US`], then up for at least [`NOTCH_UP_US`] counted from the frame that let
++/// go, so each notch is a press and a release of a frame or more at any frame rate.
++#[derive(Default)]
++struct Pulse {
++    down: Option<usize>,
++    until: u64,
++    free_at: u64,
++}
++
++impl Pulse {
++    /// The slot held this frame (as a bit), taking the next notch's slot from `next`.
++    fn step(&mut self, now: u64, next: impl FnOnce() -> Option<usize>) -> u32 {
++        if let Some(slot) = self.down {
++            if now < self.until {
++                return 1 << slot;
++            }
++            self.down = None;
++            self.free_at = now + NOTCH_UP_US;
++            return 0;
++        }
++        if now >= self.free_at
++            && let Some(slot) = next()
++        {
++            self.down = Some(slot);
++            self.until = now + NOTCH_DOWN_US;
++            return 1 << slot;
++        }
++        0
++    }
++}
++
++/// A source list entry: source, second source, mode.
++type Entry = [u32; 3];
++
++/// The title's functions, from the image's base.
++struct Title {
++    base: usize,
++    subscribe: unsafe extern "C" fn(u8),
++    lock: unsafe extern "C" fn(usize),
++    unlock: unsafe extern "C" fn(usize),
++    alloc: unsafe extern "C" fn(usize, usize) -> usize,
++    find_insert: unsafe extern "C" fn(usize, *mut u8, *const u32) -> usize,
++    append: unsafe extern "C" fn(usize, usize, usize),
++    make_mapping: unsafe extern "C" fn(usize, usize, *const u8) -> usize,
++    set_active: unsafe extern "C" fn(usize, u8),
++    set_source: unsafe extern "C" fn(usize, *mut f32, u32, *const u32, f32),
++    /// The wheel's part is on (`wheel_weapon_switch`).
++    wheel: bool,
++}
++
++impl Title {
++    /// # Safety
++    /// `base` is the mapped image of [`BUILD`], whose functions [`STARTS`] matched.
++    unsafe fn new(base: usize, wheel: bool) -> Self {
++        // SAFETY: the caller's promise: each is that function's entry in this build.
++        unsafe {
++            Self {
++                base,
++                subscribe: std::mem::transmute::<usize, unsafe extern "C" fn(u8)>(base + SUBSCRIBE),
++                lock: std::mem::transmute::<usize, unsafe extern "C" fn(usize)>(base + LOCK),
++                unlock: std::mem::transmute::<usize, unsafe extern "C" fn(usize)>(base + UNLOCK),
++                alloc: std::mem::transmute::<usize, unsafe extern "C" fn(usize, usize) -> usize>(
++                    base + ALLOC,
++                ),
++                find_insert: std::mem::transmute::<
++                    usize,
++                    unsafe extern "C" fn(usize, *mut u8, *const u32) -> usize,
++                >(base + FIND_INSERT),
++                append: std::mem::transmute::<usize, unsafe extern "C" fn(usize, usize, usize)>(
++                    base + APPEND,
++                ),
++                make_mapping: std::mem::transmute::<
++                    usize,
++                    unsafe extern "C" fn(usize, usize, *const u8) -> usize,
++                >(base + MAKE_MAPPING),
++                set_active: std::mem::transmute::<usize, unsafe extern "C" fn(usize, u8)>(
++                    base + SET_ACTIVE,
++                ),
++                set_source: std::mem::transmute::<
++                    usize,
++                    unsafe extern "C" fn(usize, *mut f32, u32, *const u32, f32),
++                >(base + SET_SOURCE),
++                wheel,
++            }
++        }
++    }
++
++    fn at(&self, rva: usize) -> u64 {
++        (self.base + rva) as u64
++    }
++}
++
++/// The control system's lock, held until dropped (a panic under it lets it go too).
++struct SystemLock<'t>(&'t Title);
++
++impl<'t> SystemLock<'t> {
++    /// # Safety
++    /// `t` is the known build's, on its input thread.
++    unsafe fn take(t: &'t Title) -> Self {
++        // SAFETY: the caller's promise.
++        unsafe { (t.lock)(t.base + SYSTEM_LOCK) };
++        Self(t)
++    }
++}
++
++impl Drop for SystemLock<'_> {
++    fn drop(&mut self) {
++        // SAFETY: taken in `take`, on this thread.
++        unsafe { (self.0.unlock)(self.0.base + SYSTEM_LOCK) };
++    }
++}
++
++/// A mapping made here for a control the console has none for.
++struct Made {
++    slot: usize,
++    ctl: u16,
++    mapping: u64,
++    name: &'static str,
++    /// It was in its control's own list when made: while it is, it is the title's still.
++    in_list: bool,
++    /// The controls array it was made in (count, address): one not in a list is dropped
++    /// when that changes.
++    controls: (usize, u64),
++}
++
++/// What the hook keeps between frames (only the title's input thread uses it).
++#[derive(Default)]
++struct Engine {
++    frames: u64,
++    subscribed: bool,
++    next_subscribe: u64,
++    rescan: bool,
++    /// The controls array the indices below were found in: count, address.
++    controls: (usize, u64),
++    jump: Option<u16>,
++    /// Control index and [`TARGETS`] index of each control found that gets a source.
++    targets: Vec<(u16, usize)>,
++    /// The [`MADE`] controls' indices.
++    made_ctls: [Option<u16>; 2],
++    /// Our sources' records are in the source map (made before any walk of it).
++    sources_made: bool,
++    /// Mapping -> the source list it was given here: one with another list now (the
++    /// title's, at an address used again) gets a source again.
++    patched: HashMap<u64, u64>,
++    /// [`TARGETS`] logged once bound, a bit each; and once left alone (not as expected).
++    logged: u32,
++    logged_odd: u32,
++    made: Vec<Made>,
++    /// `INPUT_JUMP` has an active mapping (on foot).
++    jump_on: bool,
++    /// What the last walk of the source map found for that (its own list having none).
++    jump_walked: Option<bool>,
++    /// Candidate mappings of a scan (kept, so a scan allocates nothing once warm).
++    scratch: Vec<u64>,
++    /// Slots whose button / second source a mapping has.
++    buttons: u32,
++    seconds: u32,
++    /// The sources' states as last set: down = bit set.
++    sent_buttons: u32,
++    sent_seconds: u32,
++    pulse: Pulse,
++    ready: u8,
++}
++
++/// The count and address of the title's controls array.
++///
++/// # Safety
++/// `t` is the known build's.
++unsafe fn controls(t: &Title) -> Option<(usize, u64)> {
++    // SAFETY: `CONTROLS` lies in the build's `.data`.
++    let (count, at) = unsafe {
++        (
++            rd::<u32>(t.at(CONTROLS)) as usize,
++            rd::<u64>(t.at(CONTROLS) + 4),
++        )
++    };
++    (count != 0 && count < 100_000 && ptr_ok(at)).then_some((count, at))
++}
++
++/// # Safety
++/// `cptr` is the controls array, `ctl` below its count.
++unsafe fn control_hash(cptr: u64, ctl: usize) -> u32 {
++    // SAFETY: the caller's promise.
++    unsafe { rd::<u32>(cptr + ctl as u64 * CONTROL_SIZE + 0x128) }
++}
++
++/// The mappings in control `ctl`'s own list (none when it does not look like one).
++///
++/// # Safety
++/// As [`control_hash`].
++unsafe fn control_mappings(cptr: u64, ctl: usize) -> impl Iterator<Item = u64> {
++    let obj = cptr + ctl as u64 * CONTROL_SIZE;
++    // SAFETY: the caller's promise; the list's address is checked before it is read.
++    let (n, list) = unsafe { (rd::<u32>(obj + 4) as usize, rd::<u64>(obj + 8)) };
++    let n = if (1..=16).contains(&n) && ptr_ok(list) {
++        n
++    } else {
++        0
++    };
++    // SAFETY: `n` entries at a checked address.
++    (0..n)
++        .map(move |k| unsafe { rd::<u64>(list + k as u64 * 8) })
++        .filter(|&m| ptr_ok(m))
++}
++
++/// Runs `f` on each mapping listed under a pad source in the source map until it
++/// returns true (then true).
++///
++/// # Safety
++/// The known build's, under the control system's lock.
++unsafe fn any_pad_mapping(t: &Title, mut f: impl FnMut(u64) -> bool) -> bool {
++    // SAFETY: the caller's promise; each address is checked before it is read through.
++    unsafe {
++        let groups = (rd::<u32>(t.at(SOURCE_MAP)) & 0x0fff_ffff) as u64;
++        let gptr = rd::<u64>(t.at(SOURCE_MAP) + 8);
++        if groups == 0 || groups >= 4096 || !ptr_ok(gptr) {
++            return false;
++        }
++        for g in 0..groups {
++            let group = gptr + g * GROUP_SIZE;
++            for j in 0..16 {
++                if rd::<u8>(group + j) >= 0x80 {
++                    continue;
++                }
++                let record = group + 0x10 + j * RECORD_SIZE;
++                if !PAD_SOURCES.contains(&rd::<u32>(record)) {
++                    continue;
++                }
++                for list in [record + 8, record + 0x18] {
++                    let (n, at) = (rd::<u32>(list + 4) as u64, rd::<u64>(list + 8));
++                    if n == 0 || n > 256 || !ptr_ok(at) {
++                        continue;
++                    }
++                    for q in 0..n {
++                        let m = rd::<u64>(at + q * 8);
++                        if ptr_ok(m) && f(m) {
++                            return true;
++                        }
++                    }
++                }
++            }
++        }
++    }
++    false
++}
++
++/// The address of source `key`'s first mapping list in the source map (made if
++/// missing; its second list is `0x10` on, the source itself 8 before).
++///
++/// # Safety
++/// The known build's, under the control system's lock.
++unsafe fn record_lists(t: &Title, key: u32) -> Option<u64> {
++    let mut out = [0u8; 0x40];
++    // SAFETY: the caller's promise; `out` is the 0x40 bytes the call fills.
++    unsafe { (t.find_insert)(t.base + SOURCE_MAP, out.as_mut_ptr(), &key) };
++    let group0 = u64::from_le_bytes(out[0..8].try_into().ok()?);
++    let index = u64::from(u32::from_le_bytes(out[0xc..0x10].try_into().ok()?));
++    if !ptr_ok(group0) {
++        return None;
++    }
++    let lists = group0 + (index >> 4) * GROUP_SIZE + 0x10 + (index & 0xf) * RECORD_SIZE + 8;
++    // SAFETY: inside the group the title just handed back.
++    (unsafe { rd::<u32>(lists - 8) } == key).then_some(lists)
++}
++
++/// Whether mapping list `list` has `m` (an unreadable one counts as having it: nothing
++/// is added to it).
++///
++/// # Safety
++/// `list` is a list header of the source map, or not a pointer at all.
++unsafe fn list_has(list: u64, m: u64) -> bool {
++    if !ptr_ok(list) {
++        return true;
++    }
++    // SAFETY: the caller's promise; the entries' address is checked.
++    unsafe {
++        let (n, at) = (rd::<u32>(list + 4) as u64, rd::<u64>(list + 8));
++        if n == 0 {
++            return false;
++        }
++        if n > 4096 || !ptr_ok(at) {
++            return true;
++        }
++        (0..n).any(|q| rd::<u64>(at + q * 8) == m)
++    }
++}
++
++/// The entries of the source list at `set` (`u32` capacity, `u32` count, entries' address;
++/// 12 bytes each), into `out`; their count, or none when it does not look like one.
++///
++/// # Safety
++/// `set` is a pointer-checked source list.
++unsafe fn read_entries(set: u64, out: &mut [Entry; 32]) -> Option<usize> {
++    // SAFETY: the caller's promise; the entries' address is checked.
++    unsafe {
++        let (cap, n, at) = (
++            rd::<u32>(set) as usize,
++            rd::<u32>(set + 4) as usize,
++            rd::<u64>(set + 8),
++        );
++        if n == 0 || n > out.len() || cap < n || !ptr_ok(at) {
++            return None;
++        }
++        for (j, e) in out[..n].iter_mut().enumerate() {
++            let e_at = at + j as u64 * 12;
++            *e = [rd(e_at), rd(e_at + 4), rd(e_at + 8)];
++        }
++        Some(n)
++    }
++}
++
++/// A new source list of `entries` (capacity and count theirs), from `alloc`.
++///
++/// # Safety
++/// `alloc` gives writable memory of the size asked, or 0.
++unsafe fn new_list(entries: &[Entry], alloc: &mut dyn FnMut(usize, usize) -> u64) -> Option<u64> {
++    let set = alloc(8, 0x10 + entries.len() * 12);
++    if set == 0 {
++        return None;
++    }
++    // SAFETY: the caller's promise for `alloc`.
++    unsafe {
++        wr(set, entries.len() as u32);
++        wr(set + 4, entries.len() as u32);
++        wr(set + 8, set + 0x10);
++        for (j, e) in entries.iter().enumerate() {
++            let at = set + 0x10 + j as u64 * 12;
++            wr(at, e[0]);
++            wr(at + 4, e[1]);
++            wr(at + 8, e[2]);
++        }
++    }
++    Some(set)
++}
++
++/// Gives the button mapping `m` (source list `entries`) one more source, `src`: a new list
++/// of its entries and `(src, none, the mode of its first pad button)`, and its per-source
++/// state array grown to match (the new state its owner's fresh one). The arrays are in
++/// before the list that counts them. Its result array stays: as the title's own. Returns
++/// the new list, or none (nothing written) when `m` does not look as expected.
++///
++/// # Safety
++/// `m` is a pointer-checked mapping of the plain kind; `alloc` as [`new_list`]'s.
++unsafe fn add_button_source(
++    m: u64,
++    entries: &[Entry],
++    src: u32,
++    alloc: &mut dyn FnMut(usize, usize) -> u64,
++) -> Option<u64> {
++    let n = entries.len();
++    // SAFETY: the caller's promise; the arrays' and owner's addresses are checked.
++    unsafe {
++        let (states_n, states, results_n, owner) = (
++            rd::<u32>(m + 0x4c) as usize,
++            rd::<u64>(m + 0x50),
++            rd::<u32>(m + 0x2c) as usize,
++            rd::<u64>(m + 8),
++        );
++        if states_n != n || results_n != n || !ptr_ok(states) || !ptr_ok(owner) {
++            return None;
++        }
++        let fresh = u64::from(rd::<u32>(owner + 0x10));
++        let mode = entries
++            .iter()
++            .find(|e| PAD_SOURCES.contains(&e[0]) && !STICK_SOURCES.contains(&e[0]))
++            .map_or(0, |e| e[2]);
++        let grown = alloc(8, (n + 1) * 8);
++        if grown == 0 {
++            return None;
++        }
++        let mut all = [[0u32; 3]; 33];
++        all[..n].copy_from_slice(entries);
++        all[n] = [src, NO_SOURCE, mode];
++        let set = new_list(&all[..=n], alloc)?;
++        std::ptr::copy_nonoverlapping(states as *const u8, grown as *mut u8, n * 8);
++        wr(grown + n as u64 * 8, fresh);
++        std::sync::atomic::fence(Ordering::Release);
++        ((m + 0x50) as *mut u64).write_volatile(grown);
++        ((m + 0x48) as *mut u32).write_volatile((n + 1) as u32);
++        ((m + 0x4c) as *mut u32).write_volatile((n + 1) as u32);
++        std::sync::atomic::fence(Ordering::Release);
++        ((m + 0x10) as *mut u64).write_volatile(set);
++        Some(set)
++    }
++}
++
++/// Gives the stepping / threshold mapping `m` (source list `entries`) second source `src`
++/// on each pad button that has none: a new list of the same count, so its own arrays
++/// stay right. Returns the new list, or none (nothing written) when no entry takes it.
++///
++/// # Safety
++/// As [`add_button_source`], for those kinds.
++unsafe fn add_second_source(
++    m: u64,
++    entries: &[Entry],
++    src: u32,
++    alloc: &mut dyn FnMut(usize, usize) -> u64,
++) -> Option<u64> {
++    let mut all = [[0u32; 3]; 32];
++    let all = &mut all[..entries.len()];
++    all.copy_from_slice(entries);
++    let mut changed = false;
++    for e in all.iter_mut() {
++        if e[1] == NO_SOURCE && PAD_SOURCES.contains(&e[0]) && !STICK_SOURCES.contains(&e[0]) {
++            e[1] = src;
++            changed = true;
++        }
++    }
++    if !changed {
++        return None;
++    }
++    // SAFETY: the caller's promises.
++    unsafe {
++        let set = new_list(all, alloc)?;
++        std::sync::atomic::fence(Ordering::Release);
++        ((m + 0x10) as *mut u64).write_volatile(set);
++        Some(set)
++    }
++}
++
++impl Engine {
++    /// One input frame, on the title's input thread.
++    ///
++    /// # Safety
++    /// `t` is the known build's.
++    unsafe fn frame(&mut self, t: &Title) {
++        self.frames += 1;
++        // SAFETY: the caller's promise, for each.
++        unsafe { self.subscribe(t) };
++        if !self.subscribed {
++            self.publish(0);
++            return;
++        }
++        let scan = std::mem::take(&mut self.rescan) || self.frames.is_multiple_of(SCAN_EVERY);
++        if scan || !self.made.is_empty() {
++            // SAFETY: as above; the control system's own lock around its reads and writes.
++            let _locked = unsafe { SystemLock::take(t) };
++            // SAFETY: as above, under that lock.
++            unsafe {
++                if scan {
++                    self.bind(t);
++                }
++                self.keep_made(t);
++            }
++        }
++        let weapons = self.made.len() == MADE.len() && self.jump_on;
++        const BOTH_ITEMS: u32 = (1 << NEXT_ITEM) | (1 << PREV_ITEM);
++        let items = (self.buttons & BOTH_ITEMS) == BOTH_ITEMS;
++        self.publish(if weapons { WEAPONS_READY } else { 0 } | if items { ITEMS_READY } else { 0 });
++        // SAFETY: as above.
++        unsafe { self.feed(t, now_us()) };
++    }
++
++    fn publish(&mut self, ready: u8) {
++        if self.ready != ready {
++            self.ready = ready;
++            READY.store(ready, Ordering::Relaxed);
++        }
++    }
++
++    /// Subscribes the control system to the keyboard / mouse device once a pad is in one of
++    /// its slots; again after the title resets them.
++    ///
++    /// # Safety
++    /// As [`Self::frame`].
++    unsafe fn subscribe(&mut self, t: &Title) {
++        let slots: [u8; 8] = std::array::from_fn(|n| {
++            // SAFETY: the slots lie in the build's `.data`.
++            unsafe { ((t.at(DEVICE_SLOTS) + n as u64 * 0x30 + 0x28) as *const u8).read_volatile() }
++        });
++        let pad = slots.iter().any(|s| (1..0x20).contains(s));
++        if pad && slots.contains(&0) {
++            if !self.subscribed {
++                self.subscribed = true;
++                self.rescan = true;
++                tracing::info!(
++                    ?slots,
++                    "PC keys: the title's controls read its keyboard / mouse device"
++                );
++            }
++            return;
++        }
++        if self.subscribed {
++            self.subscribed = false;
++            self.sent_buttons = 0;
++            self.sent_seconds = 0;
++            self.pulse = Pulse::default();
++            tracing::info!(
++                ?slots,
++                "PC keys: the title reset its device slots; subscribing again"
++            );
++        }
++        if pad && self.frames >= self.next_subscribe {
++            self.next_subscribe = self.frames + SUBSCRIBE_EVERY;
++            // SAFETY: the build's `subscribe`, which keeps a device subscribed once.
++            unsafe { (t.subscribe)(0) };
++        }
++    }
++
++    /// Finds the controls' indices again when the controls array changed.
++    ///
++    /// # Safety
++    /// As [`Self::frame`], under the lock.
++    unsafe fn find_controls(&mut self, t: &Title) -> Option<(usize, u64)> {
++        // SAFETY: the caller's promise.
++        let (count, cptr) = unsafe { controls(t) }?;
++        if self.controls != (count, cptr) {
++            self.controls = (count, cptr);
++            self.jump = None;
++            self.targets.clear();
++            self.made_ctls = [None; 2];
++            for i in 0..count {
++                let Ok(ctl) = u16::try_from(i) else { break };
++                // SAFETY: `i` below the count.
++                let hash = unsafe { control_hash(cptr, i) };
++                if hash == HASH_JUMP {
++                    self.jump = Some(ctl);
++                }
++                for (k, &(h, _, _, wheel_only)) in TARGETS.iter().enumerate() {
++                    if h == hash && (t.wheel || !wheel_only) {
++                        self.targets.push((ctl, k));
++                    }
++                }
++                for (k, &(h, _, _)) in MADE.iter().enumerate() {
++                    if h == hash {
++                        self.made_ctls[k] = Some(ctl);
++                    }
++                }
++            }
++            tracing::debug!(controls = count, targets = self.targets.len(), jump = ?self.jump, "PC keys: controls found");
++        }
++        Some((count, cptr))
++    }
++
++    /// Gives our sources to the target controls' mappings not given them yet, and makes the
++    /// weapon controls' mappings.
++    ///
++    /// # Safety
++    /// As [`Self::frame`], under the lock.
++    unsafe fn bind(&mut self, t: &Title) {
++        // Our sources' records first: making one can move the source map, so never while
++        // a walk of it is under way.
++        if !self.sources_made {
++            for slot in 0..SLOTS as u32 {
++                for key in [BUTTON_SOURCES + slot, SECOND_SOURCES + slot] {
++                    let mut out = [0u8; 0x40];
++                    // SAFETY: the caller's promise; `out` is what the call fills.
++                    unsafe { (t.find_insert)(t.base + SOURCE_MAP, out.as_mut_ptr(), &key) };
++                }
++            }
++            self.sources_made = true;
++        }
++        // SAFETY: the caller's promise.
++        let Some((count, cptr)) = (unsafe { self.find_controls(t) }) else {
++            return;
++        };
++        // The target controls' own lists, then the context mappings listed under pad sources.
++        let mut cands = std::mem::take(&mut self.scratch);
++        cands.clear();
++        let wanted =
++            |ctl: u16| self.jump == Some(ctl) || self.targets.iter().any(|&(c, _)| c == ctl);
++        for ctl in self.targets.iter().map(|&(c, _)| c).chain(self.jump) {
++            // SAFETY: an index found below the count.
++            for m in unsafe { control_mappings(cptr, usize::from(ctl)) } {
++                if !cands.contains(&m) {
++                    cands.push(m);
++                }
++            }
++        }
++        // SAFETY: the caller's promise.
++        unsafe {
++            any_pad_mapping(t, |m| {
++                if wanted(rd::<u16>(m + 0x18)) && !cands.contains(&m) {
++                    cands.push(m);
++                }
++                false
++            });
++        }
++        for &m in &cands {
++            // SAFETY: a pointer-checked mapping from the title's lists, under the lock.
++            unsafe { self.give_source(t, m) };
++        }
++        if t.wheel && self.made.len() < MADE.len() {
++            // SAFETY: as above.
++            unsafe { self.make_weapon_mappings(t, count, cptr, &cands) };
++        }
++        self.scratch = cands;
++    }
++
++    /// Gives mapping `m` its control's source, if it is a target's and has not got it.
++    ///
++    /// # Safety
++    /// `m` is a pointer-checked mapping from the title's lists; as [`Self::bind`].
++    unsafe fn give_source(&mut self, t: &Title, m: u64) {
++        // SAFETY: the caller's promise; the source list's address is checked.
++        let (ctl, list) = unsafe { (rd::<u16>(m + 0x18), rd::<u64>(m + 0x10)) };
++        let Some(&(_, k)) = self.targets.iter().find(|&&(c, _)| c == ctl) else {
++            return;
++        };
++        if !ptr_ok(list) || self.patched.get(&m) == Some(&list) {
++            return;
++        }
++        let (_, slot, name, _) = TARGETS[k];
++        let mut buf = [[0u32; 3]; 32];
++        // SAFETY: a checked list address.
++        let Some(n) = (unsafe { read_entries(list, &mut buf) }) else {
++            return;
++        };
++        let entries = &buf[..n];
++        // SAFETY: the mapping's vtable and active byte.
++        let (kind, active) = unsafe {
++            (
++                rd::<u64>(m).wrapping_sub(t.base as u64),
++                rd::<u8>(m + 0x41) == 1,
++            )
++        };
++        let mut alloc = |align: usize, bytes: usize| -> u64 {
++            // SAFETY: the title's allocator, on its own thread.
++            unsafe { (t.alloc)(align, bytes) as u64 }
++        };
++        let (src, set, button) = match kind {
++            KIND_PLAIN => {
++                let src = BUTTON_SOURCES + slot as u32;
++                if entries.iter().any(|e| e[0] == src || e[1] == src) {
++                    (src, Some(list), true)
++                } else {
++                    // SAFETY: a plain mapping; the title's allocator.
++                    (
++                        src,
++                        unsafe { add_button_source(m, entries, src, &mut alloc) },
++                        true,
++                    )
++                }
++            }
++            KIND_STEPS | KIND_THRESHOLD => {
++                let src = SECOND_SOURCES + slot as u32;
++                if entries.iter().any(|e| e[1] == src) {
++                    (src, Some(list), false)
++                } else {
++                    // SAFETY: a stepping / threshold mapping; the title's allocator.
++                    (
++                        src,
++                        unsafe { add_second_source(m, entries, src, &mut alloc) },
++                        false,
++                    )
++                }
++            }
++            _ => return,
++        };
++        let Some(set) = set else {
++            if self.logged_odd & 1 << k == 0 {
++                self.logged_odd |= 1 << k;
++                tracing::info!(
++                    control = name,
++                    entries = n,
++                    "PC keys: a mapping of this control is not laid out as expected; left as it is"
++                );
++            }
++            return;
++        };
++        if set != list && active {
++            // Active already: listed under its pad sources, so under ours too, as
++            // activating it would have.
++            // SAFETY: as above.
++            unsafe { self.list_with_pad_sources(t, m, entries, src) };
++        }
++        if button {
++            self.buttons |= 1 << slot;
++        } else {
++            self.seconds |= 1 << slot;
++        }
++        self.patched.insert(m, set);
++        if self.logged & 1 << k == 0 {
++            self.logged |= 1 << k;
++            tracing::info!(
++                control = name,
++                source = format_args!("{src:#x}"),
++                kind = if button { "button" } else { "second source" },
++                active,
++                "PC keys: control bound"
++            );
++        }
++    }
++
++    /// Lists mapping `m` under source `src` wherever it is listed under one of its pad
++    /// sources (`entries`).
++    ///
++    /// # Safety
++    /// As [`Self::give_source`].
++    unsafe fn list_with_pad_sources(&self, t: &Title, m: u64, entries: &[Entry], src: u32) {
++        // SAFETY: the caller's promise.
++        unsafe {
++            let Some(ours) = record_lists(t, src) else {
++                return;
++            };
++            for e in entries.iter().filter(|e| PAD_SOURCES.contains(&e[0])) {
++                let Some(theirs) = record_lists(t, e[0]) else {
++                    continue;
++                };
++                for second in [0, 0x10] {
++                    if list_has(theirs + second, m) && !list_has(ours + second, m) {
++                        (t.append)(ours as usize, (ours + second) as usize, m as usize);
++                    }
++                }
++            }
++        }
++    }
++
++    /// Makes a mapping for each weapon control the console left without one, in the
++    /// context of an `INPUT_JUMP` mapping (an active one if there is).
++    ///
++    /// # Safety
++    /// As [`Self::bind`]; `cands` are pointer-checked mappings from the title's lists.
++    unsafe fn make_weapon_mappings(&mut self, t: &Title, count: usize, cptr: u64, cands: &[u64]) {
++        let Some(jump) = self.jump else {
++            return;
++        };
++        let mut context: Option<(u64, u8)> = None;
++        for &m in cands {
++            // SAFETY: the caller's promise.
++            let (ctl, owner, stamp, active) = unsafe {
++                (
++                    rd::<u16>(m + 0x18),
++                    rd::<u64>(m + 8),
++                    rd::<u8>(m + 0x1a),
++                    rd::<u8>(m + 0x41) == 1,
++                )
++            };
++            if ctl == jump && ptr_ok(owner) && (context.is_none() || active) {
++                context = Some((owner, stamp));
++                if active {
++                    break;
++                }
++            }
++        }
++        let Some((context, stamp)) = context else {
++            return;
++        };
++        for (k, &(_, slot, name)) in MADE.iter().enumerate() {
++            let Some(ctl) = self.made_ctls[k].filter(|&c| usize::from(c) < count) else {
++                continue;
++            };
++            if self.made.iter().any(|d| d.slot == slot) {
++                continue;
++            }
++            // Only where the console has no mapping of its own.
++            // SAFETY: an index below the count.
++            if unsafe { rd::<u32>(cptr + u64::from(ctl) * CONTROL_SIZE + 4) } != 0 {
++                continue;
++            }
++            let src = BUTTON_SOURCES + slot as u32;
++            // SAFETY: the title's allocator, on its own thread.
++            let mut alloc = |align: usize, bytes: usize| unsafe { (t.alloc)(align, bytes) as u64 };
++            // SAFETY: memory from the title's allocator.
++            let Some(list) = (unsafe { new_list(&[[src, NO_SOURCE, 0]], &mut alloc) }) else {
++                continue;
++            };
++            let id = [ctl as u8, (ctl >> 8) as u8, stamp, 0];
++            // SAFETY: the build's mapping constructor, with an `INPUT_JUMP` mapping's context.
++            let m =
++                unsafe { (t.make_mapping)(context as usize, list as usize, id.as_ptr()) } as u64;
++            if !ptr_ok(m) {
++                tracing::warn!(
++                    control = name,
++                    "PC keys: the title made no mapping; the wheel keeps the D-pad"
++                );
++                continue;
++            }
++            // SAFETY: an index below the count.
++            let in_list = unsafe { control_mappings(cptr, usize::from(ctl)) }.any(|x| x == m);
++            self.buttons |= 1 << slot;
++            self.made.push(Made {
++                slot,
++                ctl,
++                mapping: m,
++                name,
++                in_list,
++                controls: (count, cptr),
++            });
++            tracing::info!(
++                control = name,
++                source = format_args!("{src:#x}"),
++                mapping = format_args!("{m:#x}"),
++                in_list,
++                "PC keys: mapping made, active with INPUT_JUMP's"
++            );
++        }
++    }
++
++    /// Drops made mappings the title no longer lists (its controls rebuilt: made again at
++    /// the next scan), and keeps the rest active, and listed under their source, while
++    /// `INPUT_JUMP` has an active mapping.
++    ///
++    /// # Safety
++    /// As [`Self::bind`].
++    unsafe fn keep_made(&mut self, t: &Title) {
++        if self.made.is_empty() {
++            return;
++        }
++        // SAFETY: the caller's promise.
++        let Some((count, cptr)) = (unsafe { controls(t) }) else {
++            return;
++        };
++        let before = self.made.len();
++        self.made.retain(|d| {
++            // SAFETY: the index is checked against the count first.
++            let kept = if d.in_list {
++                usize::from(d.ctl) < count
++                    && unsafe { control_mappings(cptr, usize::from(d.ctl)) }.any(|x| x == d.mapping)
++            } else {
++                d.controls == (count, cptr)
++            };
++            if !kept {
++                tracing::info!(
++                    control = d.name,
++                    "PC keys: a made mapping is gone (controls rebuilt); making it again"
++                );
++            }
++            kept
++        });
++        if self.made.len() < before {
++            self.rescan = true;
++        }
++        let Some(jump) = self.jump.filter(|&j| usize::from(j) < count) else {
++            return;
++        };
++        // INPUT_JUMP's own list first; the source map's context mappings now and then.
++        // SAFETY: an index below the count; mappings read under the lock.
++        let mut on = unsafe { control_mappings(cptr, usize::from(jump)) }
++            .any(|m| unsafe { rd::<u8>(m + 0x41) } == 1);
++        if !on {
++            if self.jump_walked.is_none() || self.frames.is_multiple_of(JUMP_WALK_EVERY) {
++                // SAFETY: under the lock.
++                self.jump_walked = Some(unsafe {
++                    any_pad_mapping(t, |m| {
++                        rd::<u16>(m + 0x18) == jump && rd::<u8>(m + 0x41) == 1
++                    })
++                });
++            }
++            on = self.jump_walked == Some(true);
++        }
++        // Listed under our sources when it turns on, and every few frames after.
++        let relist = on && (!self.jump_on || self.frames.is_multiple_of(JUMP_WALK_EVERY));
++        self.jump_on = on;
++        for d in &self.made {
++            // SAFETY: a mapping the title still lists (or one it was never listed in).
++            unsafe {
++                if (rd::<u8>(d.mapping + 0x41) == 1) != on {
++                    (t.set_active)(d.mapping as usize, u8::from(on));
++                }
++                if relist
++                    && let Some(lists) = record_lists(t, BUTTON_SOURCES + d.slot as u32)
++                    && !list_has(lists, d.mapping)
++                {
++                    (t.append)(lists as usize, lists as usize, d.mapping as usize);
++                }
++            }
++        }
++    }
++
++    /// Sets our sources down or up as the actions held and the wheel's notches ask.
++    ///
++    /// # Safety
++    /// As [`Self::frame`].
++    unsafe fn feed(&mut self, t: &Title, now: u64) {
++        if self.ready & WEAPONS_READY == 0 && self.pulse.down.is_none() {
++            keep_notches(false, true);
++        }
++        if self.ready & ITEMS_READY == 0 && self.pulse.down.is_none() {
++            keep_notches(true, false);
++        }
++        let pulse = self.pulse.step(now, || {
++            let pick = |dir: i32, down: usize, up: usize| if dir > 0 { up } else { down };
++            take_notch(&ITEM_NOTCHES)
++                .map(|d| pick(d, NEXT_ITEM, PREV_ITEM))
++                .or_else(|| take_notch(&WEAPON_NOTCHES).map(|d| pick(d, NEXT_WEAPON, PREV_WEAPON)))
++        });
++        let want = held_at(now) | pulse;
++        for slot in 0..SLOTS {
++            let bit = 1u32 << slot;
++            let down = want & bit != 0;
++            let value = if down { 1.0f32 } else { 0.0 };
++            if self.buttons & bit != 0 && (self.sent_buttons & bit != 0) != down {
++                let mut was = 1.0 - value;
++                let flags: u32 = if down { 7 } else { 0xb };
++                // SAFETY: the build's `set_source` on its keyboard / mouse device.
++                unsafe {
++                    (t.set_source)(
++                        t.base + KBM_DEVICE,
++                        &mut was,
++                        BUTTON_SOURCES + slot as u32,
++                        &flags,
++                        value,
++                    )
++                };
++                self.sent_buttons ^= bit;
++            }
++            if self.seconds & bit != 0 && (self.sent_seconds & bit != 0) != down {
++                let mut was = 1.0 - value;
++                let flags: u32 = 3;
++                // SAFETY: as above.
++                unsafe {
++                    (t.set_source)(
++                        t.base + KBM_DEVICE,
++                        &mut was,
++                        SECOND_SOURCES + slot as u32,
++                        &flags,
++                        value,
++                    )
++                };
++                self.sent_seconds ^= bit;
++            }
++        }
++    }
++}
++
++/// Before the title's input update, on its input thread.
++unsafe extern "C" fn input_update(_regs: *mut Regs) {
++    if BASE.load(Ordering::Acquire) == 0 {
++        return;
++    }
++    let Some(t) = TITLE.get() else {
++        return;
++    };
++    let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
++        let mut e = match ENGINE.try_lock() {
++            Ok(e) => e,
++            Err(TryLockError::WouldBlock) => return,
++            Err(TryLockError::Poisoned(e)) => e.into_inner(),
++        };
++        // SAFETY: `TITLE` is set only for the known build, its functions checked.
++        unsafe { e.frame(t) };
++    }));
++    if run.is_err() {
++        BASE.store(0, Ordering::Release);
++        READY.store(0, Ordering::Relaxed);
++        tracing::warn!(
++            "PC keys: stopped after an error in the input hook; H / G / X / Ctrl and the wheel's weapons are off"
++        );
++    }
++}
++
++/// The bytes at `rva` in the mapped image, when inside it.
++fn image_bytes(base: usize, rva: usize, n: usize) -> Option<&'static [u8]> {
++    // SAFETY: a mapped image keeps its headers: `e_lfanew` at 0x3c, and the 64-bit
++    // optional header's `SizeOfImage` at NT headers + 0x50.
++    let size = unsafe {
++        let nt = base + ((base + 0x3c) as *const u32).read_unaligned() as usize;
++        ((nt + 0x50) as *const u32).read_unaligned() as usize
++    };
++    // SAFETY: inside the mapped image, whose headers gave its size.
++    (rva.saturating_add(n) <= size)
++        .then(|| unsafe { std::slice::from_raw_parts((base + rva) as *const u8, n) })
++}
++
++/// Hooks the input update when a PC key or the wheel's part is on, mouse and keyboard can
++/// be used, and the image is build 1.0.2.1 with every function's first bytes as expected.
++/// Otherwise (one line says why) nothing is placed and the keys do what they did.
++///
++/// # Safety
++/// `base` is the mapped title image and no title thread runs yet.
++pub unsafe fn install(blake3_hex: &str, base: usize) {
++    let Some(wanted) = mouse::pc_keys_wanted() else {
++        return;
++    };
++    if !blake3_hex.eq_ignore_ascii_case(BUILD) {
++        tracing::warn!(
++            "PC keys: not for this build; H / G / X / Ctrl and the wheel's weapons stay off"
++        );
++        return;
++    }
++    for &(name, rva, start) in STARTS {
++        let found = image_bytes(base, rva, start.len());
++        if found != Some(start) {
++            tracing::warn!(
++                function = name,
++                at = format_args!("{:#x}", PREFERRED + rva),
++                ?found,
++                "PC keys: the title's code differs from build 1.0.2.1's; nothing hooked, the keys do what they did"
++            );
++            return;
++        }
++    }
++    // SAFETY: the known build, its functions checked above.
++    if TITLE
++        .set(unsafe { Title::new(base, wanted.wheel) })
++        .is_err()
++    {
++        return;
++    }
++    BASE.store(base, Ordering::Release);
++    // SAFETY: the caller's promise; `hook_entry` checks the prologue again.
++    match unsafe { callhook::hook_entry(base + INPUT_UPDATE, &INPUT_UPDATE_START, input_update) } {
++        Ok(()) => tracing::info!(
++            at = format_args!("{:#x}", PREFERRED + INPUT_UPDATE),
++            keys = %wanted.keys,
++            wheel_weapon_switch = wanted.wheel,
++            "PC keys: the title's input update hooked"
++        ),
++        Err(e) => {
++            BASE.store(0, Ordering::Release);
++            tracing::warn!(error = %e, "PC keys: input update not hooked; the keys do what they did");
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn the_control_hashes_are_their_names_joaat() {
++        // As the title's controls are found by.
++        for (hash, name, value) in [
++            (HASH_JUMP, "INPUT_JUMP", 0xd9d0_e1c0),
++            (HASH_NEXT_WEAPON, "INPUT_NEXT_WEAPON", 0xfd0f_0c2c),
++            (HASH_PREV_WEAPON, "INPUT_PREV_WEAPON", 0xcc10_75a7),
++            (
++                HASH_HUD_NEXT_ITEM,
++                "INPUT_HUD_QUICK_SELECT_NEXT_ITEM",
++                0x1dfc_62af,
++            ),
++            (
++                HASH_HUD_PREV_ITEM,
++                "INPUT_HUD_QUICK_SELECT_PREV_ITEM",
++                0x038a_c8cf,
++            ),
++            (HASH_HEADLIGHT_NEXT, "INPUT_VEH_HEADLIGHT_NEXT", 0xde54_e22b),
++            (HASH_QUICK_THROW_AIM, "INPUT_QUICK_THROW_AIM", 0x2bec_bdec),
++            (HASH_DETONATE, "INPUT_DETONATE", 0x7384_6677),
++            (HASH_SCOPED_DETONATE, "INPUT_SCOPED_DETONATE", 0xf2b5_002a),
++            (HASH_SWITCH_SHOULDER, "INPUT_SWITCH_SHOULDER", 0x827e_9ee8),
++            (HASH_DIVE, "INPUT_DIVE", 0x0605_2d11),
++        ] {
++            assert_eq!(hash, value, "{name}");
++            assert_eq!(
++                joaat(&name.to_ascii_lowercase()),
++                value,
++                "{name}, lower case"
++            );
++        }
++        // The names the tables log are the hashes'.
++        for (hash, _, name, _) in TARGETS {
++            assert_eq!(joaat(name), hash, "{name}");
++        }
++        for (hash, _, name) in MADE {
++            assert_eq!(joaat(name), hash, "{name}");
++        }
++        // As the title's HUD hashes elsewhere in larp.
++        assert_eq!(joaat("hud_quick_select"), 0x2c79_0e9c);
++        assert_eq!(joaat("pause_menu"), 0x01c4_6ad2);
++    }
++
++    #[test]
++    fn the_build_is_the_known_one() {
++        let known = larp_game::identify(BUILD).expect("a known build");
++        assert_eq!(known.blake3, BUILD);
++        assert!(larp_game::identify(&BUILD.to_ascii_uppercase()).is_some());
++    }
++
++    #[test]
++    fn slots_sources_and_actions_line_up() {
++        assert_eq!(
++            [HEADLIGHTS, QUICK_THROW, SWITCH_SHOULDER, DIVE],
++            [1 << 4, 1 << 5, 1 << 6, 1 << 7]
++        );
++        for slot in 0..SLOTS as u32 {
++            let (button, second) = (BUTTON_SOURCES + slot, SECOND_SOURCES + slot);
++            assert!(button < 0x1040, "{button:#x} reaches the cursor's sources");
++            assert!(!PAD_SOURCES.contains(&button) && !PAD_SOURCES.contains(&second));
++        }
++        for (_, slot, _, _) in TARGETS {
++            assert!(slot < SLOTS);
++        }
++    }
++
++    #[test]
++    fn a_notch_is_a_press_and_a_release_of_a_frame_or_more() {
++        let notches = |frame_us: u64, n: usize| -> Vec<u32> {
++            let mut p = Pulse::default();
++            let mut left = n;
++            (1..=40)
++                .map(|f| {
++                    p.step(f * frame_us, || {
++                        (left > 0).then(|| {
++                            left -= 1;
++                            NEXT_WEAPON
++                        })
++                    })
++                })
++                .collect()
++        };
++        let presses = |frames: &[u32]| {
++            frames.windows(2).filter(|w| w[0] == 0 && w[1] != 0).count()
++                + usize::from(frames[0] != 0)
++        };
++        // 60 fps: about 100 ms down, 60 ms up.
++        let fast = notches(16_667, 2);
++        assert_eq!(presses(&fast), 2);
++        assert_eq!(fast.iter().take_while(|&&b| b != 0).count(), 6);
++        // 5 fps (200 ms frames): one frame down, one frame up, never two notches as one.
++        let slow = notches(200_000, 3);
++        assert_eq!(&slow[..7], &[1, 0, 1, 0, 1, 0, 0]);
++        // 7 fps too.
++        assert_eq!(presses(&notches(142_857, 3)), 3);
++    }
++
++    #[test]
++    fn the_wheel_queue_keeps_a_few_notches_and_turning_back_starts_over() {
++        assert_eq!(queued(0, -1), -1);
++        assert_eq!(queued(-1, -1), -2);
++        assert_eq!(queued(-NOTCH_BACKLOG, -1), -NOTCH_BACKLOG);
++        assert_eq!(queued(-3, 1), 1, "the other way drops the backlog");
++        assert_eq!(queued(2, -1), -1);
++        let q = AtomicI32::new(0);
++        assert_eq!(take_notch(&q), None);
++        q.store(-2, Ordering::Relaxed);
++        assert_eq!(take_notch(&q), Some(-1));
++        assert_eq!(take_notch(&q), Some(-1));
++        assert_eq!(take_notch(&q), None);
++        q.store(1, Ordering::Relaxed);
++        assert_eq!(take_notch(&q), Some(1));
++    }
++
++    #[test]
++    fn held_keys_the_poll_stopped_saying_count_as_let_go() {
++        set_held(DIVE | HEADLIGHTS);
++        let at = HELD_AT_US.load(Ordering::Relaxed);
++        assert_eq!(held_at(at + 1_000), DIVE | HEADLIGHTS);
++        assert_eq!(held_at(at + HELD_MAX_AGE_US + 1), 0);
++        set_held(0);
++        assert_eq!(held_at(at), 0);
++    }
++
++    /// Memory from the test's own heap, kept until the test ends, as the title's allocator.
++    struct Arena(Vec<Vec<u64>>);
++
++    impl Arena {
++        fn alloc(&mut self, _align: usize, bytes: usize) -> u64 {
++            let mut v = vec![0u64; bytes.div_ceil(8)];
++            let at = v.as_mut_ptr() as u64;
++            self.0.push(v);
++            at
++        }
++    }
++
++    #[test]
++    fn a_button_mapping_gets_a_list_of_its_own_with_our_source_last() {
++        let mut arena = Arena(Vec::new());
++        let entries: [Entry; 2] = [[0x3011, NO_SOURCE, 9], [0x3004, NO_SOURCE, 5]];
++        let shared = arena.alloc(8, 0x10 + 24);
++        let states = arena.alloc(8, 16);
++        let owner = arena.alloc(8, 0x20);
++        let m = arena.alloc(8, 0x60);
++        // SAFETY: the arena's memory.
++        unsafe {
++            wr(shared, 2u32);
++            wr(shared + 4, 2u32);
++            wr(shared + 8, shared + 0x10);
++            wr(states, 0x11u64);
++            wr(states + 8, 0x22u64);
++            wr(owner + 0x10, 0x77u32);
++            wr(m + 8, owner);
++            wr(m + 0x10, shared);
++            wr(m + 0x2c, 2u32);
++            wr(m + 0x48, 2u32);
++            wr(m + 0x4c, 2u32);
++            wr(m + 0x50, states);
++            let set = add_button_source(m, &entries, 0x1025, &mut |a, b| arena.alloc(a, b))
++                .expect("patched");
++            assert_eq!(rd::<u64>(m + 0x10), set);
++            assert_ne!(set, shared, "the shared list stays the other mappings'");
++            assert_eq!((rd::<u32>(shared), rd::<u32>(shared + 4)), (2, 2));
++            let mut out = [[0; 3]; 32];
++            assert_eq!(read_entries(set, &mut out), Some(3));
++            assert_eq!(
++                &out[..3],
++                &[entries[0], entries[1], [0x1025, NO_SOURCE, 5]],
++                "the first pad button's mode, not a stick's"
++            );
++            let grown = rd::<u64>(m + 0x50);
++            assert_eq!((rd::<u32>(m + 0x48), rd::<u32>(m + 0x4c)), (3, 3));
++            assert_eq!(
++                [
++                    rd::<u64>(grown),
++                    rd::<u64>(grown + 8),
++                    rd::<u64>(grown + 16)
++                ],
++                [0x11, 0x22, 0x77]
++            );
++            assert_eq!(rd::<u32>(m + 0x2c), 2, "the result array is left as it is");
++
++            // A mapping whose arrays do not match its list is left alone.
++            wr(m + 0x4c, 5u32);
++            assert!(
++                add_button_source(m, &out[..3], 0x1026, &mut |a, b| arena.alloc(a, b)).is_none()
++            );
++            assert_eq!(rd::<u64>(m + 0x10), set);
++        }
++    }
++
++    #[test]
++    fn a_stepping_mapping_gets_our_second_source_on_its_free_pad_buttons() {
++        let mut arena = Arena(Vec::new());
++        let m = arena.alloc(8, 0x60);
++        let entries: [Entry; 3] = [
++            [0x3002, NO_SOURCE, 1],
++            [0x3012, NO_SOURCE, 2],
++            [0x3005, 0x3006, 3],
++        ];
++        // SAFETY: the arena's memory.
++        unsafe {
++            let set = add_second_source(m, &entries, 0x2205, &mut |a, b| arena.alloc(a, b))
++                .expect("patched");
++            assert_eq!(rd::<u64>(m + 0x10), set);
++            let mut out = [[0; 3]; 32];
++            assert_eq!(read_entries(set, &mut out), Some(3));
++            assert_eq!(
++                &out[..3],
++                &[
++                    [0x3002, 0x2205, 1],
++                    [0x3012, NO_SOURCE, 2],
++                    [0x3005, 0x3006, 3]
++                ]
++            );
++            // Nothing to give: nothing written.
++            wr(m + 0x10, 0u64);
++            assert!(
++                add_second_source(m, &[[0x3012, NO_SOURCE, 0]], 0x2205, &mut |a, b| arena
++                    .alloc(a, b))
++                .is_none()
++            );
++            assert_eq!(rd::<u64>(m + 0x10), 0);
++        }
++    }
++
++    #[test]
++    fn list_has_reads_a_list_header() {
++        let mut arena = Arena(Vec::new());
++        let items = arena.alloc(8, 16);
++        let list = arena.alloc(8, 16);
++        // SAFETY: the arena's memory.
++        unsafe {
++            wr(items, 0x1_2340u64);
++            wr(items + 8, 0x5_6780u64);
++            wr(list + 4, 2u32);
++            wr(list + 8, items);
++            assert!(list_has(list, 0x5_6780));
++            assert!(!list_has(list, 0x9_9990));
++            wr(list + 4, 0u32);
++            assert!(!list_has(list, 0x5_6780));
++            assert!(list_has(0, 0x5_6780), "an unreadable list takes nothing");
++        }
++    }
++}
+diff --git a/docs/controls-and-input.md b/docs/controls-and-input.md
+index a7141894fbd53cca6105b7d21202d4e8373a6b8b..55171dcd19d23cdf1126cb2ebd8236e377d918eb 100644
+--- a/docs/controls-and-input.md
++++ b/docs/controls-and-input.md
+@@ -58,6 +58,12 @@ Use `profile = classic`, `profile = modern` or `profile = custom` in `controls.i
+ 
+ These need build 1.0.2.1 (checked at start) and change nothing when left off.
+ 
++### The game's own PC keys
++- **`H` headlights, `G` quick throw / detonate, `X` switch shoulder, `Ctrl` dive** (`headlights_toggle`, `quick_throw`, `switch_shoulder`, `dive` in `controls.ini`; `none` turns one off). These press the game's own PC controls, so `H` toggles the headlights without ducking. A key acts only where the keys in use bind it to nothing else (on foot, the driving set at the wheel, the flight keys in the pilot's seat); the log lists where each one stands aside.
++- **Mouse wheel on foot** (`wheel_weapon_switch = 1`, the default): when not aiming and no menu, phone or map is open, the wheel cycles weapons; with the weapon wheel open it cycles the wheel's items. Aiming, it still zooms. `0` brings back the D-pad presses.
++
++These need build 1.0.2.1 too (its code is checked before anything is hooked).
++
+ ### Puzzle drag (swipe / drag / turn minigames)
+ When a puzzle shows the **R** stick icon, hold **R** or **Mouse5** and move the mouse in the indicated direction. You can keep the mouse still to hold the angle, or trace a circle to turn the stick. Release the button to center it.
+ 
+diff --git a/docs/controls.example.ini b/docs/controls.example.ini
+index 8d56d34605e66a21e46d465bc03c93a4af3a3bac..196f89e34d00140c3697ef3a463faf233f6eff47 100644
+--- a/docs/controls.example.ini
++++ b/docs/controls.example.ini
+@@ -123,3 +123,17 @@ right_stick_drag = R, MOUSE5
+ ; flight_mouse = 1: with flight keys bound, the mouse flies (pitch / roll) instead
+ ; of turning the camera in the pilot's seat (off by default). LARP_FLIGHT_MOUSE=1.
+ ; flight_mouse = 0
++; The game's own PC controls (build 1.0.2.1), pressed directly, not through a pad
++; button: a key here acts only where the keys in use (on foot, the driving set at the
++; wheel, the flight keys in the pilot's seat) bind it to nothing else; the log names
++; where each stands aside. Mouse buttons always press something, so they never act
++; here. none turns a key off; with all of them off and wheel_weapon_switch = 0 nothing
++; is hooked.
++; headlights_toggle = H                  ; in a vehicle: headlights, without ducking
++; quick_throw = G                        ; aiming: quick throw; detonate
++; switch_shoulder = X                    ; camera to the other shoulder
++; dive = Ctrl                            ; swimming: dive
++; On foot and not aiming: the wheel cycles the weapons (no menu, phone or map
++; open), and with the weapon wheel open its items, instead of D-pad Left / Right.
++; Aiming, the wheel still zooms. 0: the D-pad as before.
++; wheel_weapon_switch = 1

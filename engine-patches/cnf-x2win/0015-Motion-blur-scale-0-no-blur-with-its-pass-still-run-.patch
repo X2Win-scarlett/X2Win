@@ -1,8 +1,8 @@
 From 1044c45badfae58b6f404eade0969ba40c3e985c Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 00:49:15 -0500
-Subject: [PATCH 15/31] Motion blur scale 0: no blur with its pass still run
- (Motion blur off skips the pass and breaks what follows it)
+Subject: [PATCH] Motion blur scale 0: no blur with its pass still run (Motion
+ blur off skips the pass and breaks what follows it)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---

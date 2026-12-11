@@ -1,8 +1,8 @@
 From fe0819feb1df5de8919e7d200b3add8b74758944 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 19:18:15 -0500
-Subject: [PATCH 19/31] Ray tracing off: the left-out opaque miss program's
- image cleared (LARP_RAYMISS_CLEAR, on by default)
+Subject: [PATCH] Ray tracing off: the left-out opaque miss program's image
+ cleared (LARP_RAYMISS_CLEAR, on by default)
 
 With ray tracing off and LARP_RAYMISS_ESTIMATED off, the reflections' miss
 program for opaque surfaces (CS_RayMiss) is left out, and the texels of the
