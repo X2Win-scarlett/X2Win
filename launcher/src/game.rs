@@ -144,14 +144,35 @@ fn cnf_command(engine: Engine, settings: &Settings, exe: &std::path::Path, log: 
     crate::cnf::write_controls().map_err(|e| format!("Could not write X2Win (NVIDIA)'s controls.ini: {e}"))?;
     crate::cnf::seed_settings(settings).map_err(|e| format!("Could not write X2Win (NVIDIA)'s settings.ini: {e}"))?;
     let menu = crate::cnf::darner_menu();
-    let mut c = Command::new(&larp);
+    let args: Vec<std::ffi::OsString> = vec![
+        "run".into(),
+        exe.as_os_str().to_owned(),
+        "--execute".into(),
+        "--console".into(),
+        crate::cnf::console(settings, &menu).into(),
+    ];
+    // Vodka's first start here: the D3D12 runtime it is built for (Microsoft's Agility SDK,
+    // D3D12\D3D12Core.dll beside vodka.exe) is not there yet, and without it Vodka stops at its
+    // first D3D12 call. Its own script fetches it (nuget.org, checked against its SHA-256 and
+    // Microsoft's signature), then Vodka starts, in the same child the launcher waits for.
+    let mut c = match runtime_fetch(engine, &larp, &args) {
+        Some(command) => {
+            let mut c = Command::new("powershell.exe");
+            c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"]).arg(command);
+            c
+        }
+        None => {
+            let mut c = Command::new(&larp);
+            c.args(&args);
+            c
+        }
+    };
     // The launcher's own environment carries no LARP_* of an earlier test.
     for (k, _) in std::env::vars_os() {
         if k.to_string_lossy().to_ascii_uppercase().starts_with("LARP_") {
             c.env_remove(k);
         }
     }
-    c.arg("run").arg(exe).arg("--execute").arg("--console").arg(crate::cnf::console(settings, &menu));
     c.envs(crate::cnf::env(settings, &menu, &engine::dlss_dir(Engine::Cnf)));
     // Its own choice of saves (shared by default, as CNF's).
     c.env("LARP_DATA_DIR", crate::settings::saves_dir_for(settings, engine.saves_key()));
@@ -176,6 +197,35 @@ fn cnf_command(engine: Engine, settings: &Settings, exe: &std::path::Path, log: 
     }
     c.current_dir(crate::cnf::dir_of(engine)).creation_flags(NO_WINDOW);
     Ok(c)
+}
+
+/// Vodka's D3D12 runtime, if it is missing: the PowerShell command that fetches it with
+/// Vodka's `scripts\get-runtimes.ps1` and then starts `program` with `args` (exiting with its
+/// code), or with 1 and a line for the log when the runtime could not be had.
+fn runtime_fetch(engine: Engine, program: &std::path::Path, args: &[std::ffi::OsString]) -> Option<String> {
+    let folder = program.parent()?;
+    if engine != Engine::Vodka || folder.join("D3D12").join("D3D12Core.dll").is_file() {
+        return None;
+    }
+    let script = crate::cnf::dir_of(engine).join("scripts").join("get-runtimes.ps1");
+    Some(runtime_fetch_command(&script, folder, program, args))
+}
+
+fn runtime_fetch_command(script: &std::path::Path, folder: &std::path::Path, program: &std::path::Path, args: &[std::ffi::OsString]) -> String {
+    let q = |s: &std::ffi::OsStr| format!("'{}'", s.to_string_lossy().replace('\'', "''"));
+    let core = folder.join("D3D12").join("D3D12Core.dll");
+    let args: Vec<String> = args.iter().map(|a| q(a)).collect();
+    format!(
+        "Write-Output 'X2Win: first start of Vodka here: fetching the D3D12 runtime it needs (35 MB, once)'; \
+         try {{ & {script} -Components D3D12 -Destination {folder} }} catch {{ Write-Output \"X2Win: the D3D12 runtime could not be fetched: $_\" }}; \
+         if (-not (Test-Path -LiteralPath {core})) {{ Write-Output 'X2Win: Vodka needs D3D12\\D3D12Core.dll and it is still missing (no internet?)'; exit 1 }}; \
+         & {program} {args}; exit $LASTEXITCODE",
+        script = q(script.as_os_str()),
+        folder = q(folder.as_os_str()),
+        core = q(core.as_os_str()),
+        program = q(program.as_os_str()),
+        args = args.join(" "),
+    )
 }
 
 /// The launcher's settings as Darner's (or VIctory-NVIDIA's) options. Its F1
@@ -252,6 +302,18 @@ fn timestamp() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vodka_without_its_d3d12_runtime_fetches_it_then_starts() {
+        let dir = std::path::Path::new(r"D:\Games\X2Win's\engines\vodka-x2win\target\release");
+        let args: Vec<std::ffi::OsString> = vec!["run".into(), r"D:\GTA VI\game.exe".into(), "--console".into(), "series-s".into()];
+        let c = runtime_fetch_command(std::path::Path::new(r"D:\v\scripts\get-runtimes.ps1"), dir, &dir.join("vodka.exe"), &args);
+        assert!(c.contains(r"& 'D:\v\scripts\get-runtimes.ps1' -Components D3D12 -Destination 'D:\Games\X2Win''s\engines\vodka-x2win\target\release'"));
+        assert!(c.contains(r"Test-Path -LiteralPath 'D:\Games\X2Win''s\engines\vodka-x2win\target\release\D3D12\D3D12Core.dll'"));
+        assert!(c.ends_with(r"& 'D:\Games\X2Win''s\engines\vodka-x2win\target\release\vodka.exe' 'run' 'D:\GTA VI\game.exe' '--console' 'series-s'; exit $LASTEXITCODE"));
+        // CNF never fetches it.
+        assert!(runtime_fetch(Engine::Cnf, &dir.join("larp.exe"), &args).is_none());
+    }
 
     #[test]
     fn warns_only_when_short_of_memory() {

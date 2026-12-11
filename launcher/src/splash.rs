@@ -210,7 +210,7 @@ pub fn game_window_shown() -> bool {
             if ok {
                 let path = String::from_utf16_lossy(&buf[..len as usize]).to_lowercase();
                 let name = path.rsplit('\\').next().unwrap_or("");
-                if name == "victory.exe" || name == "darner.exe" {
+                if matches!(name, "victory.exe" | "darner.exe" | "larp.exe" | "vodka.exe") {
                     *(found as *mut bool) = true;
                     return 0;
                 }
