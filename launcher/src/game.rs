@@ -165,6 +165,9 @@ fn cnf_command(engine: Engine, settings: &Settings, exe: &std::path::Path, log: 
             c.env("LARP_MNK_BINDINGS", walk);
         }
         c.env("LARP_STREAMLINE_DIR", engine::dlss_dir(Engine::Vodka));
+        // Its own shader cache: one shared with X2Win CNF would make each throw away the
+        // other's list of made pipelines at every switch.
+        c.env("LARP_CACHE_DIR", crate::cnf::cache_dir().with_file_name("cache-vodka"));
     }
     if let Ok(out) = std::fs::File::create(log) {
         if let Ok(err) = out.try_clone() {
