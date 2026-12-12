@@ -42,42 +42,81 @@ This guide does not cover how to copy a game off a console.
 
 ---
 
-## 3. Download X2Win
+## 3. Install X2Win
 
-1. Install Git if you do not have it: <https://git-scm.com/download/win> (the
-   setup in step 4 can also install it for you).
-2. Open **PowerShell** (Start menu, type `PowerShell`) and run:
+You type nothing yourself: you paste one line, and X2Win downloads and sets
+itself up. Every Windows 10 and 11 PC already has PowerShell; you do not need to
+download it, and you do not need to install Git first (the installer does).
+
+**a. Open PowerShell.**
+
+1. Press the **Windows key** on your keyboard (or click the **Start** button).
+2. Type `powershell`. You do not need to click anywhere first: the search starts
+   when you type.
+3. Click **Windows PowerShell** in the results (or press **Enter**). Do not pick
+   "Run as administrator"; it is not needed.
+
+A window opens with a line like `PS C:\Users\YourName>` and a blinking cursor.
+That is PowerShell. (On some PCs it opens inside **Terminal**; that works the
+same.)
+
+**b. Paste this line and press Enter.**
 
 ```powershell
-cd D:\
-git clone https://github.com/X2Win-scarlett/X2Win
-cd X2Win
+irm https://raw.githubusercontent.com/X2Win-scarlett/X2Win/main/scripts/install.ps1 | iex
 ```
 
-You can pick any folder instead of `D:\`. Use a drive with plenty of space.
+1. Copy the whole line: select it, then press **Ctrl+C** (or use the copy button
+   next to it).
+2. Click once inside the PowerShell window.
+3. **Right-click** once inside the window (that pastes), or press **Ctrl+V**.
+4. Press **Enter**.
+
+**c. Answer its questions.** A question ending in `[Y/n]` means yes when you
+just press **Enter** (type `n` and **Enter** for no). Say yes to all of them:
+
+- *Install Git now?* / *Install Rust (rustup) now with winget?* /
+  *Install the Visual Studio 2022 Build Tools with C++ now (a few GB)?*: press
+  **Enter**. If Windows asks "Do you want to allow this app to make changes to
+  your device?", click **Yes**. The build tools take a while.
+- *X2Win will go in D:\X2Win (it needs about 30 GB). Press Enter to use that
+  folder*: press **Enter** (or type another folder, like `E:\X2Win`, then
+  **Enter**).
+- A window opens asking for **your game folder**: pick the folder from step 2
+  (the one with `game_scarlett_master.exe`) and click **OK**. If you do not see
+  it, it may be behind the PowerShell window.
+- *Download Darner's source ...*, *... build X2Win CNF ...*, *... build X2Win
+  Vodka ...?*: press **Enter**.
+
+Then leave the window open and let it work. It:
+
+1. **Builds the program.** 5-15 minutes the first time.
+2. **Translates the game's shaders.** A few minutes, once.
+3. **Builds the launcher** with the GTA VI icon, made from your own game files.
+   It puts **X2Win Launcher** on your desktop, and both **X2Win Launcher** and
+   **Grand Theft Auto VI** in the Start menu.
+
+**If it stops with red text**, read the last red line: it says what is missing.
+Fix that, then open the X2Win folder (for example `D:\X2Win`) and
+**double-click `Setup X2Win`**: it carries on from where it stopped. Pasting the
+line from step b again does the same.
+
+<details>
+<summary>Doing it by hand instead (for people who know Git)</summary>
+
+```powershell
+git clone https://github.com/X2Win-scarlett/X2Win D:\X2Win
+& 'D:\X2Win\Setup X2Win.cmd'
+```
+
+Without Git you can also click **Code > Download ZIP** on the GitHub page,
+extract it, and double-click `Setup X2Win` in the extracted folder. That copy
+cannot update itself; the line from step b can.
+</details>
 
 ---
 
-## 4. Run the setup
-
-In the same PowerShell window:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
-```
-
-The setup:
-
-1. **Checks your PC.** If Git, Rust or the Microsoft C++ build tools are
-   missing, it offers to install them (answer `Y`). The C++ build tools are a
-   few GB. If it says to open a new window, close PowerShell, open it again,
-   `cd` back to the X2Win folder and run the same command again.
-2. **Asks for your game folder.** Choose the folder from step 2.
-3. **Builds the program.** This takes 5-15 minutes the first time.
-4. **Translates the game's shaders.** This takes a few minutes, once.
-5. **Builds the launcher** (a Rust program) with the GTA VI icon, made from your
-   own game files. It puts **X2Win Launcher** on your desktop, and both
-   **X2Win Launcher** and **Grand Theft Auto VI** in the Start menu.
+## 4. When it is done
 
 When it says **All set**, you are done.
 
@@ -167,7 +206,7 @@ Press **PIN & SHORTCUTS**, choose **Play GTA VI** (straight into the game) or
 
 ## 6. Updating
 
-Press **SETUP & UPDATE** in the launcher, or run `scripts\setup.ps1` again. It
+Press **SETUP & UPDATE** in the launcher, or double-click `Setup X2Win` in the X2Win folder. It
 pulls the newest version, rebuilds and translates shaders again.
 
 Fresh NVIDIA installs fetch a pinned Darner source base from its maintained
@@ -200,7 +239,7 @@ trying gameplay-changing mods; no edited saves or PS5 payloads are bundled.
 
 | What you see | What to do |
 |---|---|
-| The setup stops with a build error | Make sure the Microsoft C++ build tools are installed. Run setup again in a new PowerShell window. |
+| The setup stops with a build error | Make sure the Microsoft C++ build tools are installed, then double-click `Setup X2Win` in the X2Win folder. |
 | "No game_scarlett_master.exe" | Choose the folder that holds the game's files directly, not a folder above it. |
 | Very low fps, stuttering sound | Close your browser, Discord and other programs. Use **Automatic**, or **Series S** in Custom. |
 | Black screen with sound | Wait a minute: shaders are still being built. |

@@ -13,16 +13,20 @@ own console: this repository contains no game files, and none are shared.
 
 *Setup tutorial video (3:48, opens on Proton Drive).*
 
-You need Git first: <https://git-scm.com/download/win>. Then, in PowerShell:
+**Install:** press the **Windows key**, type `powershell`, press **Enter**. In the
+window that opens, paste this line (right-click pastes) and press **Enter**:
 
 ```powershell
-git clone https://github.com/X2Win-scarlett/X2Win
-cd X2Win
-powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+irm https://raw.githubusercontent.com/X2Win-scarlett/X2Win/main/scripts/install.ps1 | iex
 ```
 
-The setup checks your PC (and offers to install Rust and the C++ build tools), asks for your game folder, builds everything, translates the shaders and
-puts **X2Win Launcher** on your desktop.
+It installs Git if needed, downloads X2Win (into `D:\X2Win` or the drive with
+the most room; it asks first) and runs the setup. The setup checks your PC (and
+offers to install Rust and the C++ build tools: press **Enter** for yes), asks
+for your game folder, builds everything, translates the shaders and puts
+**X2Win Launcher** on your desktop. To run the setup again later, double-click
+**Setup X2Win** in the X2Win folder. The [guide](docs/X2WIN-GUIDE.md) has every
+step in detail.
 
 ## The launcher
 

@@ -24,6 +24,10 @@ function Warn($text) { Write-Host "   $text" -ForegroundColor Yellow }
 function Ask($text) { (Read-Host "   $text [Y/n]") -notmatch '^[nN]' }
 function Refresh-Path {
     $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') + ";$env:USERPROFILE\.cargo\bin"
+    # A tool installed just now is found without opening a new window.
+    foreach ($git in "$env:ProgramFiles\Git\cmd", "$env:LOCALAPPDATA\Programs\Git\cmd") {
+        if (Test-Path -LiteralPath (Join-Path $git 'git.exe')) { $env:Path += ";$git" }
+    }
 }
 
 Write-Host ""
@@ -50,7 +54,7 @@ function Need($command, $name, $id) {
     if (-not (Ask "Install $name now with winget?")) { throw "$name is needed." }
     winget install --id $id -e --accept-package-agreements --accept-source-agreements
     Refresh-Path
-    if (-not (Get-Command $command -ErrorAction SilentlyContinue)) { throw "$name was installed but is not found yet: open a new window and run setup again." }
+    if (-not (Get-Command $command -ErrorAction SilentlyContinue)) { throw "$name was installed but is not found yet: close this window and double-click Setup X2Win in the X2Win folder." }
 }
 Need git 'Git' 'Git.Git'
 Need rustup 'Rust (rustup)' 'Rustlang.Rustup'
