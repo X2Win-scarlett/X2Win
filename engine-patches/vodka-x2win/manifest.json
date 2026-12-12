@@ -5,8 +5,8 @@
                 ],
     "bundle":  "vodka",
     "base_commit":  "901ec6ca149c3440dbd732abfc98f64d00438ffe",
-    "result_tree":  "9f15052f3d58b1512e5e350641a46bd95dc604cd",
-    "source_commit":  "112c2da78a68b48ca7abea7ba06e1b45d6059406",
+    "result_tree":  "7adce16d86547f261d1ee19a65f4ccc30996b62c",
+    "source_commit":  "c7fa455b20c4bcb52fe275866a5027d79afa7027",
     "patches":  [
                     {
                         "file":  "0001-Bench-hooks-scripted-keys-smoothness-log-and-capture.patch",
@@ -103,6 +103,10 @@
                     {
                         "file":  "0024-Log-a-long-landing-whole-not-only-its-first-part.patch",
                         "sha256":  "56ad5501c73c341b2612139f2c3d7ce6cbed07d66035aeed077d315f5aeb52f3"
+                    },
+                    {
+                        "file":  "0025-Keep-the-pipelines-earlier-runs-drew-made-after-Larp.patch",
+                        "sha256":  "c1f2a508c80e0ae980924e6522405ada26a921c90421fc9109bfa3c1d6080716"
                     }
                 ]
 }

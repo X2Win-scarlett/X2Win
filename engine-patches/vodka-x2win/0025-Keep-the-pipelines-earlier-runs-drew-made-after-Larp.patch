@@ -1,0 +1,348 @@
+From c7fa455b20c4bcb52fe275866a5027d79afa7027 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 23:05:17 -0500
+Subject: [PATCH] Keep the pipelines earlier runs drew made (after LarpCity/CNF
+ 0ef11a7f)
+
+Vodka keeps only the blobs of its listed pipelines; a draw's first use of one makes it on the
+title's thread. On the bench route that was 85 pipelines at one spot, a 204-405 ms pause in each
+15-minute soak (rounds 68-70). Ported from CNF's "keep previously drawn graphics PSOs resident
+with commit guard" (gamingwithhomie): draws note their pipeline's key in drawn-pipelines.txt
+(saved with the quad list, every 20 s), the next start makes those and keeps them, no more once
+Windows commit headroom is under 4 GiB; LARP_KEEP_DRAWN_PIPELINES=0 turns it off.
+
+Rounds 71-72 (same save, settings and route): 0 pauses, 0 hitches, longest gap 76 / 70 ms;
+round 72 25.8 fps, 1 % low 21.7 (r70: 25.0, 21.2, one 204 ms pause). Peak memory 17.4 GB (17.2).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/pipeline/created.rs |  58 ++++++++++--
+ crates/larp-gpu/src/pipeline/make.rs    | 117 ++++++++++++++++++++++--
+ 2 files changed, 158 insertions(+), 17 deletions(-)
+
+diff --git a/crates/larp-gpu/src/pipeline/created.rs b/crates/larp-gpu/src/pipeline/created.rs
+index fcb4fd78cc82f2ab3ee115b6c29897fb35b8b8a2..0ec552dbe90770049f06ef122a7cd10eb1a6e6a0 100644
+--- a/crates/larp-gpu/src/pipeline/created.rs
++++ b/crates/larp-gpu/src/pipeline/created.rs
+@@ -58,6 +58,9 @@ const SHADERS_FILE: &str = "created-shaders.bin";
+ const SHADERS_TAG: &[u8; 8] = b"VICPSHD1";
+ /// The keys of the pipelines a draw asked a quad mask variant of, a line each.
+ const QUADS_FILE: &str = "quad-pipelines.txt";
++/// The keys of the graphics pipelines a draw used, a line each (X2Win, after CNF 0ef11a7f):
++/// the next start makes them and keeps them (`make::keep_drawn_pipeline`).
++const DRAWN_FILE: &str = "drawn-pipelines.txt";
+ 
+ /// The stages a record names, by their number in it.
+ const STAGES: [&str; 8] = ["vertex", "pixel", "domain", "hull", "geometry", "compute", "amplification", "mesh"];
+@@ -152,6 +155,8 @@ struct Noted {
+     fresh_shaders: Vec<(String, Vec<u8>)>,
+     quads: HashSet<String>,
+     fresh_quads: Vec<String>,
++    drawn: HashSet<String>,
++    fresh_drawn: Vec<String>,
+ }
+ 
+ static NOTED: Mutex<Option<Noted>> = Mutex::new(None);
+@@ -188,13 +193,28 @@ pub(crate) fn note_quad(key: &str) {
+     }
+ }
+ 
++/// A draw asked for the graphics pipeline with `key` (once per pipeline and
++/// run, from `make::ready`).
++pub(crate) fn note_drawn(key: &str) {
++    if super::blobs::dir().is_none() {
++        return;
++    }
++    let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
++    let noted = noted.get_or_insert_with(Noted::default);
++    if noted.drawn.insert(key.to_owned()) {
++        noted.fresh_drawn.push(key.to_owned());
++    }
++}
++
+ /// Whether anything waits for a save.
+ pub(crate) fn waiting() -> bool {
+     NOTED
+         .lock()
+         .unwrap_or_else(|e| e.into_inner())
+         .as_ref()
+-        .is_some_and(|n| !n.fresh.is_empty() || !n.fresh_shaders.is_empty() || !n.fresh_quads.is_empty())
++        .is_some_and(|n| {
++            !n.fresh.is_empty() || !n.fresh_shaders.is_empty() || !n.fresh_quads.is_empty() || !n.fresh_drawn.is_empty()
++        })
+ }
+ 
+ /// The files as the saves of this run know them: the keys of the list's
+@@ -206,6 +226,7 @@ struct Disk {
+     shaders: HashSet<String>,
+     shaders_whole: u64,
+     quads: HashSet<String>,
++    drawn: HashSet<String>,
+ }
+ 
+ static DISK: Mutex<Option<Disk>> = Mutex::new(None);
+@@ -238,16 +259,17 @@ pub(crate) fn save() -> Option<std::io::Result<(usize, usize)>> {
+     let dir = super::blobs::dir()?;
+     // Held over the writes: one save at a time.
+     let mut disk = DISK.lock().unwrap_or_else(|e| e.into_inner());
+-    let (fresh, fresh_shaders, fresh_quads) = {
++    let (fresh, fresh_shaders, fresh_quads, fresh_drawn) = {
+         let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
+         let noted = noted.as_mut()?;
+         (
+             std::mem::take(&mut noted.fresh),
+             std::mem::take(&mut noted.fresh_shaders),
+             std::mem::take(&mut noted.fresh_quads),
++            std::mem::take(&mut noted.fresh_drawn),
+         )
+     };
+-    if fresh.is_empty() && fresh_shaders.is_empty() && fresh_quads.is_empty() {
++    if fresh.is_empty() && fresh_shaders.is_empty() && fresh_quads.is_empty() && fresh_drawn.is_empty() {
+         return None;
+     }
+     let disk = disk.get_or_insert_with(|| {
+@@ -259,16 +281,19 @@ pub(crate) fn save() -> Option<std::io::Result<(usize, usize)>> {
+             shaders: stored.into_keys().collect(),
+             shaders_whole,
+             quads: quads(),
++            drawn: drawn(),
+         }
+     });
+     let new_shaders: Vec<_> = fresh_shaders.into_iter().filter(|(hash, _)| !disk.shaders.contains(hash)).collect();
+     let new: Vec<_> = fresh.into_iter().filter(|(key, _)| !disk.keys.contains(key)).collect();
+     let new_quads: Vec<_> = fresh_quads.into_iter().filter(|key| !disk.quads.contains(key)).collect();
+-    let put_back = |new_shaders, new, new_quads: Vec<String>| {
++    let new_drawn: Vec<_> = fresh_drawn.into_iter().filter(|key| !disk.drawn.contains(key)).collect();
++    let put_back = |new_shaders, new, new_quads: Vec<String>, new_drawn: Vec<String>| {
+         if let Some(noted) = NOTED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+             noted.fresh_shaders.extend::<Vec<_>>(new_shaders);
+             noted.fresh.extend::<Vec<_>>(new);
+             noted.fresh_quads.extend(new_quads);
++            noted.fresh_drawn.extend(new_drawn);
+         }
+     };
+     if !new_shaders.is_empty() {
+@@ -278,7 +303,7 @@ pub(crate) fn save() -> Option<std::io::Result<(usize, usize)>> {
+                 disk.shaders.extend(new_shaders.into_iter().map(|(hash, _)| hash));
+             }
+             Err(e) => {
+-                put_back(new_shaders, new, new_quads);
++                put_back(new_shaders, new, new_quads, new_drawn);
+                 return Some(Err(e));
+             }
+         }
+@@ -287,7 +312,7 @@ pub(crate) fn save() -> Option<std::io::Result<(usize, usize)>> {
+         match append(&dir.join(FILE), disk.whole, TAG, &new) {
+             Ok(whole) => disk.whole = whole,
+             Err(e) => {
+-                put_back(Vec::new(), new, new_quads);
++                put_back(Vec::new(), new, new_quads, new_drawn);
+                 return Some(Err(e));
+             }
+         }
+@@ -301,7 +326,19 @@ pub(crate) fn save() -> Option<std::io::Result<(usize, usize)>> {
+         match written {
+             Ok(()) => disk.quads.extend(new_quads),
+             Err(e) => {
+-                put_back(Vec::new(), Vec::new(), new_quads);
++                put_back(Vec::new(), Vec::new(), new_quads, new_drawn);
++                return Some(Err(e));
++            }
++        }
++    }
++    if !new_drawn.is_empty() {
++        let written = std::fs::OpenOptions::new().create(true).append(true).open(dir.join(DRAWN_FILE)).and_then(|mut file| {
++            file.write_all(new_drawn.iter().map(|key| format!("{key}\n")).collect::<String>().as_bytes())
++        });
++        match written {
++            Ok(()) => disk.drawn.extend(new_drawn),
++            Err(e) => {
++                put_back(Vec::new(), Vec::new(), Vec::new(), new_drawn);
+                 return Some(Err(e));
+             }
+         }
+@@ -376,6 +413,13 @@ pub(crate) fn quads() -> HashSet<String> {
+     listed.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()
+ }
+ 
++/// The keys of the graphics pipelines draws of earlier runs asked for.
++pub(crate) fn drawn() -> HashSet<String> {
++    let Some(dir) = super::blobs::dir() else { return HashSet::new() };
++    let listed = std::fs::read_to_string(dir.join(DRAWN_FILE)).unwrap_or_default();
++    listed.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_owned).collect()
++}
++
+ /// One creation read back from the file.
+ pub(crate) struct Listed {
+     /// Stage and container hash, as `Shader` has them.
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index a2f952a9ddf52612894483c00d6bc5b19aaa80c0..2072589687a6d4d36958da3f42166e4dcd1b933f 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -136,7 +136,12 @@ impl Pending {
+         // and released again, 102,687 in 43 to 47 s of the menu's hold
+         // (two runs: 17 GB of blobs read). A draw asking for it
+         // since makes it now; one asking later finds it released.
+-        let warming = !self.computes() && self.asked.load(Ordering::Relaxed) == u64::MAX;
++        // X2Win (after CNF 0ef11a7f): a graphics pipeline a draw asked for in an
++        // earlier run (`drawn-pipelines.txt`) is made and kept like one asked for
++        // now, so its first draw of this run does not make it on the title's
++        // thread (r68-r70: 85 of them at one spot of the route, 204-405 ms).
++        let keep_drawn = !self.computes() && keep_drawn_pipeline(&self.key);
++        let warming = !self.computes() && !keep_drawn && self.asked.load(Ordering::Relaxed) == u64::MAX;
+         let (mut made, passed) = super::blobs::unless_on_disk(warming, host);
+         if passed {
+             let released = {
+@@ -155,7 +160,7 @@ impl Pending {
+             made = host();
+         }
+         let compute = made.is_some() && self.computes();
+-        let keep = made.is_none() || compute || {
++        let keep = made.is_none() || compute || keep_drawn || {
+             let _queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
+             let asked = self.asked.load(Ordering::Relaxed) != u64::MAX;
+             if !asked {
+@@ -167,6 +172,9 @@ impl Pending {
+         if keep {
+             let kept = if compute { &KEPT_COMPUTE } else { &KEPT_FOR_DRAWS };
+             kept.fetch_add(u64::from(made.is_some()), Ordering::Relaxed);
++            if keep_drawn && made.is_some() && KEPT_DRAWN.fetch_add(1, Ordering::Relaxed) % DRAWN_CHECK_STRIDE == DRAWN_CHECK_STRIDE - 1 {
++                refresh_drawn_guard();
++            }
+             let _ = self.made.set(made);
+             // Full fence before reading `DONE_WAITERS` in `notify_done` so a waiter
+             // that increments `DONE_WAITERS` before re-checking `self.made.get()`
+@@ -320,6 +328,67 @@ pub(crate) fn missing(p: &Pending) -> Option<String> {
+ /// made because nothing had asked ([`Pending::make`]).
+ static KEPT_FOR_DRAWS: AtomicU64 = AtomicU64::new(0);
+ static KEPT_COMPUTE: AtomicU64 = AtomicU64::new(0);
++/// Graphics pipelines made and kept because a draw of an earlier run asked for them.
++static KEPT_DRAWN: AtomicU64 = AtomicU64::new(0);
++
++/// Under this much Windows commit headroom no more drawn pipelines are kept
++/// (CNF's figure: 16-32 GB PCs are not to run out).
++const DRAWN_LOW_COMMIT_BYTES: u64 = 4 << 30;
++/// Kept drawn pipelines between two looks at the headroom.
++const DRAWN_CHECK_STRIDE: u64 = 64;
++static DRAWN_LOW: AtomicBool = AtomicBool::new(false);
++
++/// `LARP_KEEP_DRAWN_PIPELINES`: on unless `0`, `off`, `false` or `no`.
++fn parse_keep_drawn_pipelines(value: Option<&str>) -> bool {
++    !value.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no"))
++}
++
++fn keep_drawn_pipelines_enabled() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| parse_keep_drawn_pipelines(std::env::var("LARP_KEEP_DRAWN_PIPELINES").ok().as_deref()))
++}
++
++fn drawn_commit_low(commit_headroom: u64) -> bool {
++    commit_headroom < DRAWN_LOW_COMMIT_BYTES
++}
++
++/// Stops keeping drawn pipelines for the rest of the run once commit headroom is low.
++fn refresh_drawn_guard() {
++    if DRAWN_LOW.load(Ordering::Relaxed) {
++        return;
++    }
++    if let Some((commit, phys)) = avail_memory_headroom()
++        && drawn_commit_low(commit)
++    {
++        DRAWN_LOW.store(true, Ordering::Relaxed);
++        tracing::warn!(
++            commit_headroom_mib = commit >> 20,
++            free_ram_mib = phys >> 20,
++            kept = KEPT_DRAWN.load(Ordering::Relaxed),
++            "pipelines: Windows commit headroom under 4 GiB; no more drawn pipelines are kept"
++        );
++    }
++}
++
++/// Whether a draw of an earlier run asked for the pipeline with `key`.
++fn drawn_before(key: &str) -> bool {
++    static DRAWN: OnceLock<HashSet<String>> = OnceLock::new();
++    DRAWN
++        .get_or_init(|| {
++            refresh_drawn_guard();
++            let drawn = super::created::drawn();
++            tracing::info!(
++                count = drawn.len(),
++                "pipelines: those draws of earlier runs asked for are made and kept (LARP_KEEP_DRAWN_PIPELINES=0: not)"
++            );
++            drawn
++        })
++        .contains(key)
++}
++
++fn keep_drawn_pipeline(key: &str) -> bool {
++    keep_drawn_pipelines_enabled() && !DRAWN_LOW.load(Ordering::Relaxed) && drawn_before(key)
++}
+ static RELEASED: AtomicU64 = AtomicU64::new(0);
+ 
+ /// Signalled whenever a worker has made a pipeline.
+@@ -372,11 +441,15 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
+     if let Some(made) = p.made.get() {
+         if p.asked.load(Ordering::Relaxed) == u64::MAX {
+             let frame = crate::frame::current();
+-            if p.asked.compare_exchange(u64::MAX, frame, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+-                && let Some(base) = &p.base
+-            {
+-                // The next start makes the variant with its pipeline ([`listed`]).
+-                super::created::note_quad(&base.key);
++            if p.asked.compare_exchange(u64::MAX, frame, Ordering::Relaxed, Ordering::Relaxed).is_ok() {
++                if let Some(base) = &p.base {
++                    // The next start makes the variant with its pipeline ([`listed`]).
++                    super::created::note_quad(&base.key);
++                }
++                if !p.computes() {
++                    // The next start makes it and keeps it ([`keep_drawn_pipeline`]).
++                    super::created::note_drawn(&p.key);
++                }
+             }
+         }
+         return made.as_ref();
+@@ -384,10 +457,15 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
+     let frame = crate::frame::current();
+     if p.asked.load(Ordering::Relaxed) == u64::MAX
+         && p.asked.compare_exchange(u64::MAX, frame, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+-        && let Some(base) = &p.base
+     {
+-        // The next start makes the variant with its pipeline ([`listed`]).
+-        super::created::note_quad(&base.key);
++        if let Some(base) = &p.base {
++            // The next start makes the variant with its pipeline ([`listed`]).
++            super::created::note_quad(&base.key);
++        }
++        if !p.computes() {
++            // The next start makes it and keeps it ([`keep_drawn_pipeline`]).
++            super::created::note_drawn(&p.key);
++        }
+     }
+     start(p, REQUESTED);
+     if p.shaders.iter().any(|shader| shader.cull) {
+@@ -1966,6 +2044,25 @@ fn say_drained() {
+     }
+ }
+ 
++#[cfg(test)]
++mod drawn_tests {
++    use super::*;
++
++    #[test]
++    fn drawn_pipelines_are_kept_by_default_with_an_opt_out_and_a_commit_floor() {
++        assert!(parse_keep_drawn_pipelines(None));
++        assert!(parse_keep_drawn_pipelines(Some("")));
++        assert!(parse_keep_drawn_pipelines(Some("1")));
++        assert!(!parse_keep_drawn_pipelines(Some("0")));
++        assert!(!parse_keep_drawn_pipelines(Some("off")));
++        assert!(!parse_keep_drawn_pipelines(Some("FALSE")));
++        assert!(!parse_keep_drawn_pipelines(Some(" no ")));
++        assert!(drawn_commit_low(DRAWN_LOW_COMMIT_BYTES - 1));
++        assert!(!drawn_commit_low(DRAWN_LOW_COMMIT_BYTES));
++        assert!(!drawn_commit_low(16 << 30));
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
