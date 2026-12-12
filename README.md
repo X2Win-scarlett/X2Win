@@ -47,7 +47,13 @@ puts **X2Win Launcher** on your desktop.
 
 ![Settings: mode and engine](docs/images/launcher-settings.png)
 
-- **NVIDIA cards (since 2026-12-08): X2Win CNF**, X2Win's fork of
+- **NVIDIA cards (since 2026-12-11): X2Win Vodka** where Setup has built it,
+  X2Win's fork of [skuza-oss/vodka](https://github.com/skuza-oss/vodka) (a LarpCity
+  fork, GPL-3.0; `engines\vodka-x2win`). On the same save and settings (ray tracing
+  on and off, no frame generation, the CPU at 2 GHz) it made 26 to 27 FPS with a
+  1 % low of 21.5, against X2Win CNF's 17 to 18 and 12 to 13.6, with no pauses. Its
+  first start compiles the game's pipelines (long once: they are kept). Otherwise
+  **X2Win CNF**, X2Win's fork of
   **CNF/LarpCity** v1.2.5 (github.com/larpcity/larp, GPL-3.0; its branch `x2win`
   in `engines\cnf`). On the same settings and spot (Series S, 1080p, DLSS
   performance, 4x frame generation) it was smooth in 3 runs of 3 (0.2 to 0.6

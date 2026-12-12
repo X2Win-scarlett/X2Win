@@ -1421,7 +1421,7 @@ impl App {
                 ui.label(egui::RichText::new("Emulator").font(semi(15.5)).color(TEXT));
                 ui.label(
                     egui::RichText::new(
-                        "Automatic: X2Win (NVIDIA) on NVIDIA cards, X2Win (AMD) on AMD and other cards. X2Win CNF is X2Win's fork of CNF/LarpCity, the other NVIDIA choice",
+                        "Automatic: X2Win Vodka on NVIDIA cards (X2Win CNF where Vodka is not built), X2Win (AMD) on AMD and other cards. X2Win CNF is X2Win's fork of CNF/LarpCity, the other NVIDIA choice",
                     )
                     .font(body(12.5))
                     .color(DIM),
