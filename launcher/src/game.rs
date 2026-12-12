@@ -23,11 +23,14 @@ fn remember_pc(settings: &mut Settings) {
     settings.set("AutoConsole", d.auto("Console"));
 }
 
-/// Room the game wants before it starts, in GB: memory Windows can still
-/// promise (RAM plus page file) and RAM that is free now. When the PC ran out
-/// of either, the game crashed by writing to an empty address (Dec 2 logs).
-const NEED_COMMIT_GB: f64 = 40.0;
-const NEED_RAM_GB: f64 = 12.0;
+/// Room an engine wants before the game starts, in GB: (memory Windows can still promise,
+/// RAM plus page file; RAM free now). X2Win (AMD) and Darner crashed by writing to an empty
+/// address when the PC ran out (Dec 2 logs, with 36 GB promisable at the start). The larp
+/// engines promise far less: X2Win Vodka held 17.7 GB in play and stayed smooth with 3 GB of
+/// RAM left free (Dec 11 benches), so 40 / 12 warned on every 32 GB PC.
+fn need_gb(engine: Engine) -> (f64, f64) {
+    if engine.is_larp() { (22.0, 6.0) } else { (40.0, 12.0) }
+}
 
 /// Free (RAM, RAM plus page file) in GB.
 fn free_memory() -> Option<(f64, f64)> {
@@ -56,19 +59,19 @@ fn free_memory() -> Option<(f64, f64)> {
     Some((m.avail_phys as f64 / GB, m.avail_page_file as f64 / GB))
 }
 
-/// A warning to show before starting when the PC is short of memory.
-pub fn memory_warning() -> Option<String> {
+/// A warning to show before `engine` starts the game when the PC is short of memory.
+pub fn memory_warning(engine: Engine) -> Option<String> {
     let (ram, commit) = free_memory()?;
-    memory_message(ram, commit)
+    memory_message(ram, commit, need_gb(engine))
 }
 
-fn memory_message(ram: f64, commit: f64) -> Option<String> {
-    if ram >= NEED_RAM_GB && commit >= NEED_COMMIT_GB {
+fn memory_message(ram: f64, commit: f64, (need_commit, need_ram): (f64, f64)) -> Option<String> {
+    if ram >= need_ram && commit >= need_commit {
         return None;
     }
     Some(format!(
         "Your PC is low on memory ({ram:.0} GB of RAM free, {commit:.0} GB in all with the page file; the game wants about \
-         {NEED_RAM_GB:.0} and {NEED_COMMIT_GB:.0}). It may crash. Close other programs or restart the PC first."
+         {need_ram:.0} and {need_commit:.0}). It may crash. Close other programs or restart the PC first."
     ))
 }
 
@@ -277,7 +280,7 @@ fn nvidia_start<'a>(
 }
 
 /// yyyyMMdd-HHmmss in local time, from the system clock (no extra crate).
-fn timestamp() -> String {
+pub(crate) fn timestamp() -> String {
     #[repr(C)]
     #[derive(Default)]
     struct SystemTime {
@@ -317,10 +320,22 @@ mod tests {
 
     #[test]
     fn warns_only_when_short_of_memory() {
-        assert!(memory_message(16.0, 50.0).is_none());
-        let low_commit = memory_message(16.0, 36.0).expect("Dec 2 crash state");
+        let old = need_gb(Engine::Nvidia);
+        assert!(memory_message(16.0, 50.0, old).is_none());
+        let low_commit = memory_message(16.0, 36.0, old).expect("Dec 2 crash state");
         assert!(low_commit.contains("16 GB of RAM free, 36 GB in all"), "{low_commit}");
-        assert!(memory_message(5.0, 50.0).is_some());
+        assert!(memory_message(5.0, 50.0, old).is_some());
+        assert_eq!(need_gb(Engine::X2Win), old);
+    }
+
+    #[test]
+    fn the_larp_engines_play_on_a_32_gb_pc_without_a_warning() {
+        for e in [Engine::Vodka, Engine::Cnf] {
+            // This PC with Firefox, Discord and the rest open (2026-12-12): 12 GB free, 28 GB promisable.
+            assert!(memory_message(12.2, 28.4, need_gb(e)).is_none(), "{e:?}");
+            assert!(memory_message(12.0, 18.0, need_gb(e)).is_some(), "{e:?}: less than its 18 GB in play");
+            assert!(memory_message(4.0, 30.0, need_gb(e)).is_some(), "{e:?}");
+        }
     }
 
     #[test]

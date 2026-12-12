@@ -107,6 +107,17 @@ step in detail.
   their own keys; getting in or out of a vehicle (F) switches between them, and
   F4 switches them back if they get out of step.
 
+### Share your settings
+
+![Settings: share settings](docs/images/launcher-share.png)
+
+- **EXPORT SETTINGS**, at the bottom of Settings, saves all your settings in one
+  file: the launcher's, the in-game menus' (F10 in X2Win Vodka and CNF, F1 in
+  Darner) and your keys. Send it to a friend, or keep it as a backup.
+- **IMPORT SETTINGS** loads such a file. Your game folder, Steam key, graphics
+  card and saves are never in it and stay as they are; each file it replaces is
+  kept beside it as `<name>.before-import-<time>`.
+
 ### Add to Steam, pin to the taskbar
 
 | | |

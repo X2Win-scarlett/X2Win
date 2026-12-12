@@ -30,9 +30,12 @@ function Get-PcInfo {
                   elseif ($name -match 'Intel|Arc') { 'intel' } else { 'other' }
         $gpus += [pscustomobject]@{ Name = $name; Vendor = $vendor; VramGB = [math]::Round($vram / 1GB, 1) }
     }
-    # The card with the most memory is the one the game should use (laptops
-    # have a small integrated one beside it).
-    $gpu = $gpus | Sort-Object VramGB -Descending | Select-Object -First 1
+    # An NVIDIA card wherever there is one (a laptop's AMD or Intel graphics can report
+    # more memory than its NVIDIA card: many keep 2-8 GB of RAM for it, while an RTX
+    # 4050 has 6), else the card with the most memory.
+    $nvidia = @($gpus | Where-Object Vendor -eq 'nvidia')
+    $pool = if ($nvidia.Count) { $nvidia } else { $gpus }
+    $gpu = $pool | Sort-Object VramGB -Descending | Select-Object -First 1
     Add-Type -AssemblyName Microsoft.VisualBasic
     $ram = (New-Object Microsoft.VisualBasic.Devices.ComputerInfo).TotalPhysicalMemory
     [pscustomobject]@{

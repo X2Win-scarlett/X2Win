@@ -5,6 +5,7 @@
 use crate::detect::Detected;
 use crate::engine::{self, Engine};
 use crate::settings::{self, Settings};
+use crate::share;
 use crate::pin::{self, TaskbarResult, Which};
 use crate::update::{self, Available, Event};
 use crate::extras::{self, Extra, Group, State};
@@ -736,7 +737,7 @@ struct Shots {
     waiting: Arc<std::sync::atomic::AtomicBool>,
 }
 
-const SHOTS: [&str; 9] = ["home", "settings", "settings-more", "steam", "pin", "controls", "update", "updating", "extras"];
+const SHOTS: [&str; 10] = ["home", "settings", "settings-more", "steam", "pin", "controls", "update", "updating", "extras", "share"];
 /// With X2WIN_INTRO_SHOTS set, the launch animation at these times too.
 const INTRO_SHOTS: [f32; 10] = [0.3, 0.6, 0.9, 1.2, 1.5, 1.72, 1.8, 1.88, 2.35, 3.0];
 
@@ -831,7 +832,7 @@ impl App {
             return;
         }
         self.page = match step {
-            1 | 2 => Page::Settings,
+            1 | 2 | 9 => Page::Settings,
             5 => Page::Controls,
             8 => Page::Extras,
             _ => Page::Home,
@@ -988,7 +989,7 @@ impl App {
     fn play(&mut self) {
         // Short of memory: warn once; the next click (PLAY ANYWAY) starts.
         if !self.memory_warned {
-            if let Some(w) = game::memory_warning() {
+            if let Some(w) = game::memory_warning(engine::resolve(&self.settings).0) {
                 self.memory_warned = true;
                 self.status = w;
                 return;
@@ -1384,7 +1385,11 @@ impl App {
         let before = f.clone();
         let built = engine::built();
         let mut message: Option<String> = None;
+        // SHARE SETTINGS: Some(true) export, Some(false) import (done after the page is drawn).
+        let mut sharing: Option<bool> = None;
 
+        // --screenshots' "share" picture: the page's end, SHARE SETTINGS.
+        let to_end = self.shots.as_ref().is_some_and(|s| s.step == 9);
         let mut scroll = egui::ScrollArea::vertical().auto_shrink(false);
         if let Some(y) = self.scroll {
             scroll = scroll.vertical_scroll_offset(y);
@@ -1687,6 +1692,28 @@ impl App {
                     ui.add(egui::TextEdit::singleline(&mut f.grid_key).password(true).desired_width(300.0));
                 });
             });
+            card(ui, "SHARE SETTINGS", |ui| {
+                ui.label(
+                    egui::RichText::new(
+                        "One file with all your settings: the launcher's, the in-game menus' (F10 and F1) and your controls. Keep it, or send it to a friend to import. Your game folder, Steam key and graphics card are left out.",
+                    )
+                    .font(body(13.0))
+                    .color(DIM),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 12.0;
+                    if neon_button(ui, "EXPORT SETTINGS", Kind::Secondary, vec2(200.0, 36.0), true).clicked() {
+                        sharing = Some(true);
+                    }
+                    if neon_button(ui, "IMPORT SETTINGS", Kind::Secondary, vec2(200.0, 36.0), true).clicked() {
+                        sharing = Some(false);
+                    }
+                });
+            });
+            if to_end {
+                ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
+            }
         });
 
         if let Some(m) = message {
@@ -1695,6 +1722,37 @@ impl App {
         if f != before {
             self.form = Some(f);
             self.save();
+        }
+        match sharing {
+            Some(true) => self.export_settings(),
+            Some(false) => self.import_settings(),
+            None => {}
+        }
+    }
+
+    /// SHARE SETTINGS > EXPORT: every setting in one file ([`share`]), where the player picks.
+    fn export_settings(&mut self) {
+        let Some(path) = settings_file_dialog(true) else { return };
+        self.status = match share::export_file(&self.settings, std::path::Path::new(&path)) {
+            Ok(()) => format!("Settings exported to {path}. Send that file to share them."),
+            Err(e) => e,
+        };
+    }
+
+    /// SHARE SETTINGS > IMPORT: a settings file's settings in place of these, each file
+    /// replaced kept beside it as `.before-import-<time>`.
+    fn import_settings(&mut self) {
+        let Some(path) = settings_file_dialog(false) else { return };
+        match share::import_file(std::path::Path::new(&path), &self.settings) {
+            Ok((s, done)) => {
+                self.settings = s;
+                if let Some(d) = &self.detected {
+                    self.form = Some(Form::load(&self.settings, d));
+                }
+                self.saved_at = Some(Instant::now());
+                self.status = format!("Imported: {}. Your old files are kept beside them (.before-import).", done.join(", "));
+            }
+            Err(e) => self.status = e,
         }
     }
 
@@ -1870,6 +1928,31 @@ fn combo(ui: &mut Ui, id: &str, value: &mut usize, names: &[&str]) {
             ui.selectable_value(value, i, *name);
         }
     });
+}
+
+/// The Windows dialog to save (`save`) or open an X2Win settings file, in front of the launcher.
+fn settings_file_dialog(save: bool) -> Option<String> {
+    let dialog = if save {
+        "$d = New-Object System.Windows.Forms.SaveFileDialog; $d.Title = 'Export your X2Win settings'; \
+         $d.Filter = 'X2Win settings|*.x2win.ini|All files|*.*'; $d.FileName = 'X2Win settings.x2win.ini'; \
+         $d.InitialDirectory = [Environment]::GetFolderPath('Desktop');"
+    } else {
+        "$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Import X2Win settings'; \
+         $d.Filter = 'X2Win settings|*.ini;*.txt|All files|*.*'; \
+         $d.InitialDirectory = Join-Path $env:USERPROFILE 'Downloads';"
+    };
+    let script = format!(
+        "Add-Type -AssemblyName System.Windows.Forms; {dialog} \
+         $top = New-Object System.Windows.Forms.Form -Property @{{ TopMost = $true }}; \
+         if ($d.ShowDialog($top) -eq 'OK') {{ $d.FileName }}"
+    );
+    let out = Command::new("powershell.exe")
+        .args(["-NoProfile", "-STA", "-Command", &script])
+        .creation_flags(crate::detect::NO_WINDOW)
+        .output()
+        .ok()?;
+    let path = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    (!path.is_empty()).then_some(path)
 }
 
 fn browse_exe(current: &str) -> Option<String> {

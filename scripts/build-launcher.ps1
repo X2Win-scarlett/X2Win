@@ -97,10 +97,17 @@ foreach ($name in 'X2Win Launcher.exe', 'Play GTA VI.exe') {
         # Windows lets a running program be renamed, not overwritten: the running one carries
         # on as "<name>.old" until it closes, and the launcher deletes it when it next starts.
         if ((Get-FileHash $exe).Hash -eq (Get-FileHash $out).Hash) { Write-Host "$name is already this build"; continue }
-        Remove-Item "$out.old" -Force -ErrorAction SilentlyContinue
-        Move-Item -LiteralPath $out -Destination "$out.old" -Force
+        $old = "$out.old"
+        Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
+        # One replaced before and still open keeps "<name>.old" in use: the next free name then
+        # ("<name>.old2", ...); the launcher deletes them all when it next starts.
+        for ($n = 2; (Test-Path -LiteralPath $old) -and $n -le 20; $n++) {
+            $old = "$out.old$n"
+            Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
+        }
+        Move-Item -LiteralPath $out -Destination $old -Force
         try { Copy-Item -LiteralPath $exe -Destination $out -Force }
-        catch { Move-Item -LiteralPath "$out.old" -Destination $out -Force; throw }
+        catch { Move-Item -LiteralPath $old -Destination $out -Force; throw }
         Write-Host "Built $out (the open one is replaced: close it and start it again)"
         continue
     }

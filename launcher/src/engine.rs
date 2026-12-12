@@ -167,14 +167,21 @@ pub fn resolve_with(choice: &str, vendor: &str, built: Built) -> (Engine, &'stat
         "x2win" => (Engine::X2Win, "chosen in Settings"),
         "vodka" if built.vodka => (Engine::Vodka, "chosen in Settings"),
         "vodka" if built.cnf => (Engine::Cnf, "X2Win Vodka is not built here, so X2Win CNF plays"),
+        "vodka" if built.darner => (Engine::Nvidia, "X2Win Vodka is not built here, so X2Win (NVIDIA) plays"),
+        "vodka" => (Engine::X2Win, "X2Win Vodka is not built here: Setup & Update builds it"),
         "victory-nvidia" if built.legacy => (Engine::Legacy, "chosen in Settings"),
+        // A choice not built here plays the best NVIDIA engine that is (a tester's PC with only
+        // some built played X2Win (AMD), 2026-12-12), X2Win (AMD) only when none is.
         "victory-nvidia" if built.darner => (Engine::Nvidia, "VIctory-NVIDIA is not built here, so X2Win (NVIDIA) plays"),
+        "victory-nvidia" if built.vodka => (Engine::Vodka, "VIctory-NVIDIA is not built here, so X2Win Vodka plays"),
         "victory-nvidia" if built.cnf => (Engine::Cnf, "VIctory-NVIDIA is not built here, so X2Win CNF plays"),
         "victory-nvidia" => (Engine::X2Win, "VIctory-NVIDIA is not built here"),
         "cnf" if built.cnf => (Engine::Cnf, "chosen in Settings"),
+        "cnf" if built.vodka => (Engine::Vodka, "X2Win CNF is not built here, so X2Win Vodka plays"),
         "cnf" if built.darner => (Engine::Nvidia, "X2Win CNF is not built here, so X2Win (NVIDIA) plays"),
-        "cnf" => (Engine::X2Win, "X2Win CNF is not built here"),
+        "cnf" => (Engine::X2Win, "X2Win CNF is not built here: Setup & Update builds it"),
         "nvidia" | "darner" if built.darner => (Engine::Nvidia, "chosen in Settings"),
+        "nvidia" | "darner" if built.vodka => (Engine::Vodka, "X2Win (NVIDIA) is not built yet, so X2Win Vodka plays"),
         "nvidia" | "darner" if built.cnf => (Engine::Cnf, "X2Win (NVIDIA) is not built yet, so X2Win CNF plays"),
         "nvidia" | "darner" => (Engine::X2Win, "X2Win (NVIDIA) is chosen but not installed: Setup & Update builds it"),
         // X2Win Vodka first where it is built: on the same save and settings (2026-12-11, RT on and
@@ -435,5 +442,21 @@ mod vodka_tests {
         assert_eq!(resolve_with("vodka", "nvidia", built).0, Engine::Vodka);
         assert_eq!(resolve_with("vodka", "nvidia", Built { vodka: false, ..built }).0, Engine::Cnf);
         assert_eq!(resolve_with("auto", "nvidia", built).0, Engine::Vodka, "automatic: X2Win Vodka where it is built (2026-12-11)");
+    }
+
+    #[test]
+    fn a_choice_not_built_plays_a_built_nvidia_engine_before_x2win_amd() {
+        let only_vodka = Built { cnf: false, darner: false, legacy: false, vodka: true };
+        for choice in ["cnf", "nvidia", "darner", "victory-nvidia"] {
+            let (e, why) = resolve_with(choice, "nvidia", only_vodka);
+            assert_eq!(e, Engine::Vodka, "{choice}");
+            assert!(why.contains("so X2Win Vodka plays"), "{choice}: {why}");
+        }
+        let only_darner = Built { cnf: false, darner: true, legacy: false, vodka: false };
+        assert_eq!(resolve_with("vodka", "nvidia", only_darner).0, Engine::Nvidia);
+        assert_eq!(resolve_with("cnf", "nvidia", only_darner).0, Engine::Nvidia);
+        let none = Built { cnf: false, darner: false, legacy: false, vodka: false };
+        assert_eq!(resolve_with("vodka", "nvidia", none).0, Engine::X2Win);
+        assert_eq!(resolve_with("x2win", "nvidia", only_vodka).0, Engine::X2Win, "chosen: kept");
     }
 }

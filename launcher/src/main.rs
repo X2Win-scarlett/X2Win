@@ -18,6 +18,7 @@ mod game;
 mod intro;
 mod pin;
 mod settings;
+mod share;
 mod splash;
 mod steam;
 mod ui;
@@ -132,13 +133,36 @@ fn main() {
         run_splash(ended, None);
         return;
     }
+    // --export-settings <file> / --import-settings <file>: SETTINGS > SHARE SETTINGS without
+    // the menu (share.rs). Exit code 0 when done; what went wrong on stderr.
+    if let Some(file) = after("--export-settings") {
+        let s = settings::Settings::load();
+        match share::export_file(&s, std::path::Path::new(&file)) {
+            Ok(()) => println!("Settings exported to {file}"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+    if let Some(file) = after("--import-settings") {
+        match share::import_file(std::path::Path::new(&file), &settings::Settings::load()) {
+            Ok((_, done)) => println!("Imported: {}", done.join(", ")),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     // --splash-shot <file>: a picture of the loading window, for checking it.
     if let Some(file) = after("--splash-shot") {
         run_splash(Arc::new(AtomicBool::new(false)), Some(file.into()));
         return;
     }
     if direct_mode() {
-        if let Some(w) = game::memory_warning() {
+        if let Some(w) = game::memory_warning(engine::resolve(&settings::Settings::load()).0) {
             if !ask_yes_no(&format!("{w}
 
 Play anyway?"), "Play GTA VI") {

@@ -163,11 +163,14 @@ pub fn run_script(script: &str, args: &[&str], log_name: &str, tx: Sender<Event>
 /// Removes the launcher an update replaced (renamed while it was running).
 /// The old one may still be closing, so it tries for a little while.
 pub fn tidy() {
-    for name in ["X2Win Launcher.exe.old", "Play GTA VI.exe.old"] {
-        let old = settings::root().join(name);
-        if !old.exists() {
-            continue;
-        }
+    // "<name>.old", or "<name>.old2" and on where an older one was still open (build-launcher.ps1).
+    let olds = std::fs::read_dir(settings::root())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.file_name().and_then(|n| n.to_str()).is_some_and(replaced_launcher));
+    for old in olds {
         std::thread::spawn(move || {
             // Play GTA VI.exe.old may be the game's own starter, running until the game ends.
             for _ in 0..120 {
@@ -177,6 +180,26 @@ pub fn tidy() {
                 std::thread::sleep(std::time::Duration::from_millis(500));
             }
         });
+    }
+}
+
+/// A launcher program an update renamed: `X2Win Launcher.exe.old`, `Play GTA VI.exe.old2`, ...
+fn replaced_launcher(name: &str) -> bool {
+    ["X2Win Launcher.exe.old", "Play GTA VI.exe.old"]
+        .iter()
+        .any(|base| name.strip_prefix(base).is_some_and(|rest| rest.chars().all(|c| c.is_ascii_digit())))
+}
+
+#[cfg(test)]
+mod tidy_tests {
+    #[test]
+    fn only_the_renamed_launchers_are_tidied() {
+        for name in ["X2Win Launcher.exe.old", "X2Win Launcher.exe.old2", "Play GTA VI.exe.old", "Play GTA VI.exe.old13"] {
+            assert!(super::replaced_launcher(name), "{name}");
+        }
+        for name in ["X2Win Launcher.exe", "X2Win Launcher.exe.old.bak", "X2Win Launcher.exe.before-share-20261212", "launcher.ini.old"] {
+            assert!(!super::replaced_launcher(name), "{name}");
+        }
     }
 }
 

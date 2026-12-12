@@ -146,6 +146,11 @@ Open **X2Win Launcher** from the desktop and press **PLAY**.
   - the renderer patches, the pipeline wait and the number of pipeline workers;
   - safe mode, the performance overlay, and keyboard and mouse.
 - **RESET TO RECOMMENDED** puts everything back.
+- **SHARE SETTINGS**, at the bottom: **EXPORT SETTINGS** saves all your settings
+  (the launcher's, the in-game F10 and F1 menus', and your keys) in one file you
+  can send to a friend. **IMPORT SETTINGS** loads one. Your game folder, Steam key
+  and graphics card are never in the file, and the files it replaces are kept
+  beside them (`.before-import-<time>`), so nothing is lost.
 
 ### Two engines: one for NVIDIA, one for AMD
 
