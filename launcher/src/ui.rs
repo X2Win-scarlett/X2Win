@@ -1499,8 +1499,11 @@ impl App {
             });
             let (eng, _) = engine::resolve_with(engine::CHOICES[f.engine], &d.vendor, built);
             let x2 = eng == Engine::X2Win;
-            let cnf = eng == Engine::Cnf;
-            let (files, menu) = (engine::nvidia_files(eng), !cnf && engine::menu_file(eng).is_file());
+            // X2Win CNF and X2Win Vodka (larp engines) keep their picture settings in the game's F10
+            // menu, which never overrides the DLSS and frame generation set here. (Vodka was taken for
+            // Darner: F1 text, and a CLEAR F1 MENU SETTINGS button that put its F10 settings aside.)
+            let larp = eng.is_larp();
+            let (files, menu) = (engine::nvidia_files(eng), !larp && engine::menu_file(eng).is_file());
             if !x2 {
                 card(ui, &eng.name().to_uppercase(), |ui| {
                     let dlss_hint = if files {
@@ -1558,7 +1561,10 @@ impl App {
                         egui::RichText::new(if eng == Engine::Legacy {
                             "In the game, F1 opens VIctory-NVIDIA's own menu (picture, DLSS, frame generation, CONTROLS). It was taken down: \
                              this is the copy built on this PC, and it gets no more fixes."
-                        } else if cnf {
+                        } else if eng == Engine::Vodka {
+                            "In the game, F10 opens the engine's menu: resolution, frame-rate cap, texture detail, ray tracing and CONTROLS \
+                             (they start from your Darner settings). DLSS and frame generation are set here. Built on VODKA, a LarpCity fork."
+                        } else if larp {
                             "In the game, F10 opens the engine's menu: resolution, frame-rate cap, texture detail, ray tracing and CONTROLS \
                              (they start from your Darner settings). DLSS and frame generation are set here. Built on CNF/LarpCity."
                         } else {
@@ -1602,6 +1608,22 @@ impl App {
                     toggle(ui, &mut f.fps60);
                 });
                 if !x2 {
+                    // The rest of the picture is the engine's own: say where, so it doesn't look gone
+                    // (a tester after updating, 2026-12-12: "its missing options").
+                    let more = if larp {
+                        format!("More for {} in the game's F10 menu: resolution, frame-rate cap, texture detail and ray tracing.", eng.name())
+                    } else {
+                        format!("More for {} in its own menu in the game (F1).", eng.name())
+                    };
+                    ui.add_space(4.0);
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "{more} Quality, resolution, FSR, ray tracing, renderer patches and the overlay here are X2Win (AMD)'s options: \
+                             they show when it is the engine that plays."
+                        ))
+                        .font(body(12.5))
+                        .color(DIM),
+                    );
                     return;
                 }
                 row(ui, "Output resolution", "The window's picture size", |ui| {
@@ -2186,7 +2208,9 @@ impl App {
                         }
                         Event::Note(n) => d.notes.push(n),
                         Event::Line(l) => d.line = l,
-                        Event::Restart => d.restart_at = Some(Instant::now() + Duration::from_millis(1400)),
+                        // Long enough to read "Restarting into the new launcher..." (at 1.4 s a tester
+                        // only saw it close and reopen on its own).
+                        Event::Restart => d.restart_at = Some(Instant::now() + Duration::from_millis(3500)),
                         Event::Done(m) => d.end = Some(Ok(m)),
                         Event::Fail(m) => {
                             d.end = Some(Err(m));
