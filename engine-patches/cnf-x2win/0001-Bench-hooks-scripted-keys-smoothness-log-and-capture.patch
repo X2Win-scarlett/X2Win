@@ -1,4 +1,4 @@
-From e058acd2f2a548d455b570a879cc9b07a91b78d6 Mon Sep 17 00:00:00 2001
+From 4a724e8874dc20518b8ccbfc6f2eca411535574f Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 00:48:27 -0500
 Subject: [PATCH] Bench hooks: scripted keys, smoothness log and capture timing
@@ -48,10 +48,10 @@ index 159e07d3d14435e5df3d9ee981a154a399fc7669..baa8596137442f7e0ab7ad07b0a71d45
          && drawn.saturating_sub(before) >= 500
          && WORLD.compare_exchange(u64::MAX, frame, Relaxed, Relaxed).is_ok()
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index b42b510f87918c52a0eca5e95074d5ee4745875e..df905d84772545bf0d2f194c4e71d6c252c3cc58 100644
+index 39fbac84d6ec802f15fa6ce5f8dab74a2b19e991..5be81c4e5cf2df795089bba8a95a7d3a8d7813de 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -16010,6 +16010,34 @@ struct Presenter {
+@@ -16017,6 +16017,34 @@ struct Presenter {
      ahead: Vec<(HostList, u64)>,
      hwnd: HWND,
      meter: Meter,
@@ -86,7 +86,7 @@ index b42b510f87918c52a0eca5e95074d5ee4745875e..df905d84772545bf0d2f194c4e71d6c2
  }
  
  /// The profiler's plots (`larp_tracy`), at each present: the frame's
-@@ -16169,11 +16197,64 @@ struct Meter {
+@@ -16176,11 +16204,64 @@ struct Meter {
      /// ([`Meter::intervals_line`]).
      presented: Option<std::time::Instant>,
      intervals: Vec<u32>,
@@ -151,7 +151,7 @@ index b42b510f87918c52a0eca5e95074d5ee4745875e..df905d84772545bf0d2f194c4e71d6c2
  impl Meter {
      fn new() -> Self {
          let now = std::time::Instant::now();
-@@ -16186,6 +16267,7 @@ impl Meter {
+@@ -16193,6 +16274,7 @@ impl Meter {
              logged: now,
              presented: None,
              intervals: Vec::new(),
@@ -159,7 +159,7 @@ index b42b510f87918c52a0eca5e95074d5ee4745875e..df905d84772545bf0d2f194c4e71d6c2
              caption: None,
              plots: Plots::new(),
          }
-@@ -16199,6 +16281,9 @@ impl Meter {
+@@ -16206,6 +16288,9 @@ impl Meter {
      /// one time to the next.
      fn intervals_line(&mut self) {
          let mut times = std::mem::take(&mut self.intervals);
@@ -169,7 +169,7 @@ index b42b510f87918c52a0eca5e95074d5ee4745875e..df905d84772545bf0d2f194c4e71d6c2
          if times.len() >= 2 {
              let mut steps: Vec<u32> = times.windows(2).map(|w| w[0].abs_diff(w[1])).collect();
              times.sort_unstable();
-@@ -18942,7 +19027,7 @@ impl Host {
+@@ -18967,7 +19052,7 @@ impl Host {
          if !streamline
              && crate::dlssfg::present(self, &p.swap_chain, shown, &laid, [own.0, own.1], [width, height], format, read_now)
          {
@@ -178,7 +178,7 @@ index b42b510f87918c52a0eca5e95074d5ee4745875e..df905d84772545bf0d2f194c4e71d6c2
              return Some(false);
          }
          // SAFETY: our swap chain, list and a live source texture.
-@@ -19076,7 +19161,7 @@ impl Host {
+@@ -19101,7 +19186,7 @@ impl Host {
              // for them, and under frame generation a frame is counted
              // before its present is made at all. What follows the swap
              // chain is the count of presents ([`presented`]).
@@ -187,7 +187,7 @@ index b42b510f87918c52a0eca5e95074d5ee4745875e..df905d84772545bf0d2f194c4e71d6c2
              #[cfg(feature = "diagnostics")]
              return Some(probe.is_some_and(|b| crate::capture::black(&b)));
              #[cfg(not(feature = "diagnostics"))]
-@@ -19247,6 +19332,12 @@ impl Host {
+@@ -19272,6 +19357,12 @@ impl Host {
                  ahead: Vec::new(),
                  hwnd,
                  meter: Meter::new(),
@@ -201,10 +201,10 @@ index b42b510f87918c52a0eca5e95074d5ee4745875e..df905d84772545bf0d2f194c4e71d6c2
          }
      }
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index bb65012c80f78aa4fd0b3a68de44462b718c8edb..ef355eff00fb4cee99bf298b725f11caf94feb97 100644
+index 60accf8d98680376411aebeb6e4096d2a4be750c..6012f016a1473c457bb80b8062f1e283b1768681 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
-@@ -81,6 +81,8 @@ pub mod fsr;
+@@ -82,6 +82,8 @@ pub mod fsr;
  mod fsrfg;
  mod mvfg;
  pub mod capture;

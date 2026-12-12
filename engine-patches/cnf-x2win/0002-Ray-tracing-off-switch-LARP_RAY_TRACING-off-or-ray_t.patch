@@ -1,4 +1,4 @@
-From 3c3da10143a76cd6c9693ff5b68ca6027c6104f1 Mon Sep 17 00:00:00 2001
+From 6f486f6d4b18750a631a5f33652624c52e9b2610 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 00:55:42 -0500
 Subject: [PATCH] Ray tracing off switch: LARP_RAY_TRACING=off or ray_tracing =
@@ -67,10 +67,10 @@ index 789fddd349f9e99d4d8a2df533e96bd6ae045366..85c35e71c38df7825f1b72abccd45a80
          key: "first_person",
          page: Page::Picture,
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index ef355eff00fb4cee99bf298b725f11caf94feb97..d08d6aaaa490cc8c52042bbf8cccc7a4e52dccf9 100644
+index 6012f016a1473c457bb80b8062f1e283b1768681..406396cab68cfeee5044c1c4df68e668568d19bd 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
-@@ -134,6 +134,7 @@ pub mod resource;
+@@ -135,6 +135,7 @@ pub mod resource;
  pub mod root;
  pub mod rootsize;
  mod rt;
@@ -149,10 +149,10 @@ index 0000000000000000000000000000000000000000..5ee38bdb215c79678249a722197afdbb
 +    }
 +}
 diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
-index ce3dc974bbfa682104fdccfb173d82d5b194db9b..f4b9a2acde70727eecf666bfc6b61aaa75db9a3a 100644
+index 385529d1ba5e71166c14652201e3ab483abdf5d8..197fccfcd9b91cdf99448465ad02e27f64eaea2a 100644
 --- a/crates/larp-gpu/src/rt.rs
 +++ b/crates/larp-gpu/src/rt.rs
-@@ -2105,6 +2105,9 @@ struct Job {
+@@ -2116,6 +2116,9 @@ struct Job {
  /// the scratch the title gave it ([`title_scratch`]).
  pub(crate) fn built(list: usize, count: u32, descs: *const u8) {
      let Some(ready) = ready() else { return };
@@ -162,7 +162,7 @@ index ce3dc974bbfa682104fdccfb173d82d5b194db9b..f4b9a2acde70727eecf666bfc6b61aaa
      C[C_CALL_BUILDS].fetch_add(1, Ordering::Relaxed);
      let count = u64::from(count.min(4096));
      // Every description's scratch address (+0x28): each build's range ends where the next of
-@@ -2222,6 +2225,9 @@ fn post_asks(d: u64) -> Vec<u64> {
+@@ -2233,6 +2236,9 @@ fn post_asks(d: u64) -> Vec<u64> {
  /// bits of the dehydrated leaves against the geometries' flags ([`leaf_flags`]).
  pub(crate) fn rehydrated(list: usize, count: u32, descs: *const u8, cpu: *const u64) {
      let Some(ready) = ready() else { return };
@@ -172,8 +172,8 @@ index ce3dc974bbfa682104fdccfb173d82d5b194db9b..f4b9a2acde70727eecf666bfc6b61aaa
      C[C_CALL_REHYDRATES].fetch_add(1, Ordering::Relaxed);
      #[cfg(not(feature = "diagnostics"))]
      let _ = cpu;
-@@ -2258,6 +2264,9 @@ pub(crate) fn rehydrated(list: usize, count: u32, descs: *const u8, cpu: *const
- /// its size fits the range the title gave it ([`placed`]).
+@@ -2269,6 +2275,9 @@ pub(crate) fn rehydrated(list: usize, count: u32, descs: *const u8, cpu: *const
+ /// destination, in its block, when its size fits the range the title gave it ([`placed`]).
  pub(crate) fn copied(list: usize, dest: u64, source: u64, mode: u32) {
      let Some(ready) = ready() else { return };
 +    if crate::rayswitch::off() {
@@ -182,7 +182,7 @@ index ce3dc974bbfa682104fdccfb173d82d5b194db9b..f4b9a2acde70727eecf666bfc6b61aaa
      const COMPACT: u32 = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_COMPACT.0 as u32;
      C[C_CALL_COPIES].fetch_add(1, Ordering::Relaxed);
      if mode != COMPACT && mode != D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_CLONE.0 as u32 {
-@@ -2724,6 +2733,14 @@ pub(crate) fn prebuild(inputs: u64, stream: u64) -> Option<[u64; 3]> {
+@@ -2741,6 +2750,14 @@ pub(crate) fn prebuild(inputs: u64, stream: u64) -> Option<[u64; 3]> {
          C[C_PREBUILD_CONSOLE].fetch_add(1, Ordering::Relaxed);
          return None;
      };

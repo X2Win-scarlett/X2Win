@@ -1,4 +1,4 @@
-From bb220ac8a1973bc89568f46c8c9b7bd0b9684542 Mon Sep 17 00:00:00 2001
+From d4e006d7739157420b2f76f08eca510c599fc1d7 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 07:26:03 -0500
 Subject: [PATCH] Settings: the target FPS warning lists its named choices too,

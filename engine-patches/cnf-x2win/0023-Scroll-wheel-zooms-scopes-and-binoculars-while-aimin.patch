@@ -1,4 +1,4 @@
-From e03286adb64a3c7d324b340f8f379d8b7d20c8f8 Mon Sep 17 00:00:00 2001
+From 13981559c69f922aa0d81a8f25a79d24b346ad9e Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 01:22:39 -0500
 Subject: [PATCH] Scroll wheel zooms scopes and binoculars while aiming
@@ -13,10 +13,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 51 insertions(+), 3 deletions(-)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 515b64b56b0a9eeb4cdda89c6747650556b31fe3..2b1233cf21b77ee24f33cd64549febd913f9fb06 100644
+index bb0aa9a7b16f0c8e7d9254d6c9dd8c36b4d1f680..31c1fd2bff5d562182876bb87fffc5842480b7d5 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -2473,6 +2473,29 @@ fn latch_held_keys(keys: &[KeyState], full: &Bindings, at_wheel: bool, in_seat:
+@@ -2476,6 +2476,29 @@ fn latch_held_keys(keys: &[KeyState], full: &Bindings, at_wheel: bool, in_seat:
      out
  }
  
@@ -46,7 +46,7 @@ index 515b64b56b0a9eeb4cdda89c6747650556b31fe3..2b1233cf21b77ee24f33cd64549febd9
  fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
      use larp_core::pad::PadControl as C;
      // Virtual keys of the mouse buttons, as `prompts::key_label` names them.
-@@ -4248,9 +4271,6 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -4387,9 +4410,6 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
          eval_buttons(&cfg, keys, mb, driving, cinematic, direct_active)
      };
  
@@ -56,7 +56,7 @@ index 515b64b56b0a9eeb4cdda89c6747650556b31fe3..2b1233cf21b77ee24f33cd64549febd9
      // Triggers: a mouse-button bind (e.g. `rt = Mouse4`) is read from the
      // mouse buttons; the hard LMB/RMB claims only stand while that trigger
      // is not itself bound to a mouse button and, in the pilot's seat, while no
-@@ -4295,6 +4315,19 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -4453,6 +4473,19 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
          );
      }
  
@@ -76,7 +76,7 @@ index 515b64b56b0a9eeb4cdda89c6747650556b31fe3..2b1233cf21b77ee24f33cd64549febd9
      // The world map's clicks (`crate::mapmouse`): short presses of A, B, X,
      // LB, RB and the triggers.
      let map = crate::mapmouse::pad();
-@@ -4397,6 +4430,21 @@ pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+@@ -4555,6 +4588,21 @@ pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
  mod tests {
      use super::*;
  

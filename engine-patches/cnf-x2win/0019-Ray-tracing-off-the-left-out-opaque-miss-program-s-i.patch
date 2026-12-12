@@ -1,4 +1,4 @@
-From d8f4adab1ea2e7bd2872ea3aff1861b793cc3c66 Mon Sep 17 00:00:00 2001
+From cf7ab949d5dbb33605e435bfb4282004726d9b76 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 19:18:15 -0500
 Subject: [PATCH] Ray tracing off: the left-out opaque miss program's image

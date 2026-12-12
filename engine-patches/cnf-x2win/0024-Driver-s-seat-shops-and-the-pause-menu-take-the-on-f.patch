@@ -1,4 +1,4 @@
-From 4132bf46a623223c000e4a263034a95913d6047d Mon Sep 17 00:00:00 2001
+From 8fb586551fc8c96a48f47448282ccf19575dac7c Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 02:15:10 -0500
 Subject: [PATCH] Driver's seat: shops and the pause menu take the on-foot keys
@@ -16,10 +16,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 27 insertions(+), 2 deletions(-)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 2b1233cf21b77ee24f33cd64549febd913f9fb06..b830db56bd380b3ccc2dd2199f13ad614b39c54a 100644
+index 31c1fd2bff5d562182876bb87fffc5842480b7d5..f22e9d8f8418c23f8b59eb8ee9e4130511c68b1d 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -4219,10 +4219,10 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -4355,10 +4355,10 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
      };
      // The driver's seat's own key set (X2Win, Darner's driving bindings): every key there
      // is that set's, and larp's keyboard driving keys stand aside.

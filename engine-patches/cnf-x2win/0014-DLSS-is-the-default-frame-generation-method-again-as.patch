@@ -1,4 +1,4 @@
-From e75a3862258d4bdd91841a3088193277597c3653 Mon Sep 17 00:00:00 2001
+From 05a03ad245759fc6dad427c282e0a88ad935b245 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 00:45:04 -0500
 Subject: [PATCH] DLSS is the default frame generation method again, as the

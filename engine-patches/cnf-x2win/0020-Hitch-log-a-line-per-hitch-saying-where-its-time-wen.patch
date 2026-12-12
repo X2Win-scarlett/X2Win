@@ -1,4 +1,4 @@
-From 4abdfeb72820c30524bffd459d7da54d705abe04 Mon Sep 17 00:00:00 2001
+From 3710967da4fe70109b5073901f4dbccd73801bae Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 19:43:41 -0500
 Subject: [PATCH] Hitch log: a line per hitch saying where its time went
@@ -824,10 +824,10 @@ index 0000000000000000000000000000000000000000..2c18ce147d12f1c47243e8d927f73475
 +    }
 +}
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index 809b0bea6d13144e8a10ede33d1d00ce56b3ea30..cb54e223744a8ab86e25725c59d75e7fe311d4f5 100644
+index a2dedcdb350a13d96965ea1dfbfecdcf1ad62c48..cb18d1d7cc5ceaa96a9a47dacd45ba3cfeddb7d5 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -8054,6 +8054,7 @@ fn relay_wait(why: usize, done: impl Fn(&Line) -> bool) {
+@@ -8061,6 +8061,7 @@ fn relay_wait(why: usize, done: impl Fn(&Line) -> bool) {
      LATE_STATS[12].fetch_add(us, Ordering::Relaxed);
      LATE_WAITED[why.min(10)].fetch_add(us, Ordering::Relaxed);
      SUBMISSION_US[1].fetch_add(us, Ordering::Relaxed);
@@ -835,7 +835,7 @@ index 809b0bea6d13144e8a10ede33d1d00ce56b3ea30..cb54e223744a8ab86e25725c59d75e7f
  }
  
  /// What the thread that lands flights fetches card copies' pieces with
-@@ -12449,7 +12450,9 @@ impl Host {
+@@ -12456,7 +12457,9 @@ impl Host {
                      writes.push((at, what, bytes, mark));
                  }
              }
@@ -846,7 +846,7 @@ index 809b0bea6d13144e8a10ede33d1d00ce56b3ea30..cb54e223744a8ab86e25725c59d75e7f
              submitting(0, 0);
              #[cfg(feature = "diagnostics")]
              crate::copystat::submission_ends(lock, before);
-@@ -12595,6 +12598,9 @@ impl Host {
+@@ -12602,6 +12605,9 @@ impl Host {
          let gpu = prepared.elapsed();
          SUBMISSION_US[0].fetch_add((prepared - started).as_micros() as u64, Ordering::Relaxed);
          SUBMISSION_US[1].fetch_add(gpu.as_micros() as u64, Ordering::Relaxed);
@@ -856,7 +856,7 @@ index 809b0bea6d13144e8a10ede33d1d00ce56b3ea30..cb54e223744a8ab86e25725c59d75e7f
          #[cfg(feature = "diagnostics")]
          crate::copystat::card_waited(gpu.as_micros() as u64, || {
              let pipelines: std::collections::BTreeSet<String> = runs
-@@ -19024,9 +19030,10 @@ impl Host {
+@@ -19049,9 +19055,10 @@ impl Host {
          // Streamline's frame generation (`crate::slfg`): the swap chain is
          // its own and generates at our present; larp's own stays out.
          let streamline = crate::slfg::live();
@@ -870,7 +870,7 @@ index 809b0bea6d13144e8a10ede33d1d00ce56b3ea30..cb54e223744a8ab86e25725c59d75e7f
              p.counted(frame);
              return Some(false);
          }
-@@ -19144,6 +19151,7 @@ impl Host {
+@@ -19169,6 +19176,7 @@ impl Host {
              }
              {
                  let _zone = larp_tracy::zone!("swap chain Present");
@@ -878,7 +878,7 @@ index 809b0bea6d13144e8a10ede33d1d00ce56b3ea30..cb54e223744a8ab86e25725c59d75e7f
                  let called = std::time::Instant::now();
                  if streamline {
                      crate::slfg::before_present(crate::reflex::presenting(), [width, height]);
-@@ -20161,8 +20169,11 @@ impl Host {
+@@ -20197,8 +20205,11 @@ impl Host {
              Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
          };
          let mut heap: Option<ID3D12Heap> = None;
@@ -892,7 +892,7 @@ index 809b0bea6d13144e8a10ede33d1d00ce56b3ea30..cb54e223744a8ab86e25725c59d75e7f
          let heap = match made.ok().and(heap) {
              Some(heap) => heap,
              None => {
-@@ -20232,9 +20243,11 @@ impl Host {
+@@ -20268,9 +20279,11 @@ impl Host {
              ..Default::default()
          };
          let mut buffer: Option<ID3D12Resource> = None;
@@ -908,10 +908,10 @@ index 809b0bea6d13144e8a10ede33d1d00ce56b3ea30..cb54e223744a8ab86e25725c59d75e7f
              Ok(()) => buffer,
              Err(e) => {
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index 9dab2c779408975734c742c0702aa35898d5e740..637b8cf001ce0853a0720bdba573e550f5fa6e52 100644
+index f769523bf850659998240b764b096416ea73a26d..00a98517bc41efcf1f0fff46a05556acb421fe8c 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
-@@ -162,6 +162,8 @@ mod texture;
+@@ -163,6 +163,8 @@ mod texture;
  mod titleviews;
  pub mod planes;
  mod stall;
@@ -1011,17 +1011,17 @@ index bca9a90291acafe15e59167ece8cd10784cada34..ee3091bcd330192dc79c23aa1a7d3bb5
      let d = host_desc(desc);
      const TARGET: u32 = 1;
 diff --git a/crates/larp-gpu/src/shader_cache.rs b/crates/larp-gpu/src/shader_cache.rs
-index af417b641c467074ba8c387c75d444adbcfc6829..1f1f4988137e2c8cd27036a69252e99b86c26cf2 100644
+index 1a331f20cd3ae79401b3af42ec0b3bd26a0b272b..dd48677814de125f5ed49f95d5bab7d9139f75ac 100644
 --- a/crates/larp-gpu/src/shader_cache.rs
 +++ b/crates/larp-gpu/src/shader_cache.rs
-@@ -149,6 +149,7 @@ fn translation(
+@@ -311,6 +311,7 @@ fn translation(
      id: &'static str,
-     translate: impl Fn(&[u8]) -> Result<HostShader, String> + Send + Sync,
- ) -> Result<HostShader, String> {
+     quad_masked: bool,
+ ) -> Result<(HostShader, NativeMeta), String> {
 +    let _hitch = crate::hitch::timed(crate::hitch::Sum::ShaderTranslate);
-     match CACHE.get() {
-         Some(cache) => cached(
-             cache,
+     let c = Container::parse(container).map_err(|e| e.to_string())?;
+     let hash64 = match full_hash {
+         Some(h) if c.raw.len() == container.len() => {
 diff --git a/crates/larp-gpu/src/stall.rs b/crates/larp-gpu/src/stall.rs
 index 469bbac24e4a6d84f67722fa59661058a7d580df..9a2472d5ac2dad21b172ed63831de3876b9b4991 100644
 --- a/crates/larp-gpu/src/stall.rs

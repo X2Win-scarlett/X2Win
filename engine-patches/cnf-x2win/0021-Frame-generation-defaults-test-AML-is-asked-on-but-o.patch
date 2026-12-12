@@ -1,4 +1,4 @@
-From 0dbb3c59033e959cbc50d363326d52ac1dcf56ca Mon Sep 17 00:00:00 2001
+From db5b1f38c5478954f4c2bbef4ae517c37b5ede02 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 19:45:52 -0500
 Subject: [PATCH] Frame generation defaults test: AML is asked on but only used

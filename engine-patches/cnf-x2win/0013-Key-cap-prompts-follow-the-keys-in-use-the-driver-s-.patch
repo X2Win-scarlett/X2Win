@@ -1,4 +1,4 @@
-From f1aa4ae0d847cc6fdc0ba923750a2c67f5ab5b1f Mon Sep 17 00:00:00 2001
+From ac2027ff565eeccf9816b2e48258402f7911168a Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 00:25:06 -0500
 Subject: [PATCH] Key-cap prompts follow the keys in use: the driver's seat's
@@ -71,10 +71,10 @@ index db86097ede0b103f7be285b9446227de14b84f5b..034be2c2c97f3b19ed2836bd9accf516
  
  fn key_caps_with_bound(
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index a935d88583b5fc99e2b0e4bf60748631d6897c23..9e2c56e57201b5e6c1cc72ca7f8ba22a90ddf8cd 100644
+index 8cca960bd6bd97cc687b9a5ceb4e634d7865fbc6..6a53bec5e323e0c40a3efd3fde2f58f9e618349c 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -2404,9 +2404,17 @@ pub(crate) fn reset_defaults() -> Result<PathBuf, String> {
+@@ -2407,9 +2407,17 @@ pub(crate) fn reset_defaults() -> Result<PathBuf, String> {
  /// keyboard fallback as well as mouse look.
  pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
      let cfg = load_config();
@@ -93,7 +93,7 @@ index a935d88583b5fc99e2b0e4bf60748631d6897c23..9e2c56e57201b5e6c1cc72ca7f8ba22a
  fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
      use larp_core::pad::PadControl as C;
      // Virtual keys of the mouse buttons, as `prompts::key_label` names them.
-@@ -2416,6 +2424,7 @@ fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+@@ -2419,6 +2427,7 @@ fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
      const VK_XBUTTON1: u8 = 0x05;
      const VK_XBUTTON2: u8 = 0x06;
  
@@ -101,7 +101,7 @@ index a935d88583b5fc99e2b0e4bf60748631d6897c23..9e2c56e57201b5e6c1cc72ca7f8ba22a
      // In the order `load_config` binds them, which puts a control's named
      // action (sprint, enter_vehicle, interact, ...) before its extra keys.
      let keys = |bit: u32| -> Vec<u8> {
-@@ -2477,8 +2486,9 @@ fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+@@ -2480,8 +2489,9 @@ fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
          (C::LeftStick, keys(LEFT_STICK)),
          (C::RightStick, then_mouse(keys(RIGHT_STICK), VK_MBUTTON)),
          // The mouse buttons are the triggers first (`mnk_pad`): aim and shoot.
@@ -113,7 +113,7 @@ index a935d88583b5fc99e2b0e4bf60748631d6897c23..9e2c56e57201b5e6c1cc72ca7f8ba22a
          (C::LeftStickUp, cfg.move_up.clone()),
          (C::LeftStickDown, cfg.move_down.clone()),
          (C::LeftStickLeft, cfg.move_left.clone()),
-@@ -4109,6 +4119,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -4245,6 +4255,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
      // The driver's seat's own key set (X2Win, Darner's driving bindings): every key there
      // is that set's, and larp's keyboard driving keys stand aside.
      let at_wheel = seat == crate::vehicle::Seat::Driver && cfg.at_wheel.is_some();

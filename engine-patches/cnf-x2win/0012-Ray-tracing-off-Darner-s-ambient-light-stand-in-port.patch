@@ -1,4 +1,4 @@
-From e2860364c34ee7bd171f44f441fe043d36464bf9 Mon Sep 17 00:00:00 2001
+From 839e6354d41133303f2828211b5ba96daa899748 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 00:08:16 -0500
 Subject: [PATCH] Ray tracing off: Darner's ambient light stand-in, ported
@@ -2127,7 +2127,7 @@ index f19de34493c7ce4fd007d720889b11780c1d9449..696df705bccd9c55aa1d1d8f97920884
 +    }
 +}
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index dfdca4442094308d999716b5e904e18a7bb19686..9dab2c779408975734c742c0702aa35898d5e740 100644
+index 88eec75fec500be47e397016ac4c0bb5673122eb..f769523bf850659998240b764b096416ea73a26d 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
 @@ -40,6 +40,8 @@ pub mod framewaits;
@@ -2140,29 +2140,29 @@ index dfdca4442094308d999716b5e904e18a7bb19686..9dab2c779408975734c742c0702aa358
  mod texheap;
  mod barriers;
 diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
-index a8fa9c6e3a0ea77053eae701741f857737828ef6..90c1099ecbbd9c36efdfe439e8b7217973724037 100644
+index f4ec0f0d4952a26f3723e66bec1779215d0c68ce..ff1b9127dbf2e7d1e85c6593762302f3b51912cc 100644
 --- a/crates/larp-gpu/src/pipeline.rs
 +++ b/crates/larp-gpu/src/pipeline.rs
-@@ -61,6 +61,8 @@ pub(crate) struct Shader {
-     /// The first 8 bytes of its BLAKE3, as logged.
+@@ -62,6 +62,8 @@ pub(crate) struct Shader {
      pub(crate) hash: String,
+     blake3: [u8; 32],
      container: Arc<[u8]>,
 +    /// Its part in the stand-in for the indirect light (`crate::ambient`).
 +    pub(crate) ambient: Option<crate::ambient::Role>,
      translated: OnceLock<Option<Translated>>,
      /// A pixel program's quad mask variant ([`Shader::quad_translated`]).
      quad: OnceLock<Option<Translated>>,
-@@ -114,6 +116,7 @@ fn shader_hashed(stage: &'static str, bytes: &[u8], full: blake3::Hash) -> Arc<S
-                 stage,
+@@ -116,6 +118,7 @@ fn shader_hashed(stage: &'static str, bytes: &[u8], full: blake3::Hash) -> Arc<S
                  hash: full.to_hex()[..16].to_owned(),
+                 blake3: *full.as_bytes(),
                  container: Arc::from(bytes),
 +                ambient: (stage == "compute").then(|| crate::ambient::role(bytes)).flatten(),
                  translated: OnceLock::new(),
                  quad: OnceLock::new(),
                  unreplaced: OnceLock::new(),
-@@ -455,6 +458,7 @@ pub(crate) fn quad_mask_stage(first: &Shader, fallback: bool) -> Option<Arc<Shad
-             if fallback { "-fallback" } else { "" }
+@@ -460,6 +463,7 @@ pub(crate) fn quad_mask_stage(first: &Shader, fallback: bool) -> Option<Arc<Shad
          ),
+         blake3: [0; 32],
          container: Arc::from([]),
 +        ambient: None,
          translated,

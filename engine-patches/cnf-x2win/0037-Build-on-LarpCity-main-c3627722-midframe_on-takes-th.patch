@@ -1,0 +1,26 @@
+From 5c5aa22babf8731d9903280bc8c14a8d9e45b274 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 10:14:19 -0500
+Subject: [PATCH] Build on LarpCity main c3627722: midframe_on takes the host
+ (#6151)
+
+Upstream now decides the midpoint pacer from the driver's graphics queue count; the Suite path that disarms it passes the host too.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/dlssfg.rs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index 2334055fa9a945fb4e04a5a80dfffdccfde965dc..436391eab9228f41ba8b9f1310c74d5c6d76528d 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -3394,7 +3394,7 @@ fn present_xfg(
+     RESETS.fetch_add(u64::from(reset), Relaxed);
+     GENERATED[generator.index()].fetch_add(plan.moments.len() as u64, Relaxed);
+     crate::host::frames_generated();
+-    if midframe_on() {
++    if midframe_on(host) {
+         // The midpoint pacer is for DLSS's order (a generated picture now, the title's last); the plan's pictures
+         // keep their own moments, so it is not armed here.
+         MIDFRAME_LISTS.store(0, Relaxed);

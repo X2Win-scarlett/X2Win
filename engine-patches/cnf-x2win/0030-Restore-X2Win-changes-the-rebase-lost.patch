@@ -1,4 +1,4 @@
-From b378c98310ba74af5fdcf07849a37591c896f49a Mon Sep 17 00:00:00 2001
+From 832cf1fed1975973bf0937ba7c55680323bfa58b Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 07:23:42 -0500
 Subject: [PATCH] Restore X2Win changes the rebase lost
@@ -18,10 +18,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  3 files changed, 19 insertions(+), 8 deletions(-)
 
 diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
-index 88d71efc381eb2ee173016798405562e1c602c0c..9d5393f5e6a4395b70b9900e79656db93a87960e 100644
+index 89f245cdefee520ca63d50ccade94c796513d4e8..95c52ec85f7d71f832a3df70f3b4dd1a62d4e076 100644
 --- a/crates/larp-gpu/src/dlssfg.rs
 +++ b/crates/larp-gpu/src/dlssfg.rs
-@@ -3358,6 +3358,13 @@ fn present_xfg(
+@@ -3393,6 +3393,13 @@ fn present_xfg(
      p.anew = false;
      RESETS.fetch_add(u64::from(reset), Relaxed);
      GENERATED[generator.index()].fetch_add(plan.moments.len() as u64, Relaxed);
@@ -36,10 +36,10 @@ index 88d71efc381eb2ee173016798405562e1c602c0c..9d5393f5e6a4395b70b9900e79656db9
      let as_shown = |which: Option<usize>| which.map_or(Shown::Kept, Shown::Generated);
      let mut order = plan.shown.iter();
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 5749bb6d3e6d2daf1007c150acc0d9ee280cac24..64738c84c963e7129b7dcfe2ac0853642fcd6086 100644
+index 29f0ce54082242d53f501b5b0d473320b866c201..bcd41e8ebf55f972fb019add81d302c5caa7d7b6 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -1691,7 +1691,10 @@ fn mutate_and_save(f: impl FnOnce(&mut LiveStore)) -> Result<PathBuf, String> {
+@@ -1694,7 +1694,10 @@ fn mutate_and_save(f: impl FnOnce(&mut LiveStore)) -> Result<PathBuf, String> {
      let (path, text, loaded) = {
          let mut guard = store().lock().unwrap_or_else(|e| e.into_inner());
          f(&mut guard);
@@ -51,7 +51,7 @@ index 5749bb6d3e6d2daf1007c150acc0d9ee280cac24..64738c84c963e7129b7dcfe2ac085364
          sync_atomics(&guard);
          (guard.path.clone(), guard.raw_text.clone(), guard.loaded_from_disk)
      };
-@@ -4341,7 +4344,8 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -4499,7 +4502,8 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
      // One notch a poll (`wheel_press`); not aiming, upstream's scroll (LB / RB in a radial
      // wheel when `wheel_radial_panels` is on).
      let wheel = wheel_press();

@@ -1,4 +1,4 @@
-From b2e3a418c0c7db50cff3fbbf59b7d370aa18e033 Mon Sep 17 00:00:00 2001
+From de5e5ce1d9415d4d55917ac597e2527d090300cb Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 21:39:39 -0500
 Subject: [PATCH] Frame generation: the Suite, SMFG and SMAI methods present
@@ -22,7 +22,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 226 insertions(+), 10 deletions(-)
 
 diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
-index 24f9f0e5fd373652f799b7701b53c9e8c1f0513c..69cae71b7c0068142a03f8d953692d23d54f04cb 100644
+index a2657c54878e31a2e2d12c2e8384617ca47f6a57..98188105b3f115124f6f61ff591bf00b21ece4eb 100644
 --- a/crates/larp-gpu/src/dlssfg.rs
 +++ b/crates/larp-gpu/src/dlssfg.rs
 @@ -143,10 +143,13 @@ pub enum Generator {
@@ -175,7 +175,7 @@ index 24f9f0e5fd373652f799b7701b53c9e8c1f0513c..69cae71b7c0068142a03f8d953692d23
  }
  
  /// NGX's feature and the map it is evaluated with.
-@@ -2318,6 +2341,17 @@ fn make_feature(list: &ID3D12GraphicsCommandList, made: Made) -> Option<Feature>
+@@ -2353,6 +2376,17 @@ fn make_feature(list: &ID3D12GraphicsCommandList, made: Made) -> Option<Feature>
                  None
              }
          },
@@ -193,7 +193,7 @@ index 24f9f0e5fd373652f799b7701b53c9e8c1f0513c..69cae71b7c0068142a03f8d953692d23
      };
      memory("right after the frame generation feature is made");
      let of = of?;
-@@ -2350,6 +2384,13 @@ fn make_feature(list: &ID3D12GraphicsCommandList, made: Made) -> Option<Feature>
+@@ -2385,6 +2419,13 @@ fn make_feature(list: &ID3D12GraphicsCommandList, made: Made) -> Option<Feature>
              generated_each = generated_each(),
              "MVFG frame generation: context made"
          ),
@@ -207,7 +207,7 @@ index 24f9f0e5fd373652f799b7701b53c9e8c1f0513c..69cae71b7c0068142a03f8d953692d23
      }
      Some(Feature { of, made_for: made })
  }
-@@ -2854,6 +2895,14 @@ pub(crate) fn present(
+@@ -2889,6 +2930,14 @@ pub(crate) fn present(
      if plain {
          return aside(p, &STEPPED_ASIDE);
      }
@@ -222,7 +222,7 @@ index 24f9f0e5fd373652f799b7701b53c9e8c1f0513c..69cae71b7c0068142a03f8d953692d23
      let Some(inputs) = inputs else { return aside(p, &NO_INPUTS) };
      let Some(view) = inputs.camera.as_ref().and_then(|camera| View::of(camera, &inputs)) else {
          static SAID: AtomicBool = AtomicBool::new(false);
-@@ -2892,7 +2941,7 @@ pub(crate) fn present(
+@@ -2927,7 +2976,7 @@ pub(crate) fn present(
          picture,
          render: inputs.render,
          flags: match generator {
@@ -231,7 +231,7 @@ index 24f9f0e5fd373652f799b7701b53c9e8c1f0513c..69cae71b7c0068142a03f8d953692d23
              Generator::Fsr | Generator::Ditto => {
                  crate::fsrfg::flags(inputs.depth_inverted, inputs.vectors_jittered, inputs.vectors_at_output, format)
              }
-@@ -3050,6 +3099,8 @@ pub(crate) fn present(
+@@ -3085,6 +3134,8 @@ pub(crate) fn present(
                          };
                          failure = context.generate(list, &frame).err();
                      }
@@ -240,7 +240,7 @@ index 24f9f0e5fd373652f799b7701b53c9e8c1f0513c..69cae71b7c0068142a03f8d953692d23
                  }
                  let to_show: Vec<_> = pictures
                      .generated
-@@ -3094,7 +3145,7 @@ pub(crate) fn present(
+@@ -3129,7 +3180,7 @@ pub(crate) fn present(
              if eval_invalid_param {
                  warn_if_dlss_version_mismatch();
              }
@@ -249,7 +249,7 @@ index 24f9f0e5fd373652f799b7701b53c9e8c1f0513c..69cae71b7c0068142a03f8d953692d23
              if !SAID[generator.index()].swap(true, Relaxed) {
                  tracing::error!(
                      "{} frame generation: {why}; the frame is presented as it is (said once; counted)",
-@@ -3156,6 +3207,170 @@ pub(crate) fn present(
+@@ -3191,6 +3242,170 @@ pub(crate) fn present(
      true
  }
  
@@ -420,7 +420,7 @@ index 24f9f0e5fd373652f799b7701b53c9e8c1f0513c..69cae71b7c0068142a03f8d953692d23
  /// The swap chain's buffers are about to be made again: nothing of ours
  /// waits to be shown, and no list of ours that names a buffer still runs.
  pub(crate) fn before_resize() {
-@@ -4305,6 +4520,7 @@ mod card_time_tests {
+@@ -4340,6 +4555,7 @@ mod card_time_tests {
              "layer: FSR frame generation",
              "layer: MVFG frame generation",
              "layer: DittoSR frame generation",

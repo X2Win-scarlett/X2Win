@@ -1,4 +1,4 @@
-From 4dc245f7e2d9795f0baa60ffdbbb88b651caa07f Mon Sep 17 00:00:00 2001
+From 264172fc55227d91c6e08683be4c373d0bb7fe8e Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 23:28:17 -0500
 Subject: [PATCH] SMAI is the default frame generation method, as the player

@@ -1,4 +1,4 @@
-From 2b3500e169af8bec6525c90fc4295f80a95d1481 Mon Sep 17 00:00:00 2001
+From 27208cd461511fa36e4a2a6593157e3a041dc7ff Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 21:01:37 -0500
 Subject: [PATCH] Frame generation ported natively: Suite, SMFG and SMAI
@@ -42,10 +42,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 crates/larp-gpu/src/xfg/suite.rs
 
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index d08d6aaaa490cc8c52042bbf8cccc7a4e52dccf9..dfdca4442094308d999716b5e904e18a7bb19686 100644
+index 406396cab68cfeee5044c1c4df68e668568d19bd..88eec75fec500be47e397016ac4c0bb5673122eb 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
-@@ -72,6 +72,7 @@ pub mod tableslots;
+@@ -73,6 +73,7 @@ pub mod tableslots;
  pub mod bvh;
  pub mod dlss;
  pub mod dlssfg;
@@ -6426,10 +6426,10 @@ index 0000000000000000000000000000000000000000..7a858d9400e496e2d8e63bf01d9f8f52
 +    }
 +}
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 9fc1b9084f3be9cf4ae1a98bfe21cd1c69004b93..98e7320c7fda4bf70a86b59f0cd5be6506c84c2b 100644
+index ec3e475ad83da59bc667e3237678961725643307..4c21c7f29d8e11e2ae1885d6a46e5e2efe5d502a 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -3498,6 +3498,8 @@ pub fn handle_window_message(
+@@ -3501,6 +3501,8 @@ pub fn handle_window_message(
                  add_raw_motion(dx, dy);
                  if dx != 0 || dy != 0 {
                      crate::vehicle::note_mouse_motion();

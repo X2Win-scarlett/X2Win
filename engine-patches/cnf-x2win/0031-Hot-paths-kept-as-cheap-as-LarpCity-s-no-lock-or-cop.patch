@@ -1,4 +1,4 @@
-From 3d1d1cef2102d3fc3d2f6a7432ec8d756504659d Mon Sep 17 00:00:00 2001
+From 28d5ae68ef68ae4102fffa5408138cc4a965ba53 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 21:48:56 -0500
 Subject: [PATCH] Hot paths kept as cheap as LarpCity's: no lock or copy per
@@ -68,10 +68,10 @@ index 2f3c678fc73188a37752ec96e4adfca8b083743a..b707b730949fef34dca1200153d38867
              && !(layer == crate::ambient::MISS_OPAQUE || (alpha_too && layer == crate::ambient::MISS_ALPHA))
          {
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 64738c84c963e7129b7dcfe2ac0853642fcd6086..912a3944f28cb404dbf2032432ce340b794a66ba 100644
+index bcd41e8ebf55f972fb019add81d302c5caa7d7b6..9c41dcf038ec4ef7e01e2903d24349b1f8df79a0 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -2434,7 +2434,17 @@ fn generic_vk(vk: u8) -> u8 {
+@@ -2437,7 +2437,17 @@ fn generic_vk(vk: u8) -> u8 {
  /// bound to the same control in the new set until it is released, or for nothing when the
  /// new set has no key for that control. `full` is the on-foot set, its `at_wheel` the driving
  /// one; outside the driver's seat, or with one set, the keys pass as they are.
@@ -90,7 +90,7 @@ index 64738c84c963e7129b7dcfe2ac0853642fcd6086..912a3944f28cb404dbf2032432ce340b
      // (the set the keys were last read with in the seat, `None` out of it: true = driving;
      // the latched keys; the set they belong to). Getting in latches nothing: only a menu
      // opening or closing in the seat does.
-@@ -2442,7 +2452,7 @@ fn latch_held_keys(keys: &[KeyState], full: &Bindings, at_wheel: bool, in_seat:
+@@ -2445,7 +2455,7 @@ fn latch_held_keys(keys: &[KeyState], full: &Bindings, at_wheel: bool, in_seat:
      let mut l = LATCH.lock().unwrap_or_else(|e| e.into_inner());
      let Some(wheel) = full.at_wheel.as_deref().filter(|_| in_seat) else {
          *l = (None, Vec::new(), at_wheel);
@@ -99,7 +99,7 @@ index 64738c84c963e7129b7dcfe2ac0853642fcd6086..912a3944f28cb404dbf2032432ce340b
      };
      if l.0.is_none() {
          *l = (Some(at_wheel), Vec::new(), at_wheel);
-@@ -2454,7 +2464,7 @@ fn latch_held_keys(keys: &[KeyState], full: &Bindings, at_wheel: bool, in_seat:
+@@ -2457,7 +2467,7 @@ fn latch_held_keys(keys: &[KeyState], full: &Bindings, at_wheel: bool, in_seat:
      }
      l.1.retain(|&vk| keys.iter().any(|k| k.virtual_key == vk));
      if l.1.is_empty() || l.2 == at_wheel {
@@ -108,7 +108,7 @@ index 64738c84c963e7129b7dcfe2ac0853642fcd6086..912a3944f28cb404dbf2032432ce340b
      }
      let (from, to) = if l.2 { (wheel, full) } else { (full, wheel) };
      let (from, to) = (bound_keys_of(from), bound_keys_of(to));
-@@ -2474,7 +2484,7 @@ fn latch_held_keys(keys: &[KeyState], full: &Bindings, at_wheel: bool, in_seat:
+@@ -2477,7 +2487,7 @@ fn latch_held_keys(keys: &[KeyState], full: &Bindings, at_wheel: bool, in_seat:
              out.push(KeyState { virtual_key: v, ..*k });
          }
      }
@@ -117,7 +117,7 @@ index 64738c84c963e7129b7dcfe2ac0853642fcd6086..912a3944f28cb404dbf2032432ce340b
  }
  
  /// How long one notch of the wheel holds the D-pad's up or down while aiming (zoom).
-@@ -2505,7 +2515,7 @@ fn wheel_buttons(wheel: i32, aiming: bool, now_us: u64) -> u32 {
+@@ -2508,7 +2518,7 @@ fn wheel_buttons(wheel: i32, aiming: bool, now_us: u64) -> u32 {
  fn log_prompt_keys(cfg: &Bindings, at_wheel: bool) {
      static SEEN: [std::sync::atomic::AtomicBool; 2] =
          [std::sync::atomic::AtomicBool::new(false), std::sync::atomic::AtomicBool::new(false)];

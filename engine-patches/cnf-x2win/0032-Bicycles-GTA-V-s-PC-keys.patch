@@ -1,4 +1,4 @@
-From 65c5f4c98adfe2ecfed86403203dc511641f1331 Mon Sep 17 00:00:00 2001
+From 7d65df590613d3b783ff3eb0e8a568bd62b571f2 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 21:56:49 -0500
 Subject: [PATCH] Bicycles: GTA V's PC keys
@@ -13,10 +13,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 13 insertions(+), 2 deletions(-)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 912a3944f28cb404dbf2032432ce340b794a66ba..59f1698cc1de48ffa87f07de3d8ec146ec8399c3 100644
+index 9c41dcf038ec4ef7e01e2903d24349b1f8df79a0..bb01b17e51372c185a46c9a1af8bd0ce73541705 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -3803,6 +3803,14 @@ fn lb_key_held(cfg: &Bindings, keys: &[KeyState], mb: u32) -> bool {
+@@ -3806,6 +3806,14 @@ fn lb_key_held(cfg: &Bindings, keys: &[KeyState], mb: u32) -> bool {
          .any(|&(vk, bit)| bit == LEFT_SHOULDER && bound_vk_held(keys, mb, vk))
  }
  
@@ -31,7 +31,7 @@ index 912a3944f28cb404dbf2032432ce340b794a66ba..59f1698cc1de48ffa87f07de3d8ec146
  fn eval_buttons(
      cfg: &Bindings,
      keys: &[KeyState],
-@@ -3852,12 +3860,15 @@ fn eval_buttons(
+@@ -3855,12 +3863,15 @@ fn eval_buttons(
              buttons |= X;
          }
      }

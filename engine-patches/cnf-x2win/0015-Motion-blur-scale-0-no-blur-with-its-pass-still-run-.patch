@@ -1,4 +1,4 @@
-From cf54118a1240c1a24ef15ba88acd6d2f9f94e8ba Mon Sep 17 00:00:00 2001
+From f315a840fba738ffe2c601b30a46959cecd576d0 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 00:49:15 -0500
 Subject: [PATCH] Motion blur scale 0: no blur with its pass still run (Motion

@@ -1,4 +1,4 @@
-From 3ace6f71fa76cdc75e9bbf8efe1f6e3141da72c7 Mon Sep 17 00:00:00 2001
+From 3620a9d0c815ae9a7d964341ab631c216285904b Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 16:17:49 -0500
 Subject: [PATCH] Car menus take the on-foot keys; reflection estimate opt-in
@@ -68,10 +68,10 @@ index ee75761a4155cc3f97ec040ddb77f53cca9f3334..644d5227accc06517ca9da5bf9186caa
          assert!(!estimated_from(Some(OsStr::new(" 0 "))));
      }
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 9e2c56e57201b5e6c1cc72ca7f8ba22a90ddf8cd..ad220a220fe839c6a1ec5ea04ef297902941044a 100644
+index 6a53bec5e323e0c40a3efd3fde2f58f9e618349c..6329e0de7fc510f0087df833c2fb2d9910b9dffe 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -3972,6 +3972,25 @@ fn apply_flight_overrides(
+@@ -4108,6 +4108,25 @@ fn apply_flight_overrides(
      }
  }
  
@@ -97,7 +97,7 @@ index 9e2c56e57201b5e6c1cc72ca7f8ba22a90ddf8cd..ad220a220fe839c6a1ec5ea04ef29790
  /// Of a key axis and a mouse axis, the one pushed further.
  fn stronger(key: f32, mouse: f32) -> f32 {
      if mouse.abs() > key.abs() { mouse } else { key }
-@@ -4104,6 +4123,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -4240,6 +4259,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
      MAP_OPEN_HINT.store(map_open, Ordering::Relaxed);
      LAST_MAP_POLL_US.store(super::now(), Ordering::Release);
      let wheel_open = crate::mousehook::refresh_radial_wheel_cache();
@@ -105,7 +105,7 @@ index 9e2c56e57201b5e6c1cc72ca7f8ba22a90ddf8cd..ad220a220fe839c6a1ec5ea04ef29790
  
      let mb = polled_mouse_buttons(captured);
  
-@@ -4118,13 +4138,20 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -4254,13 +4274,20 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
      };
      // The driver's seat's own key set (X2Win, Darner's driving bindings): every key there
      // is that set's, and larp's keyboard driving keys stand aside.

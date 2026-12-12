@@ -1,4 +1,4 @@
-From b077cb674f90047193900bbdf8f4fcb34393f315 Mon Sep 17 00:00:00 2001
+From 69e74fe463fb49ad53cee34b8895fc79e372e451 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 01:10:22 -0500
 Subject: [PATCH] Driver's seat: a key held when the key set changes keeps its
@@ -16,10 +16,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 87 insertions(+)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 2c7af369727977c8cfee251409451b96aa98604c..515b64b56b0a9eeb4cdda89c6747650556b31fe3 100644
+index 4db1bb630691d734154aee142f6a18deae7eb5aa..bb0aa9a7b16f0c8e7d9254d6c9dd8c36b4d1f680 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -2415,6 +2415,64 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+@@ -2418,6 +2418,64 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
  /// sample found: the prompts ([`bound_keys`]) show its keys.
  static AT_WHEEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
  
@@ -84,7 +84,7 @@ index 2c7af369727977c8cfee251409451b96aa98604c..515b64b56b0a9eeb4cdda89c67476505
  fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
      use larp_core::pad::PadControl as C;
      // Virtual keys of the mouse buttons, as `prompts::key_label` names them.
-@@ -4151,10 +4209,16 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -4287,10 +4345,16 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
              if at_wheel { "the driving set" } else { "the on-foot set (a wheel, the phone or the map is open)" }
          );
      }
@@ -101,7 +101,7 @@ index 2c7af369727977c8cfee251409451b96aa98604c..515b64b56b0a9eeb4cdda89c67476505
      let driving = !at_wheel
          && !(menu_in_car && cfg.at_wheel.is_some())
          && crate::vehicle::keyboard_driving()
-@@ -4333,6 +4397,29 @@ pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+@@ -4491,6 +4555,29 @@ pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
  mod tests {
      use super::*;
  

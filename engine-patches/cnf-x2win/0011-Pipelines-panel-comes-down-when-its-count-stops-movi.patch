@@ -1,4 +1,4 @@
-From 39a1930c5f947078ef7430eb6cdb22193848ba8d Mon Sep 17 00:00:00 2001
+From 0e44ee81d1c2303695902c8c13696186c0075564 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 00:02:12 -0500
 Subject: [PATCH] Pipelines panel comes down when its count stops moving for 3
@@ -12,7 +12,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 16 insertions(+), 1 deletion(-)
 
 diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
-index 7fdb7b727fa97a7dae775e34ce98326c5727bf2d..2f7fca330dfee98710aef46cdaccb33eaf494e93 100644
+index 391d3479b0fc59e33175c161603be160f04b9abd..cbafd6cf832d20f4ac9bacc75d3a5e9004b30bc5 100644
 --- a/crates/larp-gpu/src/pipeline/make.rs
 +++ b/crates/larp-gpu/src/pipeline/make.rs
 @@ -2343,6 +2343,11 @@ fn progress() {
@@ -45,9 +45,9 @@ index 7fdb7b727fa97a7dae775e34ce98326c5727bf2d..2f7fca330dfee98710aef46cdaccb33e
                  shown = Some((made, of, counts));
                  crate::overlay::show_at_top(progress_panel(made, of, counts));
              }
-@@ -4439,6 +4453,7 @@ mod tests {
-             stage,
+@@ -4451,6 +4465,7 @@ mod tests {
              hash: name.to_owned(),
+             blake3: [0; 32],
              container: Default::default(),
 +            ambient: None,
              translated: OnceLock::new(),

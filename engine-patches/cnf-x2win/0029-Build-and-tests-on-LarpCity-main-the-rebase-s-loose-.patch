@@ -1,4 +1,4 @@
-From 2aacb43079ad1b16673b448850d61c6fc094d8d5 Mon Sep 17 00:00:00 2001
+From 53f10d0cddf23e01fe9165586505f4405a2228fc Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 06:09:18 -0500
 Subject: [PATCH] Build and tests on LarpCity main: the rebase's loose ends
@@ -35,7 +35,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  19 files changed, 154 insertions(+), 20 deletions(-)
 
 diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
-index 69cae71b7c0068142a03f8d953692d23d54f04cb..88d71efc381eb2ee173016798405562e1c602c0c 100644
+index 98188105b3f115124f6f61ff591bf00b21ece4eb..89f245cdefee520ca63d50ccade94c796513d4e8 100644
 --- a/crates/larp-gpu/src/dlssfg.rs
 +++ b/crates/larp-gpu/src/dlssfg.rs
 @@ -223,7 +223,8 @@ fn not_prepared(generator: Generator) -> String {
@@ -62,10 +62,10 @@ index 68d439447bb6c6c83287d4e143df21e08091eeed..2f3c678fc73188a37752ec96e4adfca8
          let len = u64::from(stride) * u64::from(max.max(1));
          let Some(args) = self.memo.find(arguments, len, Asker::Indirect) else {
 diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
-index 90c1099ecbbd9c36efdfe439e8b7217973724037..ba6f110a92ad4cc9eb0b94e2503852050ae81433 100644
+index ff1b9127dbf2e7d1e85c6593762302f3b51912cc..a1bb23b528d8a6eb046d93bbb3ec6fd84705d4fa 100644
 --- a/crates/larp-gpu/src/pipeline.rs
 +++ b/crates/larp-gpu/src/pipeline.rs
-@@ -317,6 +317,7 @@ impl Shader {
+@@ -339,6 +339,7 @@ impl Shader {
              quad: OnceLock::new(),
              unreplaced: fallback,
              unreplaced_quad: OnceLock::new(),
@@ -74,10 +74,10 @@ index 90c1099ecbbd9c36efdfe439e8b7217973724037..ba6f110a92ad4cc9eb0b94e250385205
      }
  
 diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
-index 2f7fca330dfee98710aef46cdaccb33eaf494e93..8a2ca657c45bab12cfc79f2bb7cf12a0ee651ce0 100644
+index cbafd6cf832d20f4ac9bacc75d3a5e9004b30bc5..aeceb45214fdf77ad25b1418c42bb6bda69ebffa 100644
 --- a/crates/larp-gpu/src/pipeline/make.rs
 +++ b/crates/larp-gpu/src/pipeline/make.rs
-@@ -4490,6 +4490,7 @@ mod tests {
+@@ -4503,6 +4503,7 @@ mod tests {
              quad: OnceLock::new(),
              unreplaced: OnceLock::new(),
              unreplaced_quad: OnceLock::new(),
@@ -86,7 +86,7 @@ index 2f7fca330dfee98710aef46cdaccb33eaf494e93..8a2ca657c45bab12cfc79f2bb7cf12a0
      }
  
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 7df3b34d36da7368191cdb95876a6cc9d3b8f1d4..5749bb6d3e6d2daf1007c150acc0d9ee280cac24 100644
+index 5f423da3917a88d2453e678b099c32d351dc91c6..29f0ce54082242d53f501b5b0d473320b866c201 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
 @@ -1228,10 +1228,11 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
