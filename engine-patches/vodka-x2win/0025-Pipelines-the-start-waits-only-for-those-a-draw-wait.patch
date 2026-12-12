@@ -1,0 +1,419 @@
+From c2a6f71fcb265a3e7d5f165ca67c86dd708e37ac Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 02:34:55 -0500
+Subject: [PATCH] Pipelines: the start waits only for those a draw waits for or
+ a run drew
+
+The menu's hold and the render phases' fence waited for every queued
+pipeline. The second start of 0.6.1 held its menu 9.4 minutes: of 94,753
+made, 78,523 were passed over with a blob and 12,929 kept; the other 3,301
+were made for their blob alone, mostly quad mask variants (3,495 more than
+the first start) and depth-tested geometry no run had drawn. Draws never
+wait for those where the title's watchdog is fed: a variant's draws use
+its base meanwhile, the geometry's are left out until it is made.
+
+Now each queued pipeline holds the start (HELD_FOR) only if a draw would
+wait for it, or an earlier run drew it, so the world still shows whole
+from its first frame. The others go to a last lane and are made beside
+the title, on the in-world workers. A first run (no list) keeps the fence
+waiting for all. LARP_HOLD_FOR_ALL=1 brings the old wait back.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/pipeline/make.rs | 185 ++++++++++++++++++++++++---
+ 1 file changed, 170 insertions(+), 15 deletions(-)
+
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb64fbfcb34 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -227,6 +227,10 @@ pub(crate) struct Pending {
+     /// ([`Pending::make`]): the title's creation of it queues it no more
+     /// ([`queue`]), the first draw or dispatch with it does.
+     warmed: AtomicBool,
++    /// X2Win: counted in [`HELD_FOR`] for its time in the queue (set when it
++    /// is queued, [`Queue::push`]; taken when it is made): the start's hold
++    /// and the render phases' fence wait for it ([`holds_start`]).
++    holds: AtomicBool,
+     /// Draws and dispatches dropped while it was being made: how many, the
+     /// first and the last frame ([`note_dropped`]).
+     #[cfg(feature = "diagnostics")]
+@@ -275,6 +279,7 @@ impl Pending {
+             key,
+             asked: AtomicU64::new(u64::MAX),
+             warmed: AtomicBool::new(false),
++            holds: AtomicBool::new(false),
+             #[cfg(feature = "diagnostics")]
+             dropped: Mutex::new(None),
+             base: None,
+@@ -294,6 +299,7 @@ impl Pending {
+             key: quad_key(&base.key),
+             asked: AtomicU64::new(u64::MAX),
+             warmed: AtomicBool::new(false),
++            holds: AtomicBool::new(false),
+             #[cfg(feature = "diagnostics")]
+             dropped: Mutex::new(None),
+             base: Some(base.clone()),
+@@ -660,6 +666,16 @@ const WAIT_BUDGET: Duration = Duration::from_millis(500);
+ /// Pipelines queued and not made yet.
+ static WAITING: AtomicU64 = AtomicU64::new(0);
+ 
++/// X2Win: of [`WAITING`], those a draw or dispatch would wait for, and those
++/// drawn in an earlier run ([`holds_start`]). The start's hold
++/// ([`progress`]), the render phases' fence ([`wait_until_all_made`]) and the
++/// progress banner go by these; the others are made beside the title, after
++/// them ([`Queue::background`]).
++static HELD_FOR: AtomicU64 = AtomicU64::new(0);
++
++/// Of [`FINISHED`], those that were counted in [`HELD_FOR`] (the banner's count).
++static HELD_FINISHED: AtomicU64 = AtomicU64::new(0);
++
+ /// Pipelines queued and not made yet (for the frame line).
+ pub(crate) fn waiting() -> u64 {
+     WAITING.load(Ordering::Relaxed)
+@@ -757,8 +773,7 @@ fn quad_variant_waits() -> bool {
+ /// compile (a tenth of a second mostly; graphics ones are made on the
+ /// waiting thread), so it is waited for too.
+ fn waits_for_all() -> bool {
+-    static ON: OnceLock<bool> = OnceLock::new();
+-    *ON.get_or_init(|| {
++    *WAITS_FOR_ALL.get_or_init(|| {
+         let on = HEARTBEAT.load(Ordering::Relaxed) != 0;
+         tracing::info!(
+             on,
+@@ -769,6 +784,66 @@ fn waits_for_all() -> bool {
+     })
+ }
+ 
++/// [`waits_for_all`], once the first draw has asked.
++static WAITS_FOR_ALL: OnceLock<bool> = OnceLock::new();
++
++/// X2Win: whether a draw or dispatch that asks for `p` before it is made
++/// waits for it ([`ready`]); the start's hold and the render phases' fence
++/// wait only for these and those drawn before ([`holds_start`]).
++///
++/// Where the title's watchdog is fed, a non-lasting quad mask variant's
++/// draws use its base pipeline meanwhile, and non-lasting depth-tested
++/// geometry's draws are left out until it is made: neither is waited for.
++/// Before the first draw, as [`waits_for_all`] will be.
++///
++/// Held for, they were most of each start's wait: the second start of
++/// 0.6.1 held its menu 9.4 minutes. Of its 94,753 made, 78,523 were passed
++/// over with a blob and 12,929 kept; the other 3,301 were made for their
++/// blob alone, and blobs were written from its second minute to its last
++/// (3,251). It had 3,495 quad mask variants more than the first start
++/// (11,220 and 7,725): two more target sets drawn with a variant in play.
++fn draws_wait_for(p: &Pending) -> bool {
++    draws_wait(
++        WAITS_FOR_ALL
++            .get()
++            .copied()
++            .unwrap_or_else(|| HEARTBEAT.load(Ordering::Relaxed) != 0),
++        p.shaders.iter().any(|s| s.cull),
++        p.base.is_some() && !p.lasting() && !quad_variant_waits(),
++        p.is_async_geometry() && !wait_all_graphics(),
++    )
++}
++
++/// [`draws_wait_for`] of what [`ready`] goes by: whether draws wait for every
++/// pipeline (the watchdog is fed), a cull shader (always waited for), a quad
++/// mask variant whose draws use its base meanwhile, and geometry whose draws
++/// are left out meanwhile.
++fn draws_wait(waits_for_all: bool, cull: bool, quad_falls_back: bool, async_geometry: bool) -> bool {
++    cull || !waits_for_all || !(quad_falls_back || async_geometry)
++}
++
++/// X2Win: whether the start's hold and the render phases' fence wait for
++/// `p` ([`HELD_FOR`]): a draw would wait for it ([`draws_wait_for`]), or it
++/// was drawn in an earlier run (from its blob, and kept: the world shows
++/// whole from its first frame, as before). What is left are quad mask
++/// variants and depth-tested geometry no run has drawn yet.
++fn holds_start(p: &Pending) -> bool {
++    holds_for_all() || p.preload_tier() == TIER_DRAWN || draws_wait_for(p)
++}
++
++/// X2Win: `LARP_HOLD_FOR_ALL=1` has the start's hold and the render phases'
++/// fence wait for every queued pipeline, as before [`holds_start`].
++fn holds_for_all() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| {
++        let on = std::env::var("LARP_HOLD_FOR_ALL").is_ok_and(|v| matches!(v.trim(), "1" | "on" | "true"));
++        if on {
++            tracing::info!("pipelines: the start waits for every queued pipeline (LARP_HOLD_FOR_ALL)");
++        }
++        on
++    })
++}
++
+ /// The title's watchdog heartbeat (0: not known for this build).
+ static HEARTBEAT: AtomicUsize = AtomicUsize::new(0);
+ 
+@@ -1102,10 +1177,12 @@ fn claim(p: &Pending) -> bool {
+ /// made" line after it never came).
+ fn make_here(p: &Pending) {
+     HERE_NOW.fetch_add(1, Ordering::Relaxed);
++    // Claimed (making): queued again only once made and released.
++    let held = p.holds.swap(false, Ordering::Relaxed);
+     p.make();
+     HERE_NOW.fetch_sub(1, Ordering::Relaxed);
+     MADE_HERE.fetch_add(1, Ordering::Relaxed);
+-    finished();
++    finished(held);
+ }
+ 
+ /// Pipelines made by the title's threads that waited for them ([`claim`]).
+@@ -1376,6 +1453,7 @@ fn listed() {
+             ms = began.elapsed().as_millis() as u64,
+             "pipelines: those of the title's creations in earlier runs are queued"
+         );
++        LISTED.store(queued, Ordering::Relaxed);
+         LISTED_QUEUED.store(true, Ordering::Relaxed);
+     });
+     if let Err(e) = spawned {
+@@ -1388,6 +1466,9 @@ fn listed() {
+ /// Whether [`listed`] has queued all it had.
+ static LISTED_QUEUED: AtomicBool = AtomicBool::new(false);
+ 
++/// X2Win: how many [`listed`] queued (0: a first run, or lazy).
++static LISTED: AtomicU64 = AtomicU64::new(0);
++
+ /// Whether the title is kept at its menu ([`holding_input`]).
+ static HOLD: AtomicBool = AtomicBool::new(false);
+ 
+@@ -1400,6 +1481,10 @@ static HOLD: AtomicBool = AtomicBool::new(false);
+ /// more coming before a button is pressed. Held once: the pipelines the title creates
+ /// later (the second batch of a first run, with no list; tens in play)
+ /// are made beside the title.
++///
++/// X2Win: "empty" of those it is held for ([`HELD_FOR`], [`holds_start`]);
++/// the queued ones no draw would wait for and no run has drawn are made
++/// beside the title after it has its input ([`Queue::background`]).
+ pub fn holding_input() -> bool {
+     HOLD.load(Ordering::Relaxed)
+ }
+@@ -1422,14 +1507,22 @@ static AT_PHASES: AtomicBool = AtomicBool::new(false);
+ /// list named the batch ([`listed`]) the queue is empty by then, and this
+ /// returns at once; in a first run the title stands on its loading screen
+ /// until the batch is made, the count at the top ([`progress`]).
++///
++/// X2Win: in a run with a list, until those it holds for are made
++/// ([`HELD_FOR`]: a draw would wait for them, or one drew them before); the
++/// others go on beside the title (no run has drawn them; quad mask variants'
++/// draws use their base meanwhile, geometry's are left out). In a first run
++/// until all are, as before: the whole world's geometry would be left out.
+ pub fn wait_until_all_made() {
+     let began = Instant::now();
+-    let waiting = WAITING.load(Ordering::Relaxed);
++    let all = LISTED.load(Ordering::Relaxed) == 0;
++    let left = || if all { WAITING.load(Ordering::Relaxed) } else { HELD_FOR.load(Ordering::Relaxed) };
++    let waiting = left();
+     feeder();
+     AT_PHASES.store(true, Ordering::Relaxed);
+     AVAILABLE.notify_all();
+     sync_driver_compiler_priority(true);
+-    while WAITING.load(Ordering::Relaxed) > 0 {
++    while left() > 0 {
+         std::thread::sleep(Duration::from_millis(50));
+     }
+     AT_PHASES.store(false, Ordering::Relaxed);
+@@ -1437,6 +1530,7 @@ pub fn wait_until_all_made() {
+     super::shed_dxil();
+     tracing::info!(
+         queued_at_its_start = waiting,
++        in_background = WAITING.load(Ordering::Relaxed),
+         ms = began.elapsed().as_millis() as u64,
+         "pipelines: the title's render phases are built, it was held until every queued pipeline was made"
+     );
+@@ -1445,9 +1539,15 @@ pub fn wait_until_all_made() {
+ /// Pipelines made of those ever queued (by workers and by title threads).
+ static FINISHED: AtomicU64 = AtomicU64::new(0);
+ 
+-/// One left the queue made.
+-fn finished() {
++/// One left the queue made; `held`: it was counted in [`HELD_FOR`] (its
++/// [`Pending::holds`], taken before it was made: once made and released
++/// it can be queued again, and counted anew, before this).
++fn finished(held: bool) {
+     FINISHED.fetch_add(1, Ordering::Relaxed);
++    if held {
++        HELD_FINISHED.fetch_add(1, Ordering::Relaxed);
++        HELD_FOR.fetch_sub(1, Ordering::Relaxed);
++    }
+     if WAITING.fetch_sub(1, Ordering::Relaxed) == 1 {
+         say_drained();
+     }
+@@ -1479,7 +1579,9 @@ fn progress() {
+     let startup_only = banner == "startup";
+     let spawned = std::thread::Builder::new().name("larp-pipelines-progress".into()).spawn(move || {
+         // What was finished when the batch began, and since when the queue is empty.
+-        let mut batch_from = FINISHED.load(Ordering::Relaxed);
++        // X2Win: of all, and of those held for (`HELD_FOR`).
++        let finished_now = || [FINISHED.load(Ordering::Relaxed), HELD_FINISHED.load(Ordering::Relaxed)];
++        let mut batch_from = finished_now();
+         let mut empty_since: Option<Instant> = None;
+         let mut shown: Option<(u64, u64)> = None;
+         // X2Win: the panel comes down when the count stops moving for STALE (a few pipelines
+@@ -1489,8 +1591,13 @@ fn progress() {
+         let mut stale = false;
+         loop {
+             std::thread::sleep(Duration::from_millis(250));
+-            let waiting = WAITING.load(Ordering::Relaxed);
+-            let made = FINISHED.load(Ordering::Relaxed).saturating_sub(batch_from);
++            // X2Win: the count is of what the title is held for: those the hold waits for
++            // (`HELD_FOR`), or all at a first run's render phases (`wait_until_all_made`);
++            // the others are made beside the title, unshown.
++            let of_all = AT_PHASES.load(Ordering::Relaxed) && LISTED.load(Ordering::Relaxed) == 0;
++            let at = usize::from(!of_all);
++            let waiting = if of_all { WAITING.load(Ordering::Relaxed) } else { HELD_FOR.load(Ordering::Relaxed) };
++            let made = finished_now()[at].saturating_sub(batch_from[at]);
+             let of = made + waiting;
+             let hold = HOLD.load(Ordering::Relaxed);
+             if waiting == 0 {
+@@ -1499,8 +1606,11 @@ fn progress() {
+                     HOLD.store(false, Ordering::Relaxed);
+                     AVAILABLE.notify_all();
+                     sync_driver_compiler_priority(false);
++                    let in_background = WAITING.load(Ordering::Relaxed);
+                     tracing::info!(
+-                        made,
++                        made = FINISHED.load(Ordering::Relaxed),
++                        waited_for = made,
++                        in_background,
+                         skipped_with_blob = super::blobs::PASSED_OVER.load(Ordering::Relaxed),
+                         manifest_skipped = super::manifest::SKIPPED.load(Ordering::Relaxed),
+                         kept_compute = KEPT_COMPUTE.load(Ordering::Relaxed),
+@@ -1508,10 +1618,17 @@ fn progress() {
+                         preload_ram_skipped = PRELOAD_RAM_SKIPPED.load(Ordering::Relaxed),
+                         "pipelines: every queued one is made, the title gets its input"
+                     );
++                    if in_background > 0 {
++                        tracing::info!(
++                            in_background,
++                            "pipelines: those no draw would wait for and no run has drawn (quad mask variants, \
++                             depth-tested geometry) are made beside the title, for their blobs"
++                        );
++                    }
+                     super::shed_dxil();
+                 }
+                 if !HOLD.load(Ordering::Relaxed) {
+-                    batch_from = FINISHED.load(Ordering::Relaxed);
++                    batch_from = finished_now();
+                     if shown.take().is_some() {
+                         crate::overlay::hide_top();
+                     }
+@@ -1649,6 +1766,11 @@ struct Queue {
+     /// Remaining non-depth-tested graphics pipelines (`graphics_no_depth`).
+     preload_other: VecDeque<Arc<Pending>>,
+     queued: VecDeque<Arc<Pending>>,
++    /// X2Win: queued graphics pipelines no draw would wait for and no run
++    /// has drawn yet ([`holds_start`]: quad mask variants, depth-tested
++    /// geometry), made after all the others; the start's hold and the render
++    /// phases' fence do not wait for them ([`HELD_FOR`]).
++    background: VecDeque<Arc<Pending>>,
+     requested: VecDeque<Arc<Pending>>,
+     /// Every shader a popped pipeline had ([`Pending::stage_keys`]): the
+     /// first pipeline with one has the driver compile it.
+@@ -1666,6 +1788,7 @@ impl Queue {
+             preload_shadows: VecDeque::new(),
+             preload_other: VecDeque::new(),
+             queued: VecDeque::new(),
++            background: VecDeque::new(),
+             requested: VecDeque::new(),
+             started: BTreeSet::new(),
+             compiling: Vec::new(),
+@@ -1685,10 +1808,16 @@ impl Queue {
+             return None;
+         }
+         p.queue_state.store(priority, Ordering::Relaxed);
++        let new = prev == NOT_QUEUED;
++        if new {
++            p.holds.store(holds_start(p), Ordering::Relaxed);
++        }
+         if priority == REQUESTED {
+             self.requested.push_back(p.clone());
+         } else if p.computes() {
+             self.compute_queued.push_back(p.clone());
++        } else if !p.holds.load(Ordering::Relaxed) {
++            self.background.push_back(p.clone());
+         } else {
+             match p.preload_tier() {
+                 TIER_DRAWN => self.preload_drawn.push_back(p.clone()),
+@@ -1697,7 +1826,7 @@ impl Queue {
+                 _ => self.queued.push_back(p.clone()),
+             }
+         }
+-        Some(prev == NOT_QUEUED)
++        Some(new)
+     }
+ 
+     fn pop_requested(&mut self, worker: usize) -> Option<Arc<Pending>> {
+@@ -1721,6 +1850,7 @@ impl Queue {
+         // Compute pipelines ahead of graphics preloads (drawn -> rts=0 shadows
+         // -> other graphics_no_depth -> async depth-tested geometry), using
+         // lookahead to avoid compiling the same brand-new shader on two workers.
++        // X2Win: last, those no draw would wait for (`background`).
+         let p = requested
+             .or_else(|| {
+                 std::iter::from_fn(|| self.compute_queued.pop_front())
+@@ -1729,7 +1859,8 @@ impl Queue {
+             .or_else(|| Self::pop_from_graphics(&mut self.preload_drawn, &self.compiling))
+             .or_else(|| Self::pop_from_graphics(&mut self.preload_shadows, &self.compiling))
+             .or_else(|| Self::pop_from_graphics(&mut self.preload_other, &self.compiling))
+-            .or_else(|| Self::pop_from_graphics(&mut self.queued, &self.compiling))?;
++            .or_else(|| Self::pop_from_graphics(&mut self.queued, &self.compiling))
++            .or_else(|| Self::pop_from_graphics(&mut self.background, &self.compiling))?;
+         for key in p.stage_keys() {
+             if self.started.insert(key) {
+                 self.compiling.push((worker, key));
+@@ -1785,6 +1916,10 @@ fn start(p: &Arc<Pending>, priority: u8) {
+     if let Some(new) = queue.push(p, priority) {
+         if new {
+             PEAK.fetch_max(WAITING.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
++            // Under the queue's lock: no worker has it yet.
++            if p.holds.load(Ordering::Relaxed) {
++                HELD_FOR.fetch_add(1, Ordering::Relaxed);
++            }
+         }
+         AVAILABLE.notify_one();
+     }
+@@ -2294,12 +2429,14 @@ fn workers() -> bool {
+                         };
+                         let began = Instant::now();
+                         BUSY.fetch_add(1, Ordering::Relaxed);
++                        // Popped (making): queued again only once made and released.
++                        let held = p.holds.swap(false, Ordering::Relaxed);
+                         p.make();
+                         BUSY.fetch_sub(1, Ordering::Relaxed);
+                         let ns = |d: Duration| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX);
+                         WORKER_NS[0].fetch_add(ns(began - asked), Ordering::Relaxed);
+                         WORKER_NS[1].fetch_add(ns(began.elapsed()), Ordering::Relaxed);
+-                        finished();
++                        finished(held);
+                     }
+                 });
+             if let Err(e) = spawned {
+@@ -2374,6 +2511,24 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn the_hold_waits_only_for_what_draws_wait_for() {
++        // Where the watchdog is fed: a quad mask variant (its base draws
++        // meanwhile) and depth-tested geometry (left out meanwhile) are not
++        // waited for, so neither holds the start nor the render phases.
++        assert!(!draws_wait(true, false, true, false));
++        assert!(!draws_wait(true, false, false, true));
++        assert!(!draws_wait(true, false, true, true));
++        // Every other one is, and a cull shader always.
++        assert!(draws_wait(true, false, false, false));
++        assert!(draws_wait(true, true, true, true));
++        assert!(draws_wait(true, true, false, false));
++        // Where it is not fed, draws wait within the frame's budget for any.
++        assert!(draws_wait(false, false, true, false));
++        assert!(draws_wait(false, false, false, true));
++        assert!(draws_wait(false, false, false, false));
++    }
++
+     #[test]
+     fn broad_graphics_retention_requires_an_explicit_request() {
+         for raw in ["", "auto", "off", "0", "unknown"] {

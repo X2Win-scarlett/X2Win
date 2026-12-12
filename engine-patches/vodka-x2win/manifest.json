@@ -5,8 +5,8 @@
                 ],
     "bundle":  "vodka",
     "base_commit":  "a3afc7a9efc494d1eb05b530003071f0ca55211d",
-    "result_tree":  "27fe39c16b41d57f662237d32de87cae34b7d210",
-    "source_commit":  "a63d36f7af129d78149284b6b24b912adfcafe8f",
+    "result_tree":  "505d96fdd067ff3ada8d4f1167fffc1f7bec3813",
+    "source_commit":  "abcb778f2542afc9da8b7207b02ccb51e1d726e2",
     "patches":  [
                     {
                         "file":  "0001-Bench-hooks-scripted-keys-smoothness-log-and-capture.patch",
@@ -103,6 +103,18 @@
                     {
                         "file":  "0024-Log-a-long-landing-whole-not-only-its-first-part.patch",
                         "sha256":  "38a24e66b623588a0f0133c4cfb5b53f6aa81301623a9c2963637a2cbc00e6b3"
+                    },
+                    {
+                        "file":  "0025-Pipelines-the-start-waits-only-for-those-a-draw-wait.patch",
+                        "sha256":  "edaa33f2f2eb3c5ef0107db1c799da8aa40f0d04e8dc6e613dc48f950eaef7da"
+                    },
+                    {
+                        "file":  "0026-Ray-tracing-off-glass-no-longer-mirrors-the-sky.patch",
+                        "sha256":  "6a1c5eb7008e1876aea78537e1ea574b86be310a9e24838dc2395d642684a212"
+                    },
+                    {
+                        "file":  "0027-Tests-build-again-the-pipeline-tests-shader-has-its-.patch",
+                        "sha256":  "8156863b3e1b49aebb64731d61d3764840436053b39693fa02263addc08fccbf"
                     }
                 ]
 }

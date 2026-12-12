@@ -1,0 +1,28 @@
+From abcb778f2542afc9da8b7207b02ccb51e1d726e2 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 02:45:04 -0500
+Subject: [PATCH] Tests build again: the pipeline tests' shader has its ambient
+ part
+
+The stand-in for the indirect light gave Shader an `ambient` field; the
+shader the pipeline tests make lacked it, so larp-gpu's tests did not
+compile. Now all 426 pass.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/pipeline.rs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
+index ea39fe45e888ce1a141f06543d229ea8405523b0..3fe19540cbf13af6024f26cc5af21cf75dc3fa78 100644
+--- a/crates/larp-gpu/src/pipeline.rs
++++ b/crates/larp-gpu/src/pipeline.rs
+@@ -1304,7 +1304,7 @@ mod shed_tests {
+         let _ = translated.set(normal);
+         let quad_lock = OnceLock::new();
+         let _ = quad_lock.set(quad);
+-        Shader { stage, hash: "0123456789abcdef".to_owned(), cull: false, container: container.to_vec(), builder_spilled: OnceLock::new(), translated, unreplaced: OnceLock::new(), quad: quad_lock }
++        Shader { stage, hash: "0123456789abcdef".to_owned(), cull: false, ambient: None, container: container.to_vec(), builder_spilled: OnceLock::new(), translated, unreplaced: OnceLock::new(), quad: quad_lock }
+     }
+     fn rebalance(t: &Translated) {
+         if let Some(bytes) = t.dxil.lock().unwrap().take() {

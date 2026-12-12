@@ -1,0 +1,88 @@
+From 40954ddd48ca53f761b7083f16d6eef6d9dedbcd Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 02:34:55 -0500
+Subject: [PATCH] Ray tracing off: glass no longer mirrors the sky
+
+With ray tracing off the reflections' miss program for transparent
+surfaces still ran: every glass ray misses and takes the sky's light, 10
+to 30 against a room's 0.01 to 0.1, and blue. Bottles, a glass table top,
+a glass tank and spectacles glowed blue-white indoors. The opaque layer's
+run was already left out, its rays' image cleared to zero; now the
+transparent layer's is too (LARP_RAYMISS_ALPHA, on unless 0). Only with
+the image cleared: where none is found, it runs as before.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/ambient.rs |  8 ++++++++
+ crates/larp-gpu/src/draw.rs    | 29 ++++++++++++++++++++++++++---
+ 2 files changed, 34 insertions(+), 3 deletions(-)
+
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index 380a3eb309365783b013674ddc92da949127f415..5353ad5d5b0f89526e1954004fb364be280cdd46 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -1095,6 +1095,14 @@ fn clear_from(env: Option<&std::ffi::OsStr>) -> bool {
+     env.and_then(|v| v.to_str()).is_none_or(|v| !matches!(v.trim(), "0" | "off" | "OFF" | "Off"))
+ }
+ 
++/// X2Win: `LARP_RAYMISS_ALPHA` (on unless `0` or `off`): where the miss program for opaque
++/// surfaces is left out, the transparent layer's is too, its rays' image cleared in its place
++/// (`draw.rs`, `sky_miss_left_out`); run, glass indoors mirrors the sky, a blue-white glow.
++pub(crate) fn raymiss_alpha() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| clear_from(std::env::var_os("LARP_RAYMISS_ALPHA").as_deref()))
++}
++
+ /// The rays' image [`clear_miss`] clears: a 2D, single-sampled R11G11B10_FLOAT texture.
+ pub(crate) fn clear_image(desc: &D3D12_RESOURCE_DESC) -> bool {
+     desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 9ce855334d639dde855c026a9b8527c9539e59be..1a5ee91db07281a3af22a75aab8d8668bd52db36 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -4846,8 +4846,22 @@ impl State {
+             // Its rays' image cleared in its place (`LARP_RAYMISS_CLEAR`), unless it would have
+             // written nothing.
+             let cleared = ![x, y, z].contains(&0) && self.clear_miss_image(list, p);
+-            Self::note_sky_miss_left_out(cleared);
+-            return;
++            // X2Win: the transparent layer's only with its image cleared: left out uncleared,
++            // glass would show earlier frames' bytes; it runs then, the sky's light as before.
++            let alpha = self.miss_layer(p) == crate::ambient::MISS_ALPHA;
++            if cleared || !alpha {
++                Self::note_sky_miss_left_out(cleared);
++                if alpha {
++                    static SAID: std::sync::Once = std::sync::Once::new();
++                    SAID.call_once(|| {
++                        tracing::info!(
++                            "reflections' miss program for transparent surfaces left out too: its rays' image cleared \
++                             to zero, glass no longer mirrors the sky indoors (ray tracing off; LARP_RAYMISS_ALPHA=0 runs it)"
++                        )
++                    });
++                }
++                return;
++            }
+         }
+         if !self.bind(list, p, true) {
+             DROPPED.fetch_add(1, Ordering::Relaxed);
+@@ -9021,10 +9035,19 @@ impl State {
+     /// `DARNER_RAYMISS_ESTIMATED=1`, `crate::ambient::raymiss_estimated`), which replaces its sky
+     /// light with the estimate; so does `LARP_AMBIENT_SPECULAR_FILL=1`.
+     /// `LARP_RAYMISS_ESTIMATED=0` leaves it out, as before.
++    ///
++    /// X2Win: the transparent layer's too (`LARP_RAYMISS_ALPHA`, on unless `0`), where its rays'
++    /// image is cleared in its place (the dispatch). Run with ray tracing off and no estimate
++    /// following it (`LARP_RAYMISS_ESTIMATED` off since 2026-12-09), every glass ray misses and
++    /// takes the sky's light, 10 to 30 against a room's 0.01 to 0.1, and blue: bottles, glass
++    /// tanks, a glass table top and spectacles indoors glowed blue-white (2026-12-12, a house
++    /// at dusk).
+     fn sky_miss_left_out(&self, p: &HostPipeline) -> bool {
+         static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
++        let layer = || self.miss_layer(p);
+         p.stages.first().and_then(|s| s.shader.ambient) == Some(crate::ambient::Role::Miss)
+-            && self.miss_layer(p) == crate::ambient::MISS_OPAQUE
++            && (layer() == crate::ambient::MISS_OPAQUE
++                || (layer() == crate::ambient::MISS_ALPHA && crate::ambient::raymiss_alpha()))
+             && miss_left_out(*ASKED.get_or_init(|| std::env::var_os("LARP_RAYMISS_KEEP").map(|v| v != "0")), crate::ambient::rays_off(), || {
+                 let estimated = (crate::ambient::raymiss_estimated() && crate::ambient::specular_on()
+                     || crate::ambient::fill_asked())
