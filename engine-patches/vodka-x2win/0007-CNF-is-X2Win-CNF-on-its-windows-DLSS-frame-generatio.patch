@@ -1,4 +1,4 @@
-From 94278b856434da9fd663532dfa665dce1d4d8e42 Mon Sep 17 00:00:00 2001
+From 2b1619e1cbb845745b24410e4e50a6574d2cd9d7 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:26:07 -0500
 Subject: [PATCH] CNF is "X2Win CNF" on its windows; DLSS frame generation
@@ -19,11 +19,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 7 insertions(+), 5 deletions(-)
 
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index 71e8c652353610975386eabae2e103d3faa80c62..9855454f227084bfe6be0c3bf54cdee5c68e15c2 100644
+index e50987a35ae6de652516d172cf801ef60ed0f658..578d07d0b2270d4a840230e71458573fbb77fa92 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
-@@ -104,7 +104,7 @@ impl Target {
-             Target::Reflex => Some("on"),
+@@ -108,7 +108,7 @@ impl Target {
+             Target::FrameWarp => Some("off"),
              Target::FrameGeneration => Some("off"),
              Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
 -            Target::FrameGenMethod => Some("smai"),

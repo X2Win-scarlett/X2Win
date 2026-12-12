@@ -1,4 +1,4 @@
-From a9da272fcfd7819ff3231b10caff50f43c84361e Mon Sep 17 00:00:00 2001
+From 9a9d8e62fd6a4e93ca0e0741e87ab07b5d36efbf Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:27:57 -0500
 Subject: [PATCH] Driver's seat key set (controls-driving.ini, Darner's driving
@@ -34,30 +34,30 @@ index 5567ed7c9776db410ac13f82d7152912e894195a..90db31501aff97396f1886f31ff2278e
   "larp-pipeline",
   "larp-shader",
 diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
-index b54ec789d5ddfbd72f1609202a404bb61b304f85..56cfbd962c8dbf46e7be3f68166ee799e6fb6606 100644
+index 9aa3aab168a3c661edd083f6b21b9ce11742e667..5986fb46dd6405ebfcc72401c4e7fa0d86d7e545 100644
 --- a/crates/larp-gpu/src/pipeline/make.rs
 +++ b/crates/larp-gpu/src/pipeline/make.rs
-@@ -1100,6 +1100,8 @@ fn progress() {
+@@ -1472,6 +1472,8 @@ fn progress() {
      /// A batch smaller than this after the hold is not shown: a handful
      /// made in play would flash the bar.
      const SHOWN_FROM: u64 = 10;
 +    /// X2Win: in play (the hold over) a batch is shown only from this many.
 +    const SHOWN_IN_PLAY_FROM: u64 = SHOWN_FROM * 200;
-     let spawned = std::thread::Builder::new().name("larp-pipelines-progress".into()).spawn(|| {
-         // What was finished when the batch began, and since when the queue is empty.
-         let mut batch_from = FINISHED.load(Ordering::Relaxed);
-@@ -1129,7 +1131,10 @@ fn progress() {
+     let banner = std::env::var("LARP_PIPELINE_BANNER").unwrap_or_default().trim().to_ascii_lowercase();
+     let hide_banner = hide_pipeline_banner() || matches!(banner.as_str(), "off" | "0");
+     let startup_only = banner == "startup";
+@@ -1513,7 +1515,10 @@ fn progress() {
              } else {
                  empty_since = None;
              }
--            if (hold || of >= SHOWN_FROM) && shown != Some((made, of)) {
+-            let visible = !hide_banner && (hold || (!startup_only && of >= SHOWN_FROM));
 +            // X2Win: in play (the title no longer held at its menu) a batch is shown only when it
 +            // is large: a room's or a show's few hundred pipelines load in the background, and the
 +            // panel coming up over and over was noise to the player (2026-12-08).
-+            if (hold || of >= SHOWN_IN_PLAY_FROM) && shown != Some((made, of)) {
++            let visible = !hide_banner && (hold || (!startup_only && of >= SHOWN_IN_PLAY_FROM));
+             if visible && shown != Some((made, of)) {
                  shown = Some((made, of));
                  crate::overlay::show_at_top(progress_panel(made, of));
-             }
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
 index cd470d35cd4efc2393aa7049d8cca2c58fd2a638..72fe8cf66f8813fb0e041c1f6b48a6f9db9f6172 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
@@ -222,10 +222,10 @@ index cd470d35cd4efc2393aa7049d8cca2c58fd2a638..72fe8cf66f8813fb0e041c1f6b48a6f9
  /// side only (`0xA0`..=`0xA5`, as devices do), so their generic keys
  /// (`0x10`..=`0x12`, the names Shift, Ctrl and Alt) are either side's.
 diff --git a/crates/larp-hle/src/mouselook.rs b/crates/larp-hle/src/mouselook.rs
-index c5d944cbdecba5b4b25107a1dae449a8bb33bc70..1c0c02fd91b8c536bb0f0196f346c8ea8526aafc 100644
+index 49c2ced32cbfe73a61d9a9ce2013e6a642ecdd72..b66f564cffac192bd8342d2d8e9b6f675da37fc7 100644
 --- a/crates/larp-hle/src/mouselook.rs
 +++ b/crates/larp-hle/src/mouselook.rs
-@@ -686,6 +686,34 @@ unsafe fn hud_table(base: usize) -> Option<(u64, usize)> {
+@@ -738,6 +738,34 @@ unsafe fn hud_table(base: usize) -> Option<(u64, usize)> {
      }
  }
  

@@ -1,4 +1,4 @@
-From 1b37b05b8a17094baa0b8ebc54a1a5a4a00c1bd1 Mon Sep 17 00:00:00 2001
+From a5e037eb13e810ff120e9c24fe15098887c1801c Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:22:22 -0500
 Subject: [PATCH] Frame generation ported natively: Suite, SMFG and SMAI
@@ -44,13 +44,13 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 crates/larp-gpu/src/xfg/suite.rs
 
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index 13c492aa4cff131d24e7d291432d4593214e31ec..d52b848d813edcf1f6ce6caf7f417b4c5e38182d 100644
+index fb8de14062be439bfbd3a1c8f274315d1f44572f..36a8c7b96de6fba1d240f30689b2f6b0cc128728 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
-@@ -53,6 +53,8 @@ pub mod tableslots;
- pub mod bvh;
+@@ -56,6 +56,8 @@ pub mod bvh;
  pub mod dlss;
  pub mod dlssfg;
+ pub mod framewarp;
 +/// X2Win: the DLSS 5 SUITE's frame-generation methods (Suite, SMFG, SMAI), native.
 +pub mod xfg;
  pub mod rr;
@@ -6437,10 +6437,10 @@ index 0000000000000000000000000000000000000000..7a858d9400e496e2d8e63bf01d9f8f52
 +    }
 +}
 diff --git a/crates/larp-hle/src/mouselook.rs b/crates/larp-hle/src/mouselook.rs
-index 61ee53755f9f2d8ba8b0277480c84b30660ad14e..c5d944cbdecba5b4b25107a1dae449a8bb33bc70 100644
+index 74f27b9c164db11dd5c129ab38a8d0f038a3f8b3..49c2ced32cbfe73a61d9a9ce2013e6a642ecdd72 100644
 --- a/crates/larp-hle/src/mouselook.rs
 +++ b/crates/larp-hle/src/mouselook.rs
-@@ -613,6 +613,9 @@ fn raw_input(lparam: isize) {
+@@ -661,6 +661,9 @@ fn raw_input(lparam: isize) {
      if mouse.usFlags & MOUSE_MOVE_ABSOLUTE as u16 == 0 {
          if mouse.lLastX != 0 || mouse.lLastY != 0 {
              crate::vehicle::note_mouse_motion();

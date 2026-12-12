@@ -1,4 +1,4 @@
-From 90665f8c6d028dadfdde677758595b2c0284d748 Mon Sep 17 00:00:00 2001
+From bc61c64e82c7b6ac5207e20c749a2129a6ef1adc Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:24:28 -0500
 Subject: [PATCH] Frame generation: the Suite, SMFG and SMAI methods present
@@ -25,7 +25,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 254 insertions(+), 11 deletions(-)
 
 diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
-index b8ad657684defb8aee3f4e25e30ef83f82ec4c18..69a54acb7b4b79a00a1453cf98a7cf77eecb01f9 100644
+index 1b3d810ac7978089441f2e5ed8951b258a3ddf41..7c09e8a2b8a2ad38b68be9a268fc2136e602f635 100644
 --- a/crates/larp-gpu/src/dlssfg.rs
 +++ b/crates/larp-gpu/src/dlssfg.rs
 @@ -127,10 +127,14 @@ pub enum Generator {
@@ -108,7 +108,7 @@ index b8ad657684defb8aee3f4e25e30ef83f82ec4c18..69a54acb7b4b79a00a1453cf98a7cf77
      match ASKED_GENERATOR.load(Relaxed) {
          1 => Generator::Dlss,
          2 => Generator::Fsr,
-@@ -295,8 +310,9 @@ pub fn status() -> String {
+@@ -305,8 +320,9 @@ pub fn status() -> String {
          Err(why) => return format!("Not there: {why}."),
      };
      // The layer's upscaler, whose dispatch gives the inputs: as the title
@@ -120,7 +120,7 @@ index b8ad657684defb8aee3f4e25e30ef83f82ec4c18..69a54acb7b4b79a00a1453cf98a7cf77
          return "Needs the layer's upscaler (DLSS or FSR) on.".to_owned();
      }
      let count = asked.min(most);
-@@ -306,6 +322,12 @@ pub fn status() -> String {
+@@ -316,6 +332,12 @@ pub fn status() -> String {
          match generator {
              Generator::Dlss => format!("DLSS generates {count} to each frame ({}x); Streamline shows and paces them.", count + 1),
              Generator::Fsr => format!("FSR generates {count} to each frame ({}x), by {}.", count + 1, fsr_version()),
@@ -133,7 +133,7 @@ index b8ad657684defb8aee3f4e25e30ef83f82ec4c18..69a54acb7b4b79a00a1453cf98a7cf77
          }
      };
      if asked > most {
-@@ -331,6 +353,9 @@ fn asked() -> u32 {
+@@ -341,6 +363,9 @@ fn asked() -> u32 {
  /// The generator asked for, and the count asked for within what it offers.
  fn wanted() -> (Generator, u32) {
      let generator = chosen();
@@ -143,7 +143,7 @@ index b8ad657684defb8aee3f4e25e30ef83f82ec4c18..69a54acb7b4b79a00a1453cf98a7cf77
      match OFFERED[generator.index()].get() {
          Some(Ok(most)) if can(generator) => (generator, asked().min(most_now(generator, *most))),
          _ => (generator, 0),
-@@ -359,7 +384,7 @@ pub fn generated_each() -> u32 {
+@@ -369,7 +394,7 @@ pub fn generated_each() -> u32 {
  
  /// The generator that generates now.
  pub fn running() -> Option<Generator> {
@@ -152,7 +152,7 @@ index b8ad657684defb8aee3f4e25e30ef83f82ec4c18..69a54acb7b4b79a00a1453cf98a7cf77
  }
  
  fn held<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-@@ -398,6 +423,7 @@ pub fn prepare() -> Vec<String> {
+@@ -408,6 +433,7 @@ pub fn prepare() -> Vec<String> {
              .get_or_init(|| match generator {
                  Generator::Dlss => available_dlss(),
                  Generator::Fsr => available_fsr(),
@@ -160,7 +160,7 @@ index b8ad657684defb8aee3f4e25e30ef83f82ec4c18..69a54acb7b4b79a00a1453cf98a7cf77
              })
              .clone();
          let name = generator.name();
-@@ -406,7 +432,7 @@ pub fn prepare() -> Vec<String> {
+@@ -416,7 +442,7 @@ pub fn prepare() -> Vec<String> {
                  "frame generation by {name} available: at most {most} generated to each frame of the title ({}x){}",
                  most + 1,
                  match generator {
@@ -169,7 +169,7 @@ index b8ad657684defb8aee3f4e25e30ef83f82ec4c18..69a54acb7b4b79a00a1453cf98a7cf77
                      Generator::Fsr => format!("; versions {}", FSR_VERSIONS.get().map_or(String::new(), |v| v.join(", "))),
                  }
              ),
-@@ -540,11 +566,11 @@ static SUBMITTED: Mutex<Option<Inputs>> = Mutex::new(None);
+@@ -551,11 +577,11 @@ static SUBMITTED: Mutex<Option<Inputs>> = Mutex::new(None);
  
  // Since the last report.
  /// By generator ([`Generator::index`]).
@@ -183,8 +183,8 @@ index b8ad657684defb8aee3f4e25e30ef83f82ec4c18..69a54acb7b4b79a00a1453cf98a7cf77
  static NO_INPUTS: AtomicU64 = AtomicU64::new(0);
  static NO_CAMERA: AtomicU64 = AtomicU64::new(0);
  static STEPPED_ASIDE: AtomicU64 = AtomicU64::new(0);
-@@ -632,6 +658,10 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
-     if generated_each() == 0 && !crate::xefg::presents() {
+@@ -643,6 +669,10 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
+     if generated_each() == 0 && !crate::xefg::presents() && !crate::framewarp::wants_inputs() {
          return;
      }
 +    // X2Win's methods make the frames from the pictures alone: no copies of the inputs.
@@ -194,7 +194,7 @@ index b8ad657684defb8aee3f4e25e30ef83f82ec4c18..69a54acb7b4b79a00a1453cf98a7cf77
      let _zone = larp_tracy::zone!("frame generation: copy the frame's inputs");
      let (Some(depth), Some(vectors)) = (crate::resource::host_resource(d.depth), crate::resource::host_resource(d.vectors)) else {
          pending_input(title_list, None);
-@@ -933,6 +963,9 @@ struct Presenting {
+@@ -973,6 +1003,9 @@ struct Presenting {
      /// The time between the title's last two presents.
      step: Duration,
      failures: u32,
@@ -204,7 +204,7 @@ index b8ad657684defb8aee3f4e25e30ef83f82ec4c18..69a54acb7b4b79a00a1453cf98a7cf77
  }
  
  // SAFETY: host objects that are free-threaded (a swap chain, a fence, lists
-@@ -965,6 +998,8 @@ impl Presenting {
+@@ -1005,6 +1038,8 @@ impl Presenting {
              anew: true,
              step: Duration::from_micros(33_333),
              failures: 0,
@@ -213,7 +213,7 @@ index b8ad657684defb8aee3f4e25e30ef83f82ec4c18..69a54acb7b4b79a00a1453cf98a7cf77
          })
      }
  
-@@ -1384,6 +1419,14 @@ pub(crate) fn present(
+@@ -1424,6 +1459,14 @@ pub(crate) fn present(
      if plain {
          return aside(p, &STEPPED_ASIDE);
      }
@@ -228,7 +228,7 @@ index b8ad657684defb8aee3f4e25e30ef83f82ec4c18..69a54acb7b4b79a00a1453cf98a7cf77
      let Some(inputs) = inputs else { return aside(p, &NO_INPUTS) };
      let Some(view) = inputs.camera.as_ref().and_then(|camera| View::of(camera, &inputs)) else {
          static SAID: AtomicBool = AtomicBool::new(false);
-@@ -1524,7 +1567,7 @@ pub(crate) fn present(
+@@ -1564,7 +1607,7 @@ pub(crate) fn present(
      if feature.is_none() || failure.is_some() {
          failed.fetch_add(1, Relaxed);
          if let Some(why) = failure {
@@ -237,7 +237,7 @@ index b8ad657684defb8aee3f4e25e30ef83f82ec4c18..69a54acb7b4b79a00a1453cf98a7cf77
              if !SAID[generator.index()].swap(true, Relaxed) {
                  tracing::error!(
                      "{} frame generation: {why}; the frame is presented as it is (said once; counted)",
-@@ -1560,6 +1603,205 @@ pub(crate) fn present(
+@@ -1600,6 +1643,205 @@ pub(crate) fn present(
      true
  }
  

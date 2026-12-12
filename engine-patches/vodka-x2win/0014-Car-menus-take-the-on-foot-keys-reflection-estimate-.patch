@@ -1,4 +1,4 @@
-From 34c210fb79fa380954ae15b8415b77e49f570995 Mon Sep 17 00:00:00 2001
+From b67b4cd12c6be21946366d192ff015f1459939d6 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:28:57 -0500
 Subject: [PATCH] Car menus take the on-foot keys; reflection estimate opt-in
@@ -60,10 +60,10 @@ index bb3959da9306e22327be1b67d0113935efcfa891..4d82e3df3c570c61874c5aac0b0f6831
  /// sample found: the prompts ([`bound_keys`]) show its keys.
  static AT_WHEEL: AtomicBool = AtomicBool::new(false);
 diff --git a/crates/larp-hle/src/mouselook.rs b/crates/larp-hle/src/mouselook.rs
-index 1c0c02fd91b8c536bb0f0196f346c8ea8526aafc..ab515d8f92b89ea39b20cae8ba88991ad62e50cc 100644
+index b66f564cffac192bd8342d2d8e9b6f675da37fc7..1552762569c74558010f1a7325d6f9811eda4a42 100644
 --- a/crates/larp-hle/src/mouselook.rs
 +++ b/crates/larp-hle/src/mouselook.rs
-@@ -714,6 +714,26 @@ pub fn phone_active() -> bool {
+@@ -766,6 +766,26 @@ pub fn phone_active() -> bool {
      }
  }
  

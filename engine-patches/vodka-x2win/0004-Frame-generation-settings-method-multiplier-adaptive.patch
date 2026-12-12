@@ -1,4 +1,4 @@
-From c6d80ddd2dce71d8e402471079e5b945140333fc Mon Sep 17 00:00:00 2001
+From 08cc8ce1de8307dce1fbe87a669533cc44da539e Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:22:58 -0500
 Subject: [PATCH] Frame generation settings: method, multiplier, adaptive
@@ -15,10 +15,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 104 insertions(+), 1 deletion(-)
 
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index 58fc61e997da3c62b380249d994c68774d181ff1..71e8c652353610975386eabae2e103d3faa80c62 100644
+index cc5bc1611707e6f739ad1109a93f22a702336ea8..e50987a35ae6de652516d172cf801ef60ed0f658 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
-@@ -49,6 +49,17 @@ pub enum Target {
+@@ -52,6 +52,17 @@ pub enum Target {
      FrameGeneration,
      /// What generates them (`larp_gpu::dlssfg`): 1 DLSS, 2 FSR.
      FrameGenerator,
@@ -36,8 +36,8 @@ index 58fc61e997da3c62b380249d994c68774d181ff1..71e8c652353610975386eabae2e103d3
      /// The levels below the title's choice every streamed texture is asked
      /// for (`larp_gpu::cardmem` `ask_texture_drop`): 0 to 2.
      TextureDetail,
-@@ -93,6 +104,9 @@ impl Target {
-             Target::Reflex => Some("on"),
+@@ -97,6 +108,9 @@ impl Target {
+             Target::FrameWarp => Some("off"),
              Target::FrameGeneration => Some("off"),
              Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
 +            Target::FrameGenMethod => Some("smai"),
@@ -46,7 +46,7 @@ index 58fc61e997da3c62b380249d994c68774d181ff1..71e8c652353610975386eabae2e103d3
              Target::TextureDetail => Some("full"),
              Target::FirstPerson => Some("off"),
              Target::RayTracing => Some("on"),
-@@ -116,6 +130,10 @@ impl Target {
+@@ -121,6 +135,10 @@ impl Target {
              | Target::RayReconstruction
              | Target::FrameGeneration
              | Target::FrameGenerator
@@ -57,7 +57,7 @@ index 58fc61e997da3c62b380249d994c68774d181ff1..71e8c652353610975386eabae2e103d3
              | Target::TextureDetail
              | Target::FirstPerson
              | Target::RayTracing
-@@ -425,7 +443,7 @@ pub const SETTINGS: &[Setting] = &[
+@@ -494,7 +512,7 @@ pub const SETTINGS: &[Setting] = &[
          key: "frame_generation",
          page: Page::Picture,
          label: "Frame generation",
@@ -66,7 +66,7 @@ index 58fc61e997da3c62b380249d994c68774d181ff1..71e8c652353610975386eabae2e103d3
          target: Target::FrameGeneration,
          choices: &[c("off", 0.0), c("2x", 1.0), c("3x", 2.0), c("4x", 3.0)],
          when: When::Now,
-@@ -441,6 +459,66 @@ pub const SETTINGS: &[Setting] = &[
+@@ -510,6 +528,66 @@ pub const SETTINGS: &[Setting] = &[
          when: When::Now,
          env: Some("LARP_FRAME_GENERATOR"),
      },
@@ -134,10 +134,10 @@ index 58fc61e997da3c62b380249d994c68774d181ff1..71e8c652353610975386eabae2e103d3
          key: "reflex",
          page: Page::Picture,
 diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
-index 33102f631766e02f705cb498ac3c1a4eeea12069..fd03166497eccab1c39ffeae9a878937d944eb6c 100644
+index 79be4f35a09c94a1832cff18ce2b3ea3aa2aaf70..50df4d78209e7fb227b680f3baf9049efe3807f4 100644
 --- a/crates/larp-hle/src/settings.rs
 +++ b/crates/larp-hle/src/settings.rs
-@@ -232,6 +232,14 @@ fn env(s: &Setting) -> Option<(String, f64)> {
+@@ -233,6 +233,14 @@ fn env(s: &Setting) -> Option<(String, f64)> {
              }
              _ => None,
          },
@@ -152,7 +152,7 @@ index 33102f631766e02f705cb498ac3c1a4eeea12069..fd03166497eccab1c39ffeae9a878937
          Target::DrawScale => parse_scale_env(&text, 0.20, 1.50),
          Target::CrowdDensity | Target::TrafficDensity => parse_scale_env(&text, 0.0, 1.50),
      };
-@@ -263,6 +271,12 @@ fn ours(target: Target, value: Option<f64>) {
+@@ -267,6 +275,12 @@ fn ours(target: Target, value: Option<f64>) {
          Target::Sharpener => larp_gpu::sharpen::ask_mode(value.unwrap_or(0.0) as u32),
          Target::RayReconstruction => larp_gpu::rr::ask(value.map(|v| v != 0.0)),
          Target::FrameGenerator => larp_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
@@ -165,7 +165,7 @@ index 33102f631766e02f705cb498ac3c1a4eeea12069..fd03166497eccab1c39ffeae9a878937
          Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
          Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
          Target::RayTracing => larp_gpu::rayswitch::ask_off(value.is_some_and(|v| v < 0.5)),
-@@ -297,6 +311,9 @@ fn ours_status(target: Target) -> String {
+@@ -302,6 +316,9 @@ fn ours_status(target: Target) -> String {
          Target::Sharpening | Target::Sharpener => larp_gpu::sharpen::status(),
          Target::RayReconstruction => larp_gpu::rr::status(),
          Target::FrameGenerator => larp_gpu::dlssfg::status(),
@@ -175,7 +175,7 @@ index 33102f631766e02f705cb498ac3c1a4eeea12069..fd03166497eccab1c39ffeae9a878937
          Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
          Target::DisplayMode => larp_gpu::display_mode_status(),
          Target::Hdr => larp_gpu::hdr::status(),
-@@ -628,6 +645,10 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
+@@ -634,6 +651,10 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
              | Target::RayReconstruction
              | Target::FrameGeneration
              | Target::FrameGenerator
@@ -186,7 +186,7 @@ index 33102f631766e02f705cb498ac3c1a4eeea12069..fd03166497eccab1c39ffeae9a878937
              | Target::TextureDetail
              | Target::FirstPerson
              | Target::RayTracing
-@@ -664,6 +685,10 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
+@@ -671,6 +692,10 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
              | Target::RayReconstruction
              | Target::FrameGeneration
              | Target::FrameGenerator

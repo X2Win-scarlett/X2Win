@@ -1,4 +1,4 @@
-From bb7024ca5bcb24ea308ef4d89a80b05211306632 Mon Sep 17 00:00:00 2001
+From f70386083a3f2e9e59b47046d5fe05e53dec333a Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:17:39 -0500
 Subject: [PATCH] Bench hooks: scripted keys, smoothness log and capture timing
@@ -64,10 +64,10 @@ index a64dcb3d55d2b467bf8e0720f7efa597c91dfaf8..de8142e6293c12222c7ab0fd27acb7da
          && drawn.saturating_sub(before) >= 500
          && WORLD.compare_exchange(u64::MAX, frame, Relaxed, Relaxed).is_ok()
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index b1bedefeb9ac9ab102bbaab6a6a5b470330deb49..09f7fa98eceaaa1fef35672131596fe12235be42 100644
+index 17c8f3a1a246cd72aac3fc68104f4e5a086e926a..5c467f9537c003d581b4d0b923729ebfab6e8166 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -13831,6 +13831,34 @@ struct Presenter {
+@@ -14063,6 +14063,34 @@ struct Presenter {
      ahead: Vec<(HostList, u64)>,
      hwnd: HWND,
      meter: Meter,
@@ -102,7 +102,7 @@ index b1bedefeb9ac9ab102bbaab6a6a5b470330deb49..09f7fa98eceaaa1fef35672131596fe1
  }
  
  /// The profiler's plots (`larp_tracy`), at each present: the frame's
-@@ -13940,11 +13968,64 @@ struct Meter {
+@@ -14172,11 +14200,64 @@ struct Meter {
      /// ([`Meter::intervals_line`]).
      presented: Option<std::time::Instant>,
      intervals: Vec<u32>,
@@ -167,7 +167,7 @@ index b1bedefeb9ac9ab102bbaab6a6a5b470330deb49..09f7fa98eceaaa1fef35672131596fe1
  impl Meter {
      fn new() -> Self {
          let now = std::time::Instant::now();
-@@ -13957,6 +14038,7 @@ impl Meter {
+@@ -14189,6 +14270,7 @@ impl Meter {
              logged: now,
              presented: None,
              intervals: Vec::new(),
@@ -175,7 +175,7 @@ index b1bedefeb9ac9ab102bbaab6a6a5b470330deb49..09f7fa98eceaaa1fef35672131596fe1
              caption: None,
              plots: Plots::new(),
          }
-@@ -13970,6 +14052,9 @@ impl Meter {
+@@ -14202,6 +14284,9 @@ impl Meter {
      /// one time to the next.
      fn intervals_line(&mut self) {
          let mut times = std::mem::take(&mut self.intervals);
@@ -185,16 +185,16 @@ index b1bedefeb9ac9ab102bbaab6a6a5b470330deb49..09f7fa98eceaaa1fef35672131596fe1
          if times.len() >= 2 {
              let mut steps: Vec<u32> = times.windows(2).map(|w| w[0].abs_diff(w[1])).collect();
              times.sort_unstable();
-@@ -14472,7 +14557,7 @@ impl Host {
-         let laid: Vec<crate::dlssfg::Over> = over.iter().map(|plane| (plane.0, plane.1)).collect();
-         let xefg = crate::xefg::presents();
-         if !xefg && crate::dlssfg::present(self, &p.swap_chain, shown, &laid, size, size, format, read_now) {
+@@ -14736,7 +14821,7 @@ impl Host {
+         let dlssfg_presented = !xefg && crate::dlssfg::present(self, &p.swap_chain, shown, &laid, size, size, format, read_now);
+         note_hitch_us(HITCH_DLSSFG, dlssfg_t0.elapsed().as_micros() as u64);
+         if dlssfg_presented {
 -            p.meter.frame(p.hwnd);
 +            p.counted(frame);
              return Some(false);
          }
          // SAFETY: our swap chain, list and a live source texture.
-@@ -14602,7 +14687,7 @@ impl Host {
+@@ -14897,7 +14982,7 @@ impl Host {
                      present_ahead(flown, air, called.elapsed());
                  }
              }
@@ -203,7 +203,7 @@ index b1bedefeb9ac9ab102bbaab6a6a5b470330deb49..09f7fa98eceaaa1fef35672131596fe1
              #[cfg(feature = "diagnostics")]
              return Some(probe.is_some_and(|b| crate::capture::black(&b)));
              #[cfg(not(feature = "diagnostics"))]
-@@ -14745,6 +14830,12 @@ impl Host {
+@@ -15046,6 +15131,12 @@ impl Host {
                  ahead: Vec::new(),
                  hwnd,
                  meter: Meter::new(),
@@ -217,10 +217,10 @@ index b1bedefeb9ac9ab102bbaab6a6a5b470330deb49..09f7fa98eceaaa1fef35672131596fe1
          }
      }
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index c370428d589541513438164e6844a9b9a443028f..d0d7104f7285d245ae0099375c2937143d2c7068 100644
+index a20d6caaea5def12c08a257cf56e2b8292bc9327..243b18236f6663dc455ba4f144b539cf9b2ad827 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
-@@ -61,6 +61,8 @@ pub mod xess;
+@@ -64,6 +64,8 @@ pub mod xess;
  pub mod xefg;
  mod fsrfg;
  pub mod capture;
@@ -499,7 +499,7 @@ index 0000000000000000000000000000000000000000..78f783298c6d78d42de5df527620c2e6
 +    sorted[sorted.len() / 2]
 +}
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
-index 04827d131e8e0b358337da1af05af834628c3977..c7100d3ef7a7cccb722cc8d5c98ef8a4d8d51a79 100644
+index 93eec3b696cc93750a14426deb79d917887ad46d..9af0083cb4c9dc38aa34aa9bccdf80d9f0d72da2 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
 @@ -36,6 +36,8 @@ pub mod mnk;
@@ -511,7 +511,7 @@ index 04827d131e8e0b358337da1af05af834628c3977..c7100d3ef7a7cccb722cc8d5c98ef8a4
  mod touchpad;
  pub(crate) use mnk::aim_settings;
  
-@@ -1685,6 +1687,12 @@ mod host {
+@@ -1697,6 +1699,12 @@ mod host {
  
      /// Keys held down while our process has focus, none without it.
      pub(super) fn keys() -> Vec<KeyState> {
@@ -524,7 +524,7 @@ index 04827d131e8e0b358337da1af05af834628c3977..c7100d3ef7a7cccb722cc8d5c98ef8a4
          if !focused() {
              return Vec::new();
          }
-@@ -1696,6 +1704,20 @@ mod host {
+@@ -1708,6 +1716,20 @@ mod host {
          key_states(held)
      }
  

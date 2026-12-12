@@ -1,4 +1,4 @@
-From 356836c7c887fe70468dc4eb55de8cc2318f4414 Mon Sep 17 00:00:00 2001
+From ac90a472d4c81bea350ab9d747f99dd475ce4883 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:28:35 -0500
 Subject: [PATCH] Key-cap prompts follow the keys in use: the driver's seat's
@@ -29,7 +29,7 @@ index 2dee351bf5ff0de56036f32a22adcd4708b2b9ed..7cc94a8c99505e2619e94db4cd9798e5
          if let Some(b) = larp_game::identify(&hash) {
              match selected {
 diff --git a/crates/larp-game/src/prompts.rs b/crates/larp-game/src/prompts.rs
-index 18a61d270ba1d09629f71a54233f4e9ccfbe5301..713de1ee86db5583f6f27e9db7a9a3e0259df480 100644
+index 01e0df2b73de73c7061682bde3c2833fdd21279e..0ff971de62bb8d787829ffa019cdbf6708327b6e 100644
 --- a/crates/larp-game/src/prompts.rs
 +++ b/crates/larp-game/src/prompts.rs
 @@ -244,19 +244,28 @@ pub fn use_printed_letters(printed: [u8; 26]) -> bool {
@@ -64,7 +64,7 @@ index 18a61d270ba1d09629f71a54233f4e9ccfbe5301..713de1ee86db5583f6f27e9db7a9a3e0
  }
  
  /// [`input_labels`] with the bound keys given: with them, a control shows
-@@ -510,6 +519,9 @@ pub(crate) fn key_caps(
+@@ -546,6 +555,9 @@ pub(crate) fn key_caps(
      glyph: &dyn Fn(char) -> Option<Glyph>,
  ) -> Result<Vec<u8>, Refusal> {
      let Icons { movie, icons } = read_icons(movie)?;

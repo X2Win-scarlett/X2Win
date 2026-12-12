@@ -1,4 +1,4 @@
-From 753d1d173d94185f6d13421e9bbf6520c2d0beac Mon Sep 17 00:00:00 2001
+From a20c1f63358344c12009b65b6c76b6124386d65d Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 19:43:41 -0500
 Subject: [PATCH] Hitch log: a line per hitch saying where its time went
@@ -28,7 +28,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  crates/larp-gpu/src/framewaits.rs       |   1 +
  crates/larp-gpu/src/heaps.rs            |  14 +-
  crates/larp-gpu/src/hitch.rs            | 730 ++++++++++++++++++++++++
- crates/larp-gpu/src/host.rs             |  29 +-
+ crates/larp-gpu/src/host.rs             |  26 +-
  crates/larp-gpu/src/lib.rs              |   2 +
  crates/larp-gpu/src/list.rs             |   1 +
  crates/larp-gpu/src/ownedslab.rs        |   7 +-
@@ -41,7 +41,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  crates/larp-hle/src/modules/audio.rs    |   1 +
  crates/larp-hle/src/modules/dstorage.rs |   5 +-
  crates/larp-hle/src/modules/files.rs    |   3 +
- 16 files changed, 876 insertions(+), 23 deletions(-)
+ 16 files changed, 874 insertions(+), 22 deletions(-)
  create mode 100644 crates/larp-gpu/src/hitch.rs
 
 diff --git a/crates/larp-gpu/src/framewaits.rs b/crates/larp-gpu/src/framewaits.rs
@@ -57,10 +57,10 @@ index 66b4bdcf5af7c94eb08e9437a04cb15d9c329f90..244ca0eaaff7c24e23046fa08d4b925a
          return sleep();
      }
 diff --git a/crates/larp-gpu/src/heaps.rs b/crates/larp-gpu/src/heaps.rs
-index ff5a6c916674b8040cdfbc5266f1bb2addeb5ca6..74adc32a90aa7a3c6d198433c90c0eb8eba7485c 100644
+index b1638b43c112d08334d7ef560431dd0dbba351cf..d7af4cd7aba5932cd4be63676dd76074b70091f7 100644
 --- a/crates/larp-gpu/src/heaps.rs
 +++ b/crates/larp-gpu/src/heaps.rs
-@@ -188,8 +188,11 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
+@@ -395,8 +395,11 @@ fn grow(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
          Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
      };
      let mut heap: Option<ID3D12Heap> = None;
@@ -71,10 +71,10 @@ index ff5a6c916674b8040cdfbc5266f1bb2addeb5ca6..74adc32a90aa7a3c6d198433c90c0eb8
 +        // SAFETY: plain creation.
 +        unsafe { device.CreateHeap(&desc, &mut heap) }
 +    };
+     let error = made.as_ref().err().map(|e| e.code());
      let Some(heap) = made.ok().and(heap) else {
-         let mut pools = pools();
-         let pool = &mut pools[kind as usize];
-@@ -400,8 +403,11 @@ pub(crate) fn buffer(
+         if len == 0 {
+@@ -673,8 +676,11 @@ pub(crate) fn buffer(
          ..Default::default()
      };
      let mut made: Option<ID3D12Resource> = None;
@@ -825,51 +825,48 @@ index 0000000000000000000000000000000000000000..2c18ce147d12f1c47243e8d927f73475
 +    }
 +}
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index 5d5e499cf52f8e6e3505dc36d7da38def2f2248a..2837fe7fdf4b44a86f8c1a51cafad4dfd24bf3aa 100644
+index df98f016c4a3a12e865eb1364ee157fd00642f2e..14e88e737713c5669309e12b0284d373e86dc685 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -6006,6 +6006,7 @@ fn relay_wait(why: usize, done: impl Fn(&Line) -> bool) {
-     LATE_STATS[12].fetch_add(us, Ordering::Relaxed);
+@@ -6110,6 +6110,7 @@ fn relay_wait(why: usize, done: impl Fn(&Line) -> bool) {
      LATE_WAITED[why.min(10)].fetch_add(us, Ordering::Relaxed);
      SUBMISSION_US[1].fetch_add(us, Ordering::Relaxed);
+     note_hitch_us(HITCH_GPU_WAIT, us);
 +    crate::hitch::add_us(crate::hitch::Sum::GpuWait, us);
  }
  
  /// What the thread that lands flights fetches card copies' pieces with
-@@ -10520,7 +10521,9 @@ impl Host {
-                 writes.extend(deferred.writes.iter().map(|&(at, what, bytes)| (at, what, bytes, mark)));
-                 group += usize::from(deferred.ends_at_write);
-             }
--            SUBMISSION_US[0].fetch_add((prepared - started).saturating_sub(settled).as_micros() as u64, Ordering::Relaxed);
-+            let us = (prepared - started).saturating_sub(settled).as_micros() as u64;
-+            SUBMISSION_US[0].fetch_add(us, Ordering::Relaxed);
-+            crate::hitch::add_us(crate::hitch::Sum::SubmitCpu, us);
+@@ -10748,6 +10749,7 @@ impl Host {
+             let prep_us = (prepared - started).saturating_sub(settled).as_micros() as u64;
+             SUBMISSION_US[0].fetch_add(prep_us, Ordering::Relaxed);
+             note_hitch_us(HITCH_PREP, prep_us);
++            crate::hitch::add_us(crate::hitch::Sum::SubmitCpu, prep_us);
              submitting(0, 0);
              #[cfg(feature = "diagnostics")]
              crate::copystat::submission_ends(lock, before);
-@@ -10651,6 +10654,9 @@ impl Host {
-         let gpu = prepared.elapsed();
-         SUBMISSION_US[0].fetch_add((prepared - started).as_micros() as u64, Ordering::Relaxed);
-         SUBMISSION_US[1].fetch_add(gpu.as_micros() as u64, Ordering::Relaxed);
+@@ -10883,6 +10885,9 @@ impl Host {
+         SUBMISSION_US[1].fetch_add(gpu_us, Ordering::Relaxed);
+         note_hitch_us(HITCH_PREP, prep_us);
+         note_hitch_us(HITCH_GPU_WAIT, gpu_us);
 +        // The hitch log: the CPU preparing, then the card's wait.
-+        crate::hitch::add_us_before(crate::hitch::Sum::SubmitCpu, (prepared - started).as_micros() as u64, gpu.as_micros() as u64);
-+        crate::hitch::add_us(crate::hitch::Sum::GpuWait, gpu.as_micros() as u64);
++        crate::hitch::add_us_before(crate::hitch::Sum::SubmitCpu, prep_us, gpu_us);
++        crate::hitch::add_us(crate::hitch::Sum::GpuWait, gpu_us);
          #[cfg(feature = "diagnostics")]
          crate::copystat::card_waited(gpu.as_micros() as u64, || {
              let pipelines: std::collections::BTreeSet<String> = runs
-@@ -14560,7 +14566,10 @@ impl Host {
-         let read_now = crate::capture::wanted(frame) || crate::capture::listed(frame);
+@@ -14822,7 +14827,10 @@ impl Host {
          let laid: Vec<crate::dlssfg::Over> = over.iter().map(|plane| (plane.0, plane.1)).collect();
          let xefg = crate::xefg::presents();
--        if !xefg && crate::dlssfg::present(self, &p.swap_chain, shown, &laid, size, size, format, read_now) {
-+        if !xefg && {
+         let dlssfg_t0 = std::time::Instant::now();
+-        let dlssfg_presented = !xefg && crate::dlssfg::present(self, &p.swap_chain, shown, &laid, size, size, format, read_now);
++        let dlssfg_presented = !xefg && {
 +            let _hitch = crate::hitch::timed(crate::hitch::Sum::Swap);
 +            crate::dlssfg::present(self, &p.swap_chain, shown, &laid, size, size, format, read_now)
-+        } {
++        };
+         note_hitch_us(HITCH_DLSSFG, dlssfg_t0.elapsed().as_micros() as u64);
+         if dlssfg_presented {
              p.counted(frame);
-             return Some(false);
-         }
-@@ -14678,6 +14687,7 @@ impl Host {
+@@ -14971,6 +14979,7 @@ impl Host {
              }
              {
                  let _zone = larp_tracy::zone!("swap chain Present");
@@ -877,7 +874,7 @@ index 5d5e499cf52f8e6e3505dc36d7da38def2f2248a..2837fe7fdf4b44a86f8c1a51cafad4df
                  let called = std::time::Instant::now();
                  if xefg {
                      crate::xefg::before_present();
-@@ -15348,8 +15358,11 @@ impl Host {
+@@ -15685,8 +15694,11 @@ impl Host {
              Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
          };
          let mut heap: Option<ID3D12Heap> = None;
@@ -891,7 +888,7 @@ index 5d5e499cf52f8e6e3505dc36d7da38def2f2248a..2837fe7fdf4b44a86f8c1a51cafad4df
          let heap = match made.ok().and(heap) {
              Some(heap) => heap,
              None => {
-@@ -15383,9 +15396,11 @@ impl Host {
+@@ -15768,9 +15780,11 @@ impl Host {
              ..Default::default()
          };
          let mut buffer: Option<ID3D12Resource> = None;
@@ -907,10 +904,10 @@ index 5d5e499cf52f8e6e3505dc36d7da38def2f2248a..2837fe7fdf4b44a86f8c1a51cafad4df
              Ok(()) => buffer,
              Err(e) => {
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index 12f48e2e2b551e82ec984e0d561eda83bf503c89..fe0b9f1683d8c067ae8cf31f000536351c82da87 100644
+index 1cc6d89a139b07d9ce35f0113e602dfe647c2d15..af4b21a2f100fa9a77c1601c0bcb559b8b587f1f 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
-@@ -135,6 +135,8 @@ mod texture;
+@@ -140,6 +140,8 @@ mod texture;
  mod titleviews;
  mod planes;
  mod stall;
@@ -950,10 +947,10 @@ index 250a09fb29dc44c77429c3d5948cc26e9d0f3dfd..79999ad5950a1f833964351f2c89b8d2
          static SAID: std::sync::Once = std::sync::Once::new();
          SAID.call_once(|| {
 diff --git a/crates/larp-gpu/src/poolheap.rs b/crates/larp-gpu/src/poolheap.rs
-index 10e8d174c1cf5db73e00b35e8b5e88654a1db136..eb0d755805dc7deaf76ff4dafc4bd773433200ca 100644
+index afcbd10211ed96b25276ffbef9d4ef72142d927f..68fde47712c5a26f4cebbdc8e6e5b7f9789c3b8b 100644
 --- a/crates/larp-gpu/src/poolheap.rs
 +++ b/crates/larp-gpu/src/poolheap.rs
-@@ -452,8 +452,11 @@ fn lay_out(members: &BTreeMap<usize, Member>, range: (usize, usize), placement:
+@@ -691,8 +691,11 @@ fn lay_out(members: &BTreeMap<usize, Member>, range: (usize, usize), placement:
              Flags: flags[n],
          };
          let mut heap: Option<ID3D12Heap> = None;
@@ -968,10 +965,10 @@ index 10e8d174c1cf5db73e00b35e8b5e88654a1db136..eb0d755805dc7deaf76ff4dafc4bd773
              tracing::warn!(
                  error = ?made.err(),
 diff --git a/crates/larp-gpu/src/queue.rs b/crates/larp-gpu/src/queue.rs
-index 4ce6a55918cad921cf72075e2e0e9cfe5f2952b0..5691b8ee75ad3be4ff59fb4c62ff4a877a1326ae 100644
+index 8c985598e9f9edbaaf603cf69b5e195e011634c3..2caac8bd7d86439628c0f580ff2ef9aed334e146 100644
 --- a/crates/larp-gpu/src/queue.rs
 +++ b/crates/larp-gpu/src/queue.rs
-@@ -710,6 +710,7 @@ extern "system" fn execute(this: This, count: u32, lists: *const This) {
+@@ -789,6 +789,7 @@ extern "system" fn execute(this: This, count: u32, lists: *const This) {
          return;
      }
      let _timed = crate::framewaits::call(crate::framewaits::Call::Execute);
@@ -979,7 +976,7 @@ index 4ce6a55918cad921cf72075e2e0e9cfe5f2952b0..5691b8ee75ad3be4ff59fb4c62ff4a87
      if let Some(host) = crate::host::host() {
          // SAFETY: the title passes `count` lists.
          let lists = unsafe { std::slice::from_raw_parts(lists, count as usize) };
-@@ -1008,6 +1009,9 @@ extern "system" fn present(
+@@ -1108,6 +1109,9 @@ extern "system" fn present(
      _parameters: *const u8,
  ) -> HRESULT {
      larp_tracy::title_thread_name("title: presents");
@@ -988,9 +985,9 @@ index 4ce6a55918cad921cf72075e2e0e9cfe5f2952b0..5691b8ee75ad3be4ff59fb4c62ff4a87
 +    let _hitch = crate::hitch::present();
      let _zones = crate::submitzones::enter(crate::submitzones::Place::Present);
      let _timed = crate::framewaits::call(crate::framewaits::Call::Present);
-     #[cfg(feature = "diagnostics")]
+     crate::submitahead::drain(crate::submitahead::Drain::Present);
 diff --git a/crates/larp-gpu/src/resource.rs b/crates/larp-gpu/src/resource.rs
-index 2d3b81ecd2f0a836a7ea2efaf8e058eee1da7842..0986747d6e0f71e91a4db907ff0d6fd81ff89251 100644
+index 8b4b84c61c9c0867d01814aedcc37914c73409dd..54ee3b7a4c2bf1aa4ff611c52f06cc9e8d7ac3bb 100644
 --- a/crates/larp-gpu/src/resource.rs
 +++ b/crates/larp-gpu/src/resource.rs
 @@ -1031,6 +1031,7 @@ pub(crate) extern "system" fn create_heap(
@@ -1001,7 +998,7 @@ index 2d3b81ecd2f0a836a7ea2efaf8e058eee1da7842..0986747d6e0f71e91a4db907ff0d6fd8
      // SAFETY: the title passes a description (null is tolerated).
      let Some(&desc) = (unsafe { desc.as_ref() }) else {
          return E_INVALIDARG;
-@@ -2253,6 +2254,7 @@ fn host_texture(
+@@ -2254,6 +2255,7 @@ fn host_texture(
      if desc.dimension == BUFFER {
          return None;
      }
@@ -1214,10 +1211,10 @@ index 343a9b452fe8d5985940fce57ca6c019b761e341..cd95547652a69698808d622005170be4
          busy.extend((worker..self.slots.len()).step_by(workers).map(|index| index as u32));
          let mut active = 0;
 diff --git a/crates/larp-hle/src/modules/dstorage.rs b/crates/larp-hle/src/modules/dstorage.rs
-index 7bdd7296b7b13f5db6b0bea9d2a1d6be36dfd580..4cf240003aec23420ba3489733fbf616be39dbf2 100644
+index f9320fff67227891b48932ebf0a5247c4b8e0f9c..8c6aaeda86d4edeb87ab2b3ccad51281aa74be5f 100644
 --- a/crates/larp-hle/src/modules/dstorage.rs
 +++ b/crates/larp-hle/src/modules/dstorage.rs
-@@ -595,7 +595,10 @@ fn work(scheduler: &'static Scheduler) {
+@@ -600,7 +600,10 @@ fn work(scheduler: &'static Scheduler) {
          };
          drop(lanes);
          stats::started(job.queued);

@@ -1,4 +1,4 @@
-From 7cba2ba14bd08065437d979d0b5ca4b55573b991 Mon Sep 17 00:00:00 2001
+From 69dc4ebc80c780a52a51f886e08fa1732d254822 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:34:17 -0500
 Subject: [PATCH] Ray tracing off: Darner's ambient light stand-in, ported
@@ -2499,10 +2499,10 @@ index f0068c74105e3addeeba6ea3ccaa8a53242d340e..9ce855334d639dde855c026a9b8527c9
 +    }
 +}
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index d52b848d813edcf1f6ce6caf7f417b4c5e38182d..12f48e2e2b551e82ec984e0d561eda83bf503c89 100644
+index 36a8c7b96de6fba1d240f30689b2f6b0cc128728..1cc6d89a139b07d9ce35f0113e602dfe647c2d15 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
-@@ -20,6 +20,8 @@ pub mod framewaits;
+@@ -21,6 +21,8 @@ pub mod framewaits;
  #[cfg(feature = "aftermath")]
  mod aftermath;
  mod allocators;
@@ -2512,7 +2512,7 @@ index d52b848d813edcf1f6ce6caf7f417b4c5e38182d..12f48e2e2b551e82ec984e0d561eda83
  mod texheap;
  mod barriers;
 diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
-index 61f2f3bdbca740eb1f200e53c69bd245d768ea1f..bf547fc038d31707e744d7afdf87b09fe9ea7f06 100644
+index 6ea7bbc99386ddb51b73b873e5b47a75fbb866f2..ea39fe45e888ce1a141f06543d229ea8405523b0 100644
 --- a/crates/larp-gpu/src/pipeline.rs
 +++ b/crates/larp-gpu/src/pipeline.rs
 @@ -63,6 +63,8 @@ pub(crate) struct Shader {
@@ -2524,7 +2524,7 @@ index 61f2f3bdbca740eb1f200e53c69bd245d768ea1f..bf547fc038d31707e744d7afdf87b09f
      /// Cached [`Shader::is_builder_spilled`] result (#1700).
      builder_spilled: OnceLock<bool>,
      translated: OnceLock<Option<Translated>>,
-@@ -114,6 +116,7 @@ fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
+@@ -170,6 +172,7 @@ fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
                  hash: full.to_hex()[..16].to_owned(),
                  cull: crate::cullfirst::on() && crate::cullfirst::of_container(stage, bytes),
                  container: bytes.to_vec(),
@@ -2532,7 +2532,7 @@ index 61f2f3bdbca740eb1f200e53c69bd245d768ea1f..bf547fc038d31707e744d7afdf87b09f
                  builder_spilled: OnceLock::new(),
                  translated: OnceLock::new(),
                  unreplaced: OnceLock::new(),
-@@ -489,6 +492,7 @@ pub(crate) fn quad_mask_stage(first: &Shader) -> Option<Arc<Shader>> {
+@@ -607,6 +610,7 @@ pub(crate) fn quad_mask_stage(first: &Shader) -> Option<Arc<Shader>> {
          hash: format!("{}-quad-mask", first.hash),
          cull: false,
          container: Vec::new(),

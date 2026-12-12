@@ -1,4 +1,4 @@
-From 164501f0e81e578aa7dbc01f953d0332addf1635 Mon Sep 17 00:00:00 2001
+From d98cef3e30041f37efa4c128695de6ae01e1b19e Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 03:33:55 -0500
 Subject: [PATCH] Logs: the key each prompt shows, and who holds a lock on a
@@ -17,7 +17,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 46 insertions(+)
 
 diff --git a/crates/larp-gpu/src/watch.rs b/crates/larp-gpu/src/watch.rs
-index bb6100be032eda360653bf9f414a68c4df1eeb28..3e0b635b74cd687272948e03aef03cbe9b076083 100644
+index 426dc207bb55ccd0c82618e9c65e75594e4dc009..9adb795a7a9190f85fa06fecc3417871b99a5de7 100644
 --- a/crates/larp-gpu/src/watch.rs
 +++ b/crates/larp-gpu/src/watch.rs
 @@ -168,12 +168,15 @@ fn journal_shard_read(shard: usize) -> std::sync::RwLockReadGuard<'static, crate
@@ -52,7 +52,7 @@ index bb6100be032eda360653bf9f414a68c4df1eeb28..3e0b635b74cd687272948e03aef03cbe
              g
          }
      };
-@@ -1570,12 +1576,15 @@ fn guards_read() -> std::sync::RwLockReadGuard<'static, Guards> {
+@@ -1638,12 +1644,15 @@ fn guards_read() -> std::sync::RwLockReadGuard<'static, Guards> {
          Err(std::sync::TryLockError::WouldBlock) => {
              let started = std::time::Instant::now();
              let _noted = crate::stall::doing(crate::stall::Doing::GuardsLock, 0);
@@ -68,7 +68,7 @@ index bb6100be032eda360653bf9f414a68c4df1eeb28..3e0b635b74cd687272948e03aef03cbe
              g
          }
      };
-@@ -1590,12 +1599,15 @@ fn guards_mut() -> std::sync::RwLockWriteGuard<'static, Guards> {
+@@ -1658,12 +1667,15 @@ fn guards_mut() -> std::sync::RwLockWriteGuard<'static, Guards> {
          Err(std::sync::TryLockError::WouldBlock) => {
              let started = std::time::Instant::now();
              let _noted = crate::stall::doing(crate::stall::Doing::GuardsLock, 0);
@@ -84,7 +84,7 @@ index bb6100be032eda360653bf9f414a68c4df1eeb28..3e0b635b74cd687272948e03aef03cbe
              g
          }
      };
-@@ -1603,6 +1615,19 @@ fn guards_mut() -> std::sync::RwLockWriteGuard<'static, Guards> {
+@@ -1671,6 +1683,19 @@ fn guards_mut() -> std::sync::RwLockWriteGuard<'static, Guards> {
      g
  }
  

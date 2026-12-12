@@ -1,4 +1,4 @@
-From d0bca42e04355f2d9c0769965ff67c4edf7ba23d Mon Sep 17 00:00:00 2001
+From 1798f9bb9e5ea44abdffab79fefc461b7cc16703 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:26:16 -0500
 Subject: [PATCH] DLSS is the default frame generation method again, as the
@@ -13,11 +13,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 5 insertions(+), 5 deletions(-)
 
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index 71e8c652353610975386eabae2e103d3faa80c62..9855454f227084bfe6be0c3bf54cdee5c68e15c2 100644
+index e50987a35ae6de652516d172cf801ef60ed0f658..578d07d0b2270d4a840230e71458573fbb77fa92 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
-@@ -104,7 +104,7 @@ impl Target {
-             Target::Reflex => Some("on"),
+@@ -108,7 +108,7 @@ impl Target {
+             Target::FrameWarp => Some("off"),
              Target::FrameGeneration => Some("off"),
              Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
 -            Target::FrameGenMethod => Some("smai"),

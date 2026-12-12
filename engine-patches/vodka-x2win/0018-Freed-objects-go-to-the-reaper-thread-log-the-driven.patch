@@ -1,4 +1,4 @@
-From c23f11fdd0c50bfc1407534592d5ad33c0dbb52e Mon Sep 17 00:00:00 2001
+From a68e35bb138ebba82cb835d240030bdd5a97dfcc Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:32:29 -0500
 Subject: [PATCH] Freed objects go to the reaper thread; log the driven
@@ -21,7 +21,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 20 insertions(+), 2 deletions(-)
 
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index 827dd70b41aacfaa89f01a9bbe58ea077b856461..5d5e499cf52f8e6e3505dc36d7da38def2f2248a 100644
+index fe9c86a401f9c9c6d5ca62749a371346fdaf8cf1..df98f016c4a3a12e865eb1364ee157fd00642f2e 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
 @@ -1004,7 +1004,11 @@ fn drop_retired(objects: impl IntoIterator<Item = Retired>) {

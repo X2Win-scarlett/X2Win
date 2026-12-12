@@ -1,4 +1,4 @@
-From 3b57af661b6a92ec4303750fb560cf8be0fdb619 Mon Sep 17 00:00:00 2001
+From 0d2ad78cc132404736b51e2aae04f0deae5655d1 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 12:14:56 -0500
 Subject: [PATCH] Log a landing of 50 ms or more, step by step
@@ -14,10 +14,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 22 insertions(+)
 
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index 2837fe7fdf4b44a86f8c1a51cafad4dfd24bf3aa..8368e7d86691c8fcca60d3b5580cb70abab07ae0 100644
+index 14e88e737713c5669309e12b0284d373e86dc685..0bc2c60505bf601b7d0378daf8bc2d601f4a7e53 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -9107,7 +9107,9 @@ impl Host {
+@@ -9301,7 +9301,9 @@ impl Host {
                      ));
                  }
                  let plans: Vec<&CardPlan> = flights.iter().filter_map(|f| f.card.as_ref()).collect();
@@ -27,7 +27,7 @@ index 2837fe7fdf4b44a86f8c1a51cafad4dfd24bf3aa..8368e7d86691c8fcca60d3b5580cb70a
                  let mut back: Vec<Declared> = Vec::new();
                  for flight in &flights {
                      for (shadow, ranges) in &flight.back {
-@@ -9123,12 +9125,32 @@ impl Host {
+@@ -9317,12 +9319,32 @@ impl Host {
                          }
                      }
                  }

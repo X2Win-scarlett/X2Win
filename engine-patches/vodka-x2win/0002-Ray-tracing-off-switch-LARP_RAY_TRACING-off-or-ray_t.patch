@@ -1,4 +1,4 @@
-From 6c37974bd4badf6ca7a1febfeb58279306e6d50d Mon Sep 17 00:00:00 2001
+From 6acc7bdbaa986a53820b0308432d428c8c21da5f Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:18:28 -0500
 Subject: [PATCH] Ray tracing off switch: LARP_RAY_TRACING=off or ray_tracing =
@@ -22,10 +22,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 crates/larp-gpu/src/rayswitch.rs
 
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index 163c5b83921dfaeaea9c46cc894060e61acac035..58fc61e997da3c62b380249d994c68774d181ff1 100644
+index fa941d974571224c2de39165c425a78d2bb08459..cc5bc1611707e6f739ad1109a93f22a702336ea8 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
-@@ -54,6 +54,9 @@ pub enum Target {
+@@ -57,6 +57,9 @@ pub enum Target {
      TextureDetail,
      /// The title's first-person camera: 0 off, 1 on.
      FirstPerson,
@@ -35,7 +35,7 @@ index 163c5b83921dfaeaea9c46cc894060e61acac035..58fc61e997da3c62b380249d994c6877
      /// One of the title's screen effects ([`ScreenEffect`]): 0 left out, 1 kept (the
      /// title's own look).
      ScreenEffect(ScreenEffect),
-@@ -92,6 +95,7 @@ impl Target {
+@@ -96,6 +99,7 @@ impl Target {
              Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
              Target::TextureDetail => Some("full"),
              Target::FirstPerson => Some("off"),
@@ -43,7 +43,7 @@ index 163c5b83921dfaeaea9c46cc894060e61acac035..58fc61e997da3c62b380249d994c6877
              Target::ScreenEffect(_) => Some("on"),
              Target::DisplayMode => Some("borderless"),
              Target::Hdr => Some("off"),
-@@ -114,6 +118,7 @@ impl Target {
+@@ -119,6 +123,7 @@ impl Target {
              | Target::FrameGenerator
              | Target::TextureDetail
              | Target::FirstPerson
@@ -51,7 +51,7 @@ index 163c5b83921dfaeaea9c46cc894060e61acac035..58fc61e997da3c62b380249d994c6877
              | Target::ScreenEffect(_)
              | Target::DisplayMode
              | Target::Hdr
-@@ -466,6 +471,16 @@ pub const SETTINGS: &[Setting] = &[
+@@ -545,6 +550,16 @@ pub const SETTINGS: &[Setting] = &[
          when: When::Start("the title's shaders are translated with it once, at start"),
          env: Some("LARP_DEPTH_OF_FIELD"),
      },
@@ -69,10 +69,10 @@ index 163c5b83921dfaeaea9c46cc894060e61acac035..58fc61e997da3c62b380249d994c6877
          key: "first_person",
          page: Page::Picture,
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index d0d7104f7285d245ae0099375c2937143d2c7068..13c492aa4cff131d24e7d291432d4593214e31ec 100644
+index 243b18236f6663dc455ba4f144b539cf9b2ad827..fb8de14062be439bfbd3a1c8f274315d1f44572f 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
-@@ -108,6 +108,7 @@ pub mod root;
+@@ -113,6 +113,7 @@ pub mod root;
  pub mod rootsize;
  mod renderopt;
  mod rt;
@@ -147,7 +147,7 @@ index 0000000000000000000000000000000000000000..0641d1ffb742fc7ff058181a4fddd6f8
 +    }
 +}
 diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
-index 157ead69bbf69216b21c2a73ac8128894529456d..3ec2d46426e7b006e9fb2cf07ee0a24fa1d15a22 100644
+index 53560a631303fddccce4bb6aca93af8db2934116..b3ff4b3ece7e5efb8c525dd794556f59d97d0f0e 100644
 --- a/crates/larp-gpu/src/rt.rs
 +++ b/crates/larp-gpu/src/rt.rs
 @@ -197,10 +197,16 @@ unsafe impl Sync for Ready {}
@@ -169,10 +169,10 @@ index 157ead69bbf69216b21c2a73ac8128894529456d..3ec2d46426e7b006e9fb2cf07ee0a24f
          match value.trim().to_ascii_lowercase().as_str() {
              "off" => {
 diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
-index cd64681669d392b586f043a9a21778e2d2c6e754..33102f631766e02f705cb498ac3c1a4eeea12069 100644
+index 4887c1b6a8ac0678d92fc129faff9486d9f8aaac..79be4f35a09c94a1832cff18ce2b3ea3aa2aaf70 100644
 --- a/crates/larp-hle/src/settings.rs
 +++ b/crates/larp-hle/src/settings.rs
-@@ -218,7 +218,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
+@@ -219,7 +219,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
              "2" if s.target == Target::TextureDetail => Some(2.0),
              t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
          },
@@ -181,7 +181,7 @@ index cd64681669d392b586f043a9a21778e2d2c6e754..33102f631766e02f705cb498ac3c1a4e
              match text.trim().to_ascii_lowercase().as_str() {
                  "0" | "off" | "false" | "no" => Some(0.0),
                  "1" | "on" | "true" | "yes" => Some(1.0),
-@@ -265,6 +265,7 @@ fn ours(target: Target, value: Option<f64>) {
+@@ -269,6 +269,7 @@ fn ours(target: Target, value: Option<f64>) {
          Target::FrameGenerator => larp_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
          Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
          Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
@@ -189,7 +189,7 @@ index cd64681669d392b586f043a9a21778e2d2c6e754..33102f631766e02f705cb498ac3c1a4e
          // Read once, at the first translation; the aim vignette by `apps/larp` through
          // [`screen_effect_kept`].
          Target::ScreenEffect(effect) => {
-@@ -299,6 +300,7 @@ fn ours_status(target: Target) -> String {
+@@ -304,6 +305,7 @@ fn ours_status(target: Target) -> String {
          Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
          Target::DisplayMode => larp_gpu::display_mode_status(),
          Target::Hdr => larp_gpu::hdr::status(),
@@ -197,7 +197,7 @@ index cd64681669d392b586f043a9a21778e2d2c6e754..33102f631766e02f705cb498ac3c1a4e
          Target::CrowdDensity => crate::population::crowd_status(),
          Target::TrafficDensity => crate::population::traffic_status(),
          Target::FirstPerson
-@@ -628,6 +630,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
+@@ -634,6 +636,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
              | Target::FrameGenerator
              | Target::TextureDetail
              | Target::FirstPerson
@@ -205,7 +205,7 @@ index cd64681669d392b586f043a9a21778e2d2c6e754..33102f631766e02f705cb498ac3c1a4e
              | Target::ScreenEffect(_)
              | Target::DisplayMode
              | Target::Hdr
-@@ -663,6 +666,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
+@@ -670,6 +673,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
              | Target::FrameGenerator
              | Target::TextureDetail
              | Target::FirstPerson
