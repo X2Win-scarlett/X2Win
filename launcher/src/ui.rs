@@ -1426,7 +1426,7 @@ impl App {
                 ui.label(egui::RichText::new("Emulator").font(semi(15.5)).color(TEXT));
                 ui.label(
                     egui::RichText::new(
-                        "Automatic: X2Win Vodka on NVIDIA cards (X2Win CNF where Vodka is not built), Vodka RDNA on AMD cards (LarpCity (AMD) where it is not built). X2Win CNF is X2Win's fork of CNF/LarpCity, the other NVIDIA choice. X2Win (AMD, old) is the first AMD engine, kept for those who want it",
+                        "Automatic: X2Win Vodka on NVIDIA cards (X2Win CNF where Vodka is not built), LarpCity (AMD) on AMD cards (Vodka RDNA where it is not built). X2Win CNF is X2Win's fork of CNF/LarpCity and LarpCity (NVIDIA) upstream LarpCity, the other NVIDIA choices. X2Win (AMD, old) is the first AMD engine, kept for those who want it",
                     )
                     .font(body(12.5))
                     .color(DIM),
@@ -1438,7 +1438,17 @@ impl App {
                     // The choices shown: X2Win Vodka where it is built, the old VIctory-NVIDIA only
                     // where it is still built (it can no longer be downloaded).
                     // The AMD engines on AMD (and other) cards, or wherever one is built.
-                    let labels = ["Automatic", "X2Win (AMD, old)", "X2Win (NVIDIA)", "X2Win CNF", "VIctory-NVIDIA", "X2Win Vodka", "LarpCity (AMD)", "Vodka RDNA (AMD)"];
+                    let labels = [
+                        "Automatic",
+                        "X2Win (AMD, old)",
+                        "X2Win (NVIDIA)",
+                        "X2Win CNF",
+                        "VIctory-NVIDIA",
+                        "X2Win Vodka",
+                        "LarpCity (AMD)",
+                        "Vodka RDNA (AMD)",
+                        "LarpCity (NVIDIA)",
+                    ];
                     let amd_card = d.vendor != "nvidia";
                     let shown: Vec<usize> = (0..labels.len())
                         .filter(|&i| match i {
@@ -1446,6 +1456,7 @@ impl App {
                             5 => built.vodka || f.engine == 5,
                             6 => built.larp_amd || amd_card || f.engine == 6,
                             7 => built.vodka_rdna || amd_card || f.engine == 7,
+                            8 => built.larp_nvidia || f.engine == 8,
                             _ => true,
                         })
                         .collect();

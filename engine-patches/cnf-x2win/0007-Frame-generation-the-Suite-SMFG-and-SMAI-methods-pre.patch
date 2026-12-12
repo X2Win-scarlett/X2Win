@@ -1,4 +1,4 @@
-From 2e165c4b4bf04ca5d348ec1ae81626a11c46e2ff Mon Sep 17 00:00:00 2001
+From b2e3a418c0c7db50cff3fbbf59b7d370aa18e033 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 21:39:39 -0500
 Subject: [PATCH] Frame generation: the Suite, SMFG and SMAI methods present
@@ -18,14 +18,14 @@ Not yet run on the card.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- crates/larp-gpu/src/dlssfg.rs | 245 ++++++++++++++++++++++++++++++++--
- 1 file changed, 234 insertions(+), 11 deletions(-)
+ crates/larp-gpu/src/dlssfg.rs | 236 ++++++++++++++++++++++++++++++++--
+ 1 file changed, 226 insertions(+), 10 deletions(-)
 
 diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
-index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c47dbee220 100644
+index 24f9f0e5fd373652f799b7701b53c9e8c1f0513c..69cae71b7c0068142a03f8d953692d23d54f04cb 100644
 --- a/crates/larp-gpu/src/dlssfg.rs
 +++ b/crates/larp-gpu/src/dlssfg.rs
-@@ -138,10 +138,13 @@ pub enum Generator {
+@@ -143,10 +143,13 @@ pub enum Generator {
      Mvfg,
      /// DittoSR's, through its runtime, on the same path as AMD's.
      Ditto,
@@ -40,7 +40,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
  
      fn index(self) -> usize {
          self as usize
-@@ -153,6 +156,7 @@ impl Generator {
+@@ -158,6 +161,7 @@ impl Generator {
              Generator::Fsr => "FSR",
              Generator::Mvfg => "MVFG",
              Generator::Ditto => "DittoSR",
@@ -48,7 +48,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
          }
      }
  
-@@ -164,6 +168,7 @@ impl Generator {
+@@ -169,6 +173,7 @@ impl Generator {
              Generator::Fsr => "layer: FSR frame generation",
              Generator::Mvfg => "layer: MVFG frame generation",
              Generator::Ditto => "layer: DittoSR frame generation",
@@ -56,7 +56,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
          }
      }
  
-@@ -187,7 +192,7 @@ static ASKED_GENERATOR: AtomicU32 = AtomicU32::new(0);
+@@ -192,7 +197,7 @@ static ASKED_GENERATOR: AtomicU32 = AtomicU32::new(0);
  /// each generates to one of the title's, or why it is not there.
  /// (`crate::mfg::effective_max_generated` is applied dynamically so late
  /// `nvngx_dlssg.dll` loads on Ada/Blackwell are never frozen at 2x.)
@@ -65,7 +65,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
  
  /// The versions of FSR frame generation AMD's runtime offers on the card,
  /// newest first; and the one it runs for the last context made.
-@@ -195,7 +200,7 @@ static FSR_VERSIONS: OnceLock<Vec<String>> = OnceLock::new();
+@@ -200,7 +205,7 @@ static FSR_VERSIONS: OnceLock<Vec<String>> = OnceLock::new();
  static FSR_RUNS: Mutex<Option<String>> = Mutex::new(None);
  
  /// Why a generator was given up for the run, once it was.
@@ -74,16 +74,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
  
  /// Frame generation does without [`prepare`] only where the layer does not
  /// answer the title's upscaler.
-@@ -213,7 +218,7 @@ fn not_prepared(generator: Generator) -> String {
-         Generator::Dlss => Some(crate::dlss::DLSS),
-         Generator::Fsr => Some(crate::dlss::FSR),
-         Generator::Ditto => Some(crate::dlss::DITTO),
--        Generator::Mvfg => None,
-+        Generator::Mvfg | Generator::Xfg => None,
-     };
-     no_upscaler(upscaler.and_then(crate::dlss::why_missing))
- }
-@@ -228,6 +233,9 @@ fn no_upscaler(runtime: Option<&str>) -> String {
+@@ -233,6 +238,9 @@ fn no_upscaler(runtime: Option<&str>) -> String {
  
  /// `generator` can generate in this run.
  fn can(generator: Generator) -> bool {
@@ -93,7 +84,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
      GAVE_UP[generator.index()].get().is_none() && matches!(OFFERED[generator.index()].get(), Some(Ok(_)))
  }
  
-@@ -237,6 +245,10 @@ fn offered_by(generator: Generator) -> Result<u32, String> {
+@@ -242,6 +250,10 @@ fn offered_by(generator: Generator) -> Result<u32, String> {
      if let Some(why) = GAVE_UP[generator.index()].get() {
          return Err(format!("given up for the rest of the run: {why}"));
      }
@@ -104,7 +95,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
      let raw = OFFERED[generator.index()].get().cloned().unwrap_or_else(|| Err(not_prepared(generator)))?;
      Ok(match generator {
          Generator::Dlss => crate::mfg::effective_max_generated(raw).clamp(1, MOST_GENERATED),
-@@ -247,6 +259,9 @@ fn offered_by(generator: Generator) -> Result<u32, String> {
+@@ -252,6 +264,9 @@ fn offered_by(generator: Generator) -> Result<u32, String> {
  /// The generator [`ask_generator`] named; unless it named one, DLSS where it
  /// can generate, else FSR where it can.
  fn chosen() -> Generator {
@@ -114,7 +105,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
      match ASKED_GENERATOR.load(Relaxed) {
          1 => Generator::Dlss,
          2 => Generator::Fsr,
-@@ -311,7 +326,7 @@ pub fn status() -> String {
+@@ -316,7 +331,7 @@ pub fn status() -> String {
      };
      // The layer's upscaler, whose dispatch gives the inputs: as the title
      // was last told, without fixing what it is told first.
@@ -123,7 +114,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
          return larp_core::i18n::text("status.fg_needs_upscaler").to_owned();
      }
      let count = asked.min(most);
-@@ -323,6 +338,12 @@ pub fn status() -> String {
+@@ -328,6 +343,12 @@ pub fn status() -> String {
              Generator::Fsr => larp_core::i18n::format("status.fg_fsr_active", &[&count, &(count + 1), &fsr_version()]),
              Generator::Mvfg => larp_core::i18n::format("status.fg_mvfg_active", &[&count, &(count + 1)]),
              Generator::Ditto => larp_core::i18n::format("status.fg_ditto_active", &[&count, &(count + 1)]),
@@ -136,7 +127,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
          }
      };
      if asked > most {
-@@ -415,6 +436,7 @@ pub fn prepare() -> Vec<String> {
+@@ -420,6 +441,7 @@ pub fn prepare() -> Vec<String> {
              Generator::Fsr => available_fsr(),
              Generator::Mvfg => available_mvfg(),
              Generator::Ditto => available_ditto(),
@@ -144,7 +135,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
          });
          let found = offered_by(generator);
          let name = generator.name();
-@@ -423,7 +445,7 @@ pub fn prepare() -> Vec<String> {
+@@ -428,7 +450,7 @@ pub fn prepare() -> Vec<String> {
                  "frame generation by {name} available: at most {most} generated to each frame of the title ({}x){}",
                  most + 1,
                  match generator {
@@ -153,7 +144,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
                      Generator::Fsr => format!("; versions {}", FSR_VERSIONS.get().map_or(String::new(), |v| v.join(", "))),
                  }
              ),
-@@ -833,11 +855,11 @@ static SUBMITTED: Mutex<Option<Inputs>> = Mutex::new(None);
+@@ -1146,11 +1168,11 @@ static SUBMITTED: Mutex<Option<Inputs>> = Mutex::new(None);
  
  // Since the last report.
  /// By generator ([`Generator::index`]).
@@ -167,7 +158,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
  static NO_INPUTS: AtomicU64 = AtomicU64::new(0);
  static NO_CAMERA: AtomicU64 = AtomicU64::new(0);
  static STEPPED_ASIDE: AtomicU64 = AtomicU64::new(0);
-@@ -847,7 +869,7 @@ static DROPPED: AtomicU64 = AtomicU64::new(0);
+@@ -1160,7 +1182,7 @@ static DROPPED: AtomicU64 = AtomicU64::new(0);
  static COPIED: AtomicU64 = AtomicU64::new(0);
  static UNSUBMITTED: AtomicU64 = AtomicU64::new(0);
  /// Since the start; by generator.
@@ -176,7 +167,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
  static COPIES_MADE: AtomicU64 = AtomicU64::new(0);
  
  fn describe(texture: &ID3D12Resource) -> (D3D12_RESOURCE_DESC, (u64, u32, i32)) {
-@@ -1194,6 +1216,7 @@ enum Of {
+@@ -1507,6 +1529,7 @@ enum Of {
      Ngx(NgxFeature),
      Fsr(crate::fsrfg::Context),
      Mvfg(crate::mvfg::Context),
@@ -184,7 +175,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
  }
  
  /// NGX's feature and the map it is evaluated with.
-@@ -1867,6 +1890,17 @@ fn make_feature(list: &ID3D12GraphicsCommandList, made: Made) -> Option<Feature>
+@@ -2318,6 +2341,17 @@ fn make_feature(list: &ID3D12GraphicsCommandList, made: Made) -> Option<Feature>
                  None
              }
          },
@@ -202,7 +193,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
      };
      memory("right after the frame generation feature is made");
      let of = of?;
-@@ -1899,6 +1933,13 @@ fn make_feature(list: &ID3D12GraphicsCommandList, made: Made) -> Option<Feature>
+@@ -2350,6 +2384,13 @@ fn make_feature(list: &ID3D12GraphicsCommandList, made: Made) -> Option<Feature>
              generated_each = generated_each(),
              "MVFG frame generation: context made"
          ),
@@ -216,7 +207,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
      }
      Some(Feature { of, made_for: made })
  }
-@@ -2400,6 +2441,14 @@ pub(crate) fn present(
+@@ -2854,6 +2895,14 @@ pub(crate) fn present(
      if plain {
          return aside(p, &STEPPED_ASIDE);
      }
@@ -231,7 +222,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
      let Some(inputs) = inputs else { return aside(p, &NO_INPUTS) };
      let Some(view) = inputs.camera.as_ref().and_then(|camera| View::of(camera, &inputs)) else {
          static SAID: AtomicBool = AtomicBool::new(false);
-@@ -2438,7 +2487,7 @@ pub(crate) fn present(
+@@ -2892,7 +2941,7 @@ pub(crate) fn present(
          picture,
          render: inputs.render,
          flags: match generator {
@@ -240,7 +231,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
              Generator::Fsr | Generator::Ditto => {
                  crate::fsrfg::flags(inputs.depth_inverted, inputs.vectors_jittered, inputs.vectors_at_output, format)
              }
-@@ -2594,6 +2643,8 @@ pub(crate) fn present(
+@@ -3050,6 +3099,8 @@ pub(crate) fn present(
                          };
                          failure = context.generate(list, &frame).err();
                      }
@@ -249,16 +240,16 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
                  }
                  let to_show: Vec<_> = pictures
                      .generated
-@@ -2635,7 +2686,7 @@ pub(crate) fn present(
-     if feature.is_none() || failure.is_some() {
-         failed.fetch_add(1, Relaxed);
-         if let Some(why) = failure {
+@@ -3094,7 +3145,7 @@ pub(crate) fn present(
+             if eval_invalid_param {
+                 warn_if_dlss_version_mismatch();
+             }
 -            static SAID: [AtomicBool; 4] = [const { AtomicBool::new(false) }; 4];
 +            static SAID: [AtomicBool; 5] = [const { AtomicBool::new(false) }; 5];
              if !SAID[generator.index()].swap(true, Relaxed) {
                  tracing::error!(
                      "{} frame generation: {why}; the frame is presented as it is (said once; counted)",
-@@ -2695,6 +2746,177 @@ pub(crate) fn present(
+@@ -3156,6 +3207,170 @@ pub(crate) fn present(
      true
  }
  
@@ -412,13 +403,6 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
 +    p.anew = false;
 +    RESETS.fetch_add(u64::from(reset), Relaxed);
 +    GENERATED[generator.index()].fetch_add(plan.moments.len() as u64, Relaxed);
-+    crate::host::frames_generated();
-+    if midframe_on() {
-+        // The midpoint pacer is for DLSS's order (a generated picture now, the title's last); the plan's pictures
-+        // keep their own moments, so it is not armed here.
-+        MIDFRAME_LISTS.store(0, Relaxed);
-+        MIDFRAME_TARGET.store(0, Release);
-+    }
 +    // The first picture of the plan now, the others at their moments after it.
 +    let as_shown = |which: Option<usize>| which.map_or(Shown::Kept, Shown::Generated);
 +    let mut order = plan.shown.iter();
@@ -436,7 +420,7 @@ index ecf5c83a1ac04b087b9fc17d1932795820ee4ad1..7939cdccbb3ef978bb4a5eef295ea6c4
  /// The swap chain's buffers are about to be made again: nothing of ours
  /// waits to be shown, and no list of ours that names a buffer still runs.
  pub(crate) fn before_resize() {
-@@ -3380,6 +3602,7 @@ mod card_time_tests {
+@@ -4305,6 +4520,7 @@ mod card_time_tests {
              "layer: FSR frame generation",
              "layer: MVFG frame generation",
              "layer: DittoSR frame generation",

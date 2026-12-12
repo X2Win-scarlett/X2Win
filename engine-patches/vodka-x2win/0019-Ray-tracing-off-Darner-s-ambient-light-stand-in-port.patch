@@ -1,4 +1,4 @@
-From 69dc4ebc80c780a52a51f886e08fa1732d254822 Mon Sep 17 00:00:00 2001
+From c49ef1e96b2c0ae18b564484952a911d72af0e28 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:34:17 -0500
 Subject: [PATCH] Ray tracing off: Darner's ambient light stand-in, ported
@@ -1837,10 +1837,10 @@ index 0000000000000000000000000000000000000000..380a3eb309365783b013674ddc92da94
 +
 +}
 diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
-index f0068c74105e3addeeba6ea3ccaa8a53242d340e..9ce855334d639dde855c026a9b8527c9539e59be 100644
+index e8ba30239fb22ae29277399204dc82ac062ca24c..92eb94908ce283c67561a03859aaead39fb6ffe2 100644
 --- a/crates/larp-gpu/src/draw.rs
 +++ b/crates/larp-gpu/src/draw.rs
-@@ -3381,6 +3381,31 @@ impl State {
+@@ -3464,6 +3464,31 @@ impl State {
  
      /// Work of the layer's recorded on the host list set its own compute root signature and
      /// pipeline (`crate::rt`): the next dispatch sets the title's again.
@@ -1872,7 +1872,7 @@ index f0068c74105e3addeeba6ea3ccaa8a53242d340e..9ce855334d639dde855c026a9b8527c9
      pub(crate) fn host_compute_lost(&mut self) {
          self.host_pipeline = 0;
          self.host_roots[1] = 0;
-@@ -3832,24 +3857,7 @@ impl State {
+@@ -3915,24 +3940,7 @@ impl State {
          self.watch_picks(p, compute);
          // Heaps first: a root signature with directly indexed heaps must be
          // set after them.
@@ -1898,7 +1898,7 @@ index f0068c74105e3addeeba6ea3ccaa8a53242d340e..9ce855334d639dde855c026a9b8527c9
          let root = p.root.as_raw() as usize;
          if self.host_roots[usize::from(compute)] != root {
              // SAFETY: an open list and a live root signature.
-@@ -4831,6 +4839,16 @@ impl State {
+@@ -4914,6 +4922,16 @@ impl State {
              once!("dispatch: dropped, with a graphics pipeline");
              return;
          }
@@ -1915,7 +1915,7 @@ index f0068c74105e3addeeba6ea3ccaa8a53242d340e..9ce855334d639dde855c026a9b8527c9
          if !self.bind(list, p, true) {
              DROPPED.fetch_add(1, Ordering::Relaxed);
              return;
-@@ -4880,6 +4898,16 @@ impl State {
+@@ -4963,6 +4981,16 @@ impl State {
          #[cfg(feature = "diagnostics")]
          self.note_views(list, true, None);
          inc_dispatched();
@@ -1932,7 +1932,7 @@ index f0068c74105e3addeeba6ea3ccaa8a53242d340e..9ce855334d639dde855c026a9b8527c9
      }
  
      /// With the pass recorder on (`crate::passrec`), before an execution of
-@@ -7702,6 +7730,13 @@ impl State {
+@@ -7819,6 +7847,13 @@ impl State {
              ));
              return false;
          }
@@ -1946,7 +1946,7 @@ index f0068c74105e3addeeba6ea3ccaa8a53242d340e..9ce855334d639dde855c026a9b8527c9
          let len = u64::from(stride) * u64::from(max.max(1));
          let Some(args) = self.memo.find(arguments, len, Asker::Indirect) else {
              why("arguments outside title buffers");
-@@ -7909,6 +7944,15 @@ impl State {
+@@ -8026,6 +8061,15 @@ impl State {
          } else {
              inc_drawn();
          }
@@ -1962,7 +1962,7 @@ index f0068c74105e3addeeba6ea3ccaa8a53242d340e..9ce855334d639dde855c026a9b8527c9
          true
      }
  }
-@@ -8921,3 +8965,535 @@ mod lasts_tests {
+@@ -9211,3 +9255,535 @@ mod lasts_tests {
          assert_eq!(pool.bytes(), 0);
      }
  }
@@ -2512,10 +2512,10 @@ index 36a8c7b96de6fba1d240f30689b2f6b0cc128728..1cc6d89a139b07d9ce35f0113e602dfe
  mod texheap;
  mod barriers;
 diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
-index 6ea7bbc99386ddb51b73b873e5b47a75fbb866f2..ea39fe45e888ce1a141f06543d229ea8405523b0 100644
+index ca450c2a57fd52c816b93288b739c0b99f26dc5f..823c6c7af99731cb7c905c5d8672976b2759e2e2 100644
 --- a/crates/larp-gpu/src/pipeline.rs
 +++ b/crates/larp-gpu/src/pipeline.rs
-@@ -63,6 +63,8 @@ pub(crate) struct Shader {
+@@ -64,6 +64,8 @@ pub(crate) struct Shader {
      /// Builds or consumes data in the title's culling chain.
      cull: bool,
      container: Vec<u8>,
@@ -2524,7 +2524,7 @@ index 6ea7bbc99386ddb51b73b873e5b47a75fbb866f2..ea39fe45e888ce1a141f06543d229ea8
      /// Cached [`Shader::is_builder_spilled`] result (#1700).
      builder_spilled: OnceLock<bool>,
      translated: OnceLock<Option<Translated>>,
-@@ -170,6 +172,7 @@ fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
+@@ -171,6 +173,7 @@ fn shader(stage: &'static str, bytes: &[u8]) -> Arc<Shader> {
                  hash: full.to_hex()[..16].to_owned(),
                  cull: crate::cullfirst::on() && crate::cullfirst::of_container(stage, bytes),
                  container: bytes.to_vec(),
@@ -2532,7 +2532,7 @@ index 6ea7bbc99386ddb51b73b873e5b47a75fbb866f2..ea39fe45e888ce1a141f06543d229ea8
                  builder_spilled: OnceLock::new(),
                  translated: OnceLock::new(),
                  unreplaced: OnceLock::new(),
-@@ -607,6 +610,7 @@ pub(crate) fn quad_mask_stage(first: &Shader) -> Option<Arc<Shader>> {
+@@ -608,6 +611,7 @@ pub(crate) fn quad_mask_stage(first: &Shader) -> Option<Arc<Shader>> {
          hash: format!("{}-quad-mask", first.hash),
          cull: false,
          container: Vec::new(),

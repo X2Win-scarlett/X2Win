@@ -29,6 +29,8 @@ pub enum Engine {
     LarpAmd,
     /// Vodka RDNA: vodka made to run on AMD Radeon cards (VGLALALA/vodka-rdna; engines\vodka-rdna).
     VodkaRdna,
+    /// LarpCity (NVIDIA): upstream LarpCity as it is (larpcity/larp, main; engines\larpcity-nvidia).
+    LarpNvidia,
 }
 
 /// launcher.ini's Engine values, in the settings page's order. "nvidia" is the
@@ -36,11 +38,20 @@ pub enum Engine {
 /// other NVIDIA choice. Darner was measured smoother (2026-12-08: 0 hitches and pauses
 /// a minute with its textures kept cut, against CNF's 1-1.4 and a 1.2 s freeze).
 /// "darner" (CNF's main days) is read as "nvidia".
-pub const CHOICES: [&str; 8] = ["auto", "x2win", "nvidia", "cnf", "victory-nvidia", "vodka", "larpcity-amd", "vodka-rdna"];
+pub const CHOICES: [&str; 9] =
+    ["auto", "x2win", "nvidia", "cnf", "victory-nvidia", "vodka", "larpcity-amd", "vodka-rdna", "larpcity-nvidia"];
 
 /// Every engine, for the saves picker.
-pub const ALL: [Engine; 7] =
-    [Engine::X2Win, Engine::Nvidia, Engine::Cnf, Engine::Vodka, Engine::LarpAmd, Engine::VodkaRdna, Engine::Legacy];
+pub const ALL: [Engine; 8] = [
+    Engine::X2Win,
+    Engine::Nvidia,
+    Engine::Cnf,
+    Engine::Vodka,
+    Engine::LarpAmd,
+    Engine::VodkaRdna,
+    Engine::LarpNvidia,
+    Engine::Legacy,
+];
 
 impl Engine {
     /// Its Engine value in launcher.ini.
@@ -54,6 +65,7 @@ impl Engine {
             Engine::Vodka => "vodka",
             Engine::LarpAmd => "larpcity-amd",
             Engine::VodkaRdna => "vodka-rdna",
+            Engine::LarpNvidia => "larpcity-nvidia",
         }
     }
 
@@ -68,12 +80,13 @@ impl Engine {
             Engine::Vodka => "vodka",
             Engine::LarpAmd => "larpcity-amd",
             Engine::VodkaRdna => "vodka-rdna",
+            Engine::LarpNvidia => "larpcity-nvidia",
         }
     }
 
     /// Whether it is larp (CNF / LarpCity) or a fork of it: started and set up alike.
     pub fn is_larp(self) -> bool {
-        matches!(self, Engine::Cnf | Engine::Vodka | Engine::LarpAmd | Engine::VodkaRdna)
+        matches!(self, Engine::Cnf | Engine::Vodka | Engine::LarpAmd | Engine::VodkaRdna | Engine::LarpNvidia)
     }
 
     /// Whether it is made for AMD Radeon cards.
@@ -92,6 +105,7 @@ impl Engine {
             Engine::Vodka => "X2Win Vodka",
             Engine::LarpAmd => "LarpCity (AMD)",
             Engine::VodkaRdna => "Vodka RDNA (AMD)",
+            Engine::LarpNvidia => "LarpCity (NVIDIA)",
         }
     }
 }
@@ -109,6 +123,7 @@ pub fn nvidia_dir(e: Engine) -> PathBuf {
         Engine::Vodka => "vodka-x2win",
         Engine::LarpAmd => "larpcity-amd",
         Engine::VodkaRdna => "vodka-rdna",
+        Engine::LarpNvidia => "larpcity-nvidia",
         _ => "darner",
     })
 }
@@ -171,6 +186,7 @@ pub struct Built {
     pub vodka: bool,
     pub larp_amd: bool,
     pub vodka_rdna: bool,
+    pub larp_nvidia: bool,
 }
 
 pub fn built() -> Built {
@@ -181,6 +197,7 @@ pub fn built() -> Built {
         vodka: nvidia_installed(Engine::Vodka),
         larp_amd: nvidia_installed(Engine::LarpAmd),
         vodka_rdna: nvidia_installed(Engine::VodkaRdna),
+        larp_nvidia: nvidia_installed(Engine::LarpNvidia),
     }
 }
 
@@ -214,6 +231,9 @@ pub fn resolve_with(choice: &str, vendor: &str, built: Built) -> (Engine, &'stat
         "vodka-rdna" if built.vodka_rdna => (Engine::VodkaRdna, "chosen in Settings"),
         "vodka-rdna" if built.larp_amd => (Engine::LarpAmd, "Vodka RDNA is not built here, so LarpCity (AMD) plays"),
         "vodka-rdna" => instead(vendor, built, "Vodka RDNA is not built here: Setup & Update builds it"),
+        "larpcity-nvidia" if built.larp_nvidia => (Engine::LarpNvidia, "chosen in Settings"),
+        "larpcity-nvidia" if built.cnf => (Engine::Cnf, "LarpCity (NVIDIA) is not built here, so X2Win CNF plays"),
+        "larpcity-nvidia" => instead(vendor, built, "LarpCity (NVIDIA) is not built here: Setup builds it when asked"),
         _ => automatic(vendor, built),
     }
 }
@@ -227,15 +247,18 @@ fn automatic(vendor: &str, built: Built) -> (Engine, &'static str) {
         // (2026-12-08, 4x frame generation) it was smooth in 3 runs of 3, X2Win (NVIDIA) in about half.
         "nvidia" if built.vodka => (Engine::Vodka, "automatic: an NVIDIA card"),
         "nvidia" if built.cnf => (Engine::Cnf, "automatic: an NVIDIA card (X2Win Vodka is not built here)"),
+        "nvidia" if built.larp_nvidia => (Engine::LarpNvidia, "automatic: an NVIDIA card (X2Win Vodka and CNF are not built here)"),
         "nvidia" if built.darner => (Engine::Nvidia, "automatic: an NVIDIA card (X2Win CNF is not built yet)"),
         "nvidia" => (Engine::X2Win, "automatic: X2Win (NVIDIA) is not installed yet (Setup & Update builds it)"),
-        // On AMD: Vodka RDNA (vodka made for Radeon cards), then LarpCity's own AMD build; Belobug's
-        // old X2Win (AMD) only when neither is built (2026-12-12: it no longer reaches the game).
-        "amd" if built.vodka_rdna => (Engine::VodkaRdna, "automatic: an AMD card"),
-        "amd" if built.larp_amd => (Engine::LarpAmd, "automatic: an AMD card (Vodka RDNA is not built here)"),
+        // On AMD: LarpCity's own AMD build (the user, 2026-12-12: "for amd it's larpCity"), then
+        // Vodka RDNA (vodka made for Radeon cards); Belobug's old X2Win (AMD) only when neither is
+        // built (2026-12-12: it no longer reaches the game).
+        "amd" if built.larp_amd => (Engine::LarpAmd, "automatic: an AMD card"),
+        "amd" if built.vodka_rdna => (Engine::VodkaRdna, "automatic: an AMD card (LarpCity (AMD) is not built here)"),
         "amd" => (Engine::X2Win, "automatic: an AMD card, and no AMD engine is built yet (Setup & Update builds them)"),
         "" => (Engine::X2Win, "automatic"),
         _ if built.larp_amd => (Engine::LarpAmd, "automatic: not an NVIDIA or AMD card"),
+        _ if built.vodka_rdna => (Engine::VodkaRdna, "automatic: not an NVIDIA or AMD card"),
         _ => (Engine::X2Win, "automatic: not an NVIDIA card"),
     }
 }
@@ -383,10 +406,10 @@ pub fn get_nvidia_files(e: Engine) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    const DARNER: Built = Built { cnf: false, darner: true, legacy: false, vodka: false, larp_amd: false, vodka_rdna: false };
-    const CNF: Built = Built { cnf: true, darner: true, legacy: false, vodka: false, larp_amd: false, vodka_rdna: false };
-    const NONE: Built = Built { cnf: false, darner: false, legacy: false, vodka: false, larp_amd: false, vodka_rdna: false };
-    const ALL: Built = Built { cnf: true, darner: true, legacy: true, vodka: false, larp_amd: false, vodka_rdna: false };
+    const DARNER: Built = Built { cnf: false, darner: true, legacy: false, vodka: false, larp_amd: false, vodka_rdna: false, larp_nvidia: false };
+    const CNF: Built = Built { cnf: true, darner: true, legacy: false, vodka: false, larp_amd: false, vodka_rdna: false, larp_nvidia: false };
+    const NONE: Built = Built { cnf: false, darner: false, legacy: false, vodka: false, larp_amd: false, vodka_rdna: false, larp_nvidia: false };
+    const ALL: Built = Built { cnf: true, darner: true, legacy: true, vodka: false, larp_amd: false, vodka_rdna: false, larp_nvidia: false };
 
     #[test]
     fn automatic_follows_the_card_and_what_is_installed() {
@@ -489,7 +512,7 @@ mod vodka_tests {
         assert!(nvidia_dir(Engine::Vodka).ends_with(r"engines\vodka-x2win"));
         assert!(dlss_dir(Engine::Vodka).starts_with(nvidia_dir(Engine::Nvidia)), "vodka uses Darner's DLSS files");
         assert_eq!(Engine::Vodka.key(), "vodka");
-        let built = Built { cnf: true, darner: true, legacy: false, vodka: true, larp_amd: false, vodka_rdna: false };
+        let built = Built { cnf: true, darner: true, legacy: false, vodka: true, larp_amd: false, vodka_rdna: false, larp_nvidia: false };
         assert_eq!(resolve_with("vodka", "nvidia", built).0, Engine::Vodka);
         assert_eq!(resolve_with("vodka", "nvidia", Built { vodka: false, ..built }).0, Engine::Cnf);
         assert_eq!(resolve_with("auto", "nvidia", built).0, Engine::Vodka, "automatic: X2Win Vodka where it is built (2026-12-11)");
@@ -497,16 +520,16 @@ mod vodka_tests {
 
     #[test]
     fn a_choice_not_built_plays_a_built_nvidia_engine_before_x2win_amd() {
-        let only_vodka = Built { cnf: false, darner: false, legacy: false, vodka: true, larp_amd: false, vodka_rdna: false };
+        let only_vodka = Built { cnf: false, darner: false, legacy: false, vodka: true, larp_amd: false, vodka_rdna: false, larp_nvidia: false };
         for choice in ["cnf", "nvidia", "darner", "victory-nvidia"] {
             let (e, why) = resolve_with(choice, "nvidia", only_vodka);
             assert_eq!(e, Engine::Vodka, "{choice}");
             assert!(why.contains("so X2Win Vodka plays"), "{choice}: {why}");
         }
-        let only_darner = Built { cnf: false, darner: true, legacy: false, vodka: false, larp_amd: false, vodka_rdna: false };
+        let only_darner = Built { cnf: false, darner: true, legacy: false, vodka: false, larp_amd: false, vodka_rdna: false, larp_nvidia: false };
         assert_eq!(resolve_with("vodka", "nvidia", only_darner).0, Engine::Nvidia);
         assert_eq!(resolve_with("cnf", "nvidia", only_darner).0, Engine::Nvidia);
-        let none = Built { cnf: false, darner: false, legacy: false, vodka: false, larp_amd: false, vodka_rdna: false };
+        let none = Built { cnf: false, darner: false, legacy: false, vodka: false, larp_amd: false, vodka_rdna: false, larp_nvidia: false };
         assert_eq!(resolve_with("vodka", "nvidia", none).0, Engine::X2Win);
         assert_eq!(resolve_with("x2win", "nvidia", only_vodka).0, Engine::X2Win, "chosen: kept");
     }
@@ -516,18 +539,31 @@ mod vodka_tests {
 mod amd_tests {
     use super::*;
 
-    const NVIDIA_BUILT: Built = Built { cnf: true, darner: true, legacy: false, vodka: true, larp_amd: false, vodka_rdna: false };
+    const NVIDIA_BUILT: Built = Built { cnf: true, darner: true, legacy: false, vodka: true, larp_amd: false, vodka_rdna: false, larp_nvidia: false };
 
     #[test]
-    fn automatic_on_amd_is_vodka_rdna_then_larpcity_amd_then_the_old_one() {
+    fn automatic_on_amd_is_larpcity_amd_then_vodka_rdna_then_the_old_one() {
         let both = Built { larp_amd: true, vodka_rdna: true, ..Built::default() };
-        assert_eq!(resolve_with("auto", "amd", both).0, Engine::VodkaRdna, "the user: vodka amd should be default");
-        assert_eq!(resolve_with("auto", "amd", Built { vodka_rdna: false, ..both }).0, Engine::LarpAmd, "no vodka amd: larpcity");
+        assert_eq!(resolve_with("auto", "amd", both).0, Engine::LarpAmd, "the user, 2026-12-12: for amd it's larpCity");
+        assert_eq!(resolve_with("auto", "amd", Built { larp_amd: false, ..both }).0, Engine::VodkaRdna, "no LarpCity (AMD): Vodka RDNA");
         assert_eq!(resolve_with("auto", "amd", Built::default()).0, Engine::X2Win, "nothing built: the old one");
         assert_eq!(resolve_with("auto", "intel", both).0, Engine::LarpAmd, "neither NVIDIA nor AMD: LarpCity's AMD build");
         assert_eq!(resolve_with("auto", "nvidia", Built { larp_amd: true, vodka_rdna: true, ..NVIDIA_BUILT }).0, Engine::Vodka);
     }
 
+    #[test]
+    fn larpcity_nvidia_is_a_choice_never_the_automatic_engine_where_vodka_is_built() {
+        let built = Built { larp_nvidia: true, ..NVIDIA_BUILT };
+        assert_eq!(resolve_with("larpcity-nvidia", "nvidia", built).0, Engine::LarpNvidia);
+        assert_eq!(resolve_with("auto", "nvidia", built).0, Engine::Vodka, "the user: for Nvidia it's vodka");
+        assert_eq!(resolve_with("larpcity-nvidia", "nvidia", NVIDIA_BUILT).0, Engine::Cnf, "not built: X2Win CNF");
+        assert_eq!(resolve_with("auto", "nvidia", Built { larp_nvidia: true, ..Built::default() }).0, Engine::LarpNvidia);
+        let e = Engine::LarpNvidia;
+        assert!(e.is_larp() && !e.is_amd());
+        assert!(nvidia_dir(e).ends_with(r"engines\larpcity-nvidia"));
+        assert_eq!(e.key(), "larpcity-nvidia");
+        assert!(CHOICES.contains(&e.key()) && ALL.contains(&e));
+    }
     #[test]
     fn amd_choices_fall_back_to_the_other_amd_engine_then_automatic() {
         let rdna = Built { vodka_rdna: true, ..Built::default() };

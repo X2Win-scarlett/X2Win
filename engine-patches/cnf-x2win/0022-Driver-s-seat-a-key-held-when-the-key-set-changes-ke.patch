@@ -1,4 +1,4 @@
-From 98f37415dcc28048b846a1deb57924124acded77 Mon Sep 17 00:00:00 2001
+From b077cb674f90047193900bbdf8f4fcb34393f315 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 01:10:22 -0500
 Subject: [PATCH] Driver's seat: a key held when the key set changes keeps its
@@ -12,14 +12,14 @@ until it is let go. Getting in latches nothing.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- .../larp-hle/src/modules/gameinput/mouse.rs   | 86 +++++++++++++++++++
- 1 file changed, 86 insertions(+)
+ .../larp-hle/src/modules/gameinput/mouse.rs   | 87 +++++++++++++++++++
+ 1 file changed, 87 insertions(+)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 46afd63ecdee28db6767428bc9066c0c3045dce0..2653660533daf363c26c8d53efdba67958d3b7d1 100644
+index 2c7af369727977c8cfee251409451b96aa98604c..515b64b56b0a9eeb4cdda89c6747650556b31fe3 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -2090,6 +2090,64 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+@@ -2415,6 +2415,64 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
  /// sample found: the prompts ([`bound_keys`]) show its keys.
  static AT_WHEEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
  
@@ -84,7 +84,7 @@ index 46afd63ecdee28db6767428bc9066c0c3045dce0..2653660533daf363c26c8d53efdba679
  fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
      use larp_core::pad::PadControl as C;
      // Virtual keys of the mouse buttons, as `prompts::key_label` names them.
-@@ -3656,10 +3714,16 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -4151,10 +4209,16 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
              if at_wheel { "the driving set" } else { "the on-foot set (a wheel, the phone or the map is open)" }
          );
      }
@@ -101,13 +101,12 @@ index 46afd63ecdee28db6767428bc9066c0c3045dce0..2653660533daf363c26c8d53efdba679
      let driving = !at_wheel
          && !(menu_in_car && cfg.at_wheel.is_some())
          && crate::vehicle::keyboard_driving()
-@@ -3895,6 +3959,28 @@ pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+@@ -4333,6 +4397,29 @@ pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
  mod tests {
      use super::*;
  
 +    #[test]
 +    fn a_key_held_across_a_set_change_keeps_its_control() {
-+        let _guard = test_lock();
 +        let ks = |vks: &[u8]| -> Vec<KeyState> {
 +            vks.iter().map(|&v| KeyState { virtual_key: v, ..Default::default() }).collect()
 +        };
@@ -126,6 +125,8 @@ index 46afd63ecdee28db6767428bc9066c0c3045dce0..2653660533daf363c26c8d53efdba679
 +        // out of the seat, keys pass as they are
 +        assert_eq!(latch_held_keys(&ks(&[b'Q']), &foot, false, false), ks(&[b'Q']));
 +    }
++
++    static MOUSE_TEST_LOCK: Mutex<()> = Mutex::new(());
 +
      #[test]
      #[cfg(windows)]

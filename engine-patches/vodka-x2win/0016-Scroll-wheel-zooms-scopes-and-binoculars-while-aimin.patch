@@ -1,4 +1,4 @@
-From 7498415763c5101c9c66a4bbc0e349ef01f900b7 Mon Sep 17 00:00:00 2001
+From afd4132c56913d732f83dfeb43e975fa3c90f086 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:30:34 -0500
 Subject: [PATCH] Scroll wheel zooms scopes and binoculars while aiming
@@ -15,10 +15,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 68 insertions(+), 7 deletions(-)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
-index 3f261b41856cd60ee6a5c484b0f57f2ffae4e303..f352c38692e74bf0ebb5c17e13569300f1d82099 100644
+index 723a5d241608fd5b6d4d0862111f7c8feae47b67..02eff62fe42070016b4f9626d2e21a29461ea5e2 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -187,11 +187,56 @@ fn wheel() -> MutexGuard<'static, Wheel> {
+@@ -199,11 +199,56 @@ fn wheel() -> MutexGuard<'static, Wheel> {
  /// and keyboard is on, the window has the focus and F10 is closed.
  pub(crate) fn wheel_scroll(hwnd: HWND, delta: i32) {
      if enabled() && !MENU_OPEN.load(Relaxed) && unsafe { wm::GetForegroundWindow() } == hwnd {
@@ -73,9 +73,9 @@ index 3f261b41856cd60ee6a5c484b0f57f2ffae4e303..f352c38692e74bf0ebb5c17e13569300
 +}
 +
  /// True while mouse button `vk` (`1..=6`) is held in-world (combining `WM_*BUTTONDOWN`
- /// latching with live `GetAsyncKeyState` while respecting `SWALLOWED` and UI focus).
- pub(crate) fn mouse_button_held(vk: u8) -> bool {
-@@ -1708,7 +1753,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+ /// latching with live `GetAsyncKeyState` while respecting `SWALLOWED`, a click
+ /// that brought the window to the front (`FOCUS_CLICK`) and UI focus).
+@@ -1846,7 +1891,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
      let sprint_wanted = ui == UiMode::None && !driving && moving && b.sprint.iter().copied().any(&held);
      let sprint_buttons = lock_sprint().step(sprint_wanted, now, b.sprint_mode);
  
@@ -84,7 +84,7 @@ index 3f261b41856cd60ee6a5c484b0f57f2ffae4e303..f352c38692e74bf0ebb5c17e13569300
          b,
          held,
          keys,
-@@ -1719,15 +1764,17 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+@@ -1857,15 +1902,17 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
          ui_pad,
          sprint_buttons,
          m.stick,
@@ -108,9 +108,9 @@ index 3f261b41856cd60ee6a5c484b0f57f2ffae4e303..f352c38692e74bf0ebb5c17e13569300
  /// Left, right and plain Shift, Ctrl and Alt as one key, as the bindings name them.
  fn generic_vk(vk: u8) -> u8 {
      match vk {
-@@ -2042,6 +2089,20 @@ pub(crate) fn window_message(hwnd: *mut std::ffi::c_void, message: u32, wparam:
- mod tests {
-     use super::*;
+@@ -2377,6 +2424,20 @@ mod tests {
+         assert_eq!(crate::mouselook::sensitivity(), 0.0014);
+     }
  
 +    #[test]
 +    fn aiming_the_wheel_holds_the_dpad_up_or_down_for_zoom() {

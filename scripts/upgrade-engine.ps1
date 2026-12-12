@@ -55,6 +55,11 @@ if ($LASTEXITCODE -ne 0) {
     if ($LASTEXITCODE -ne 0 -and (Test-Path -LiteralPath $saved)) {
         git -C $engine fetch --quiet $saved 'refs/*:refs/x2win-saved/*'
     }
+    # Then X2Win's own mirror of the pinned commit (scripts\push-engine-mirrors.ps1).
+    git -C $engine cat-file -e "$($plan.base_commit)^{commit}" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        git @noLogin -C $engine fetch --quiet --no-tags 'https://github.com/X2Win-scarlett/X2Win' "refs/mirror/$bundle/$($plan.base_commit):refs/x2win-mirror/$bundle"
+    }
 }
 git -C $engine checkout --quiet --detach $plan.base_commit
 if ($LASTEXITCODE -eq 0) {

@@ -1,4 +1,4 @@
-From 874ca6be44857ef9406b629e2fbbc1fda4629a12 Mon Sep 17 00:00:00 2001
+From 6203074ba7a1cd7addfc47f41d7082784d9cb784 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:29:54 -0500
 Subject: [PATCH] Driver's seat: a key held when the key set changes keeps its
@@ -18,10 +18,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 78 insertions(+)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
-index 4d82e3df3c570c61874c5aac0b0f68316ecc1c46..3f261b41856cd60ee6a5c484b0f57f2ffae4e303 100644
+index e10002c9b152c412021151cefe442ec506186c16..723a5d241608fd5b6d4d0862111f7c8feae47b67 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -1574,6 +1574,11 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+@@ -1711,6 +1711,11 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
          _ => (false, false),
      };
      note_at_wheel(at_wheel, in_seat);
@@ -33,7 +33,7 @@ index 4d82e3df3c570c61874c5aac0b0f68316ecc1c46..3f261b41856cd60ee6a5c484b0f57f2f
      let b: &Bindings = match b.at_wheel.as_deref() {
          Some(wheel) if at_wheel => wheel,
          _ => b,
-@@ -1718,6 +1723,79 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+@@ -1856,6 +1861,79 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
  }
  
  

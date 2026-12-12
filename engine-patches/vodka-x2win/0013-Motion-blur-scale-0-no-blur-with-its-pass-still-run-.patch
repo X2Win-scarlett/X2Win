@@ -1,4 +1,4 @@
-From da0890a52d2d74cbdc0519a70fba8bb0d549c29d Mon Sep 17 00:00:00 2001
+From 880c0200a8987fb783bf60b0843eb822718714b0 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:28:43 -0500
 Subject: [PATCH] Motion blur scale 0: no blur with its pass still run (Motion
@@ -12,7 +12,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index 578d07d0b2270d4a840230e71458573fbb77fa92..218a39660928acb99ee67916ad3a1a0107bdead0 100644
+index c45b6bb18f2ddeab9be90cc584e73237ea55aa2a..ebc60f2e05d36724dfe61150ac0923d34a8b74cd 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
 @@ -779,9 +779,9 @@ pub const SETTINGS: &[Setting] = &[

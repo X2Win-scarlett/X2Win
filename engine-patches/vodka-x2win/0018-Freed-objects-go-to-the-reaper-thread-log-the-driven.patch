@@ -1,4 +1,4 @@
-From a68e35bb138ebba82cb835d240030bdd5a97dfcc Mon Sep 17 00:00:00 2001
+From a76c268b73476bb9679cdeb7d6f26d9f6b2cb912 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:32:29 -0500
 Subject: [PATCH] Freed objects go to the reaper thread; log the driven
@@ -21,7 +21,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 20 insertions(+), 2 deletions(-)
 
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index fe9c86a401f9c9c6d5ca62749a371346fdaf8cf1..df98f016c4a3a12e865eb1364ee157fd00642f2e 100644
+index 22819d5bd156b64d778006b99836902065489902..9f0e7ad51d95a1b72e44137633468aa380d5a90c 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
 @@ -1004,7 +1004,11 @@ fn drop_retired(objects: impl IntoIterator<Item = Retired>) {
@@ -38,10 +38,10 @@ index fe9c86a401f9c9c6d5ca62749a371346fdaf8cf1..df98f016c4a3a12e865eb1364ee157fd
      } else {
          objects.for_each(drop);
 diff --git a/crates/larp-gpu/src/renderopt.rs b/crates/larp-gpu/src/renderopt.rs
-index b59eb75d1651e2a1d1a5e0a9927fc3be1a787c01..4365c167725af23dd7f96a1103c41ceec4961c0f 100644
+index ccfe244367a2c09631ec974a6311d1168a72c8e6..a076e429598274011e6fdb5667f0283d8beb30e6 100644
 --- a/crates/larp-gpu/src/renderopt.rs
 +++ b/crates/larp-gpu/src/renderopt.rs
-@@ -16,6 +16,20 @@ pub(crate) fn release_held() -> bool {
+@@ -14,6 +14,20 @@ pub(crate) fn release_held() -> bool {
      *ENABLED.get_or_init(|| enabled("LARP_OPT_RELEASE_HELD"))
  }
  
@@ -59,10 +59,10 @@ index b59eb75d1651e2a1d1a5e0a9927fc3be1a787c01..4365c167725af23dd7f96a1103c41cee
 +    if bury_reaper() { 1 << 30 } else { MOST_BYTES }
 +}
 +
- const STRIPES: usize = 64;
- 
- #[repr(align(64))]
-@@ -248,7 +262,7 @@ pub(crate) fn reap(resources: impl IntoIterator<Item = ID3D12Resource>) {
+ // Streaming bursts can touch several thousand descriptors in one drain.
+ // Allocate the padded locks directly on the heap (256 KiB at most).
+ const STRIPES: usize = 4096;
+@@ -295,7 +309,7 @@ pub(crate) fn reap(resources: impl IntoIterator<Item = ID3D12Resource>) {
      let mut overflow = Vec::new();
      let mut backlog = lock(&BACKLOG);
      for item in items {

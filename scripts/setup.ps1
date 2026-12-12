@@ -369,19 +369,23 @@ if ($pc.Gpu.Vendor -eq 'nvidia') {
     }
 }
 
-# The AMD engines, on AMD (and other) cards: Vodka RDNA, VODKA made for Radeon cards and the
-# launcher's automatic engine there (engine-patches\vodka-rdna), then LarpCity's own AMD build
-# (engine-patches\larpcity-amd). Each is upstream's source at the commit X2Win reviewed,
-# downloaded by scripts\get-engine.ps1; a checkout Setup made moves to a newer recipe.
-if ($pc.Gpu.Vendor -ne 'nvidia') {
-    $amdEngines = @(
-        @{ Recipe = 'vodka-rdna'; Dir = 'engines\vodka-rdna'; Name = 'Vodka RDNA'; Exe = 'vodka.exe'; Runtimes = @('D3D12', 'FSR')
-           Ask = "Download Vodka RDNA's source (VODKA for AMD cards, open source, GPL-3.0) and build it (10-20 minutes)?" },
-        @{ Recipe = 'larpcity-amd'; Dir = 'engines\larpcity-amd'; Name = 'LarpCity (AMD)'; Exe = 'larp.exe'; Runtimes = @()
-           Ask = "Download LarpCity's AMD source (open source, GPL-3.0) and build it (10-20 minutes)?" }
-    )
+# LarpCity's own builds and Vodka RDNA. On AMD (and other) cards: LarpCity's own AMD build, the
+# launcher's automatic engine there (engine-patches\larpcity-amd), then Vodka RDNA, VODKA made for
+# Radeon cards (engine-patches\vodka-rdna). On NVIDIA cards: LarpCity (NVIDIA), upstream LarpCity
+# as it is (engine-patches\larpcity-nvidia), a choice beside X2Win Vodka. Each is upstream's source
+# at the commit X2Win reviewed, downloaded by scripts\get-engine.ps1 (from X2Win's own mirror when
+# upstream's link is gone); a checkout Setup made moves to a newer recipe.
+$amdEngines = @(
+    @{ Recipe = 'larpcity-amd'; Dir = 'engines\larpcity-amd'; Name = 'LarpCity (AMD)'; Exe = 'larp.exe'; Runtimes = @('D3D12', 'FSR'); Amd = $true
+       Ask = "Download LarpCity's AMD source (open source, GPL-3.0) and build it (10-20 minutes)?" },
+    @{ Recipe = 'vodka-rdna'; Dir = 'engines\vodka-rdna'; Name = 'Vodka RDNA'; Exe = 'vodka.exe'; Runtimes = @('D3D12', 'FSR'); Amd = $true
+       Ask = "Download Vodka RDNA's source (VODKA for AMD cards, open source, GPL-3.0) and build it (10-20 minutes)?" },
+    @{ Recipe = 'larpcity-nvidia'; Dir = 'engines\larpcity-nvidia'; Name = 'LarpCity (NVIDIA)'; Exe = 'larp.exe'; Runtimes = @(); Amd = $false
+       Ask = "Also download upstream LarpCity (open source, GPL-3.0) and build it as another NVIDIA choice (10-20 minutes)?" }
+) | Where-Object { $_.Amd -eq ($pc.Gpu.Vendor -ne 'nvidia') }
+if ($amdEngines) {
     foreach ($amd in $amdEngines) {
-        Step "$($amd.Name) (an AMD engine in the launcher)"
+        Step "$($amd.Name) (an engine in the launcher)"
         $dir = Join-Path $root $amd.Dir
         $buildAmd = $false
         if (-not (Test-Path (Join-Path $dir '.git'))) {
@@ -404,12 +408,14 @@ if ($pc.Gpu.Vendor -ne 'nvidia') {
             if ($LASTEXITCODE -eq 0) { Ok "Built $($amd.Dir): $($amd.Name) in the launcher (Settings > Engine)" }
             else { Warn "$($amd.Name) did not build: the launcher plays with the other engines." }
         }
-        # Its runtime files (Vodka RDNA: Microsoft's D3D12 runtime and AMD's FSR), with its own
-        # script; the launcher also fetches them on its first start if they are missing.
+        # Its runtime files (Microsoft's D3D12 runtime and AMD's FSR), with its own script (LarpCity's
+        # source has none: X2Win's, the same files); the launcher also fetches them if missing.
         $release = Join-Path $dir 'target\release'
         if ($amd.Runtimes.Count -and (Test-Path (Join-Path $release $amd.Exe))) {
-            & (Join-Path $dir 'scripts\get-runtimes.ps1') -Components $amd.Runtimes -Destination $release
-            if (Test-Path (Join-Path $release 'D3D12\D3D12Core.dll')) { Ok "$($amd.Name)'s runtime files are in place" }
+            $fetch = Join-Path $dir 'scripts\get-runtimes.ps1'
+            if (-not (Test-Path -LiteralPath $fetch)) { $fetch = Join-Path $PSScriptRoot 'get-runtimes.ps1' }
+            & $fetch -Components $amd.Runtimes -Destination $release
+            if ((Test-Path (Join-Path $release 'D3D12\D3D12Core.dll')) -and (Test-Path (Join-Path $release 'fsr\amd_fidelityfx_loader_dx12.dll'))) { Ok "$($amd.Name)'s runtime files are in place" }
             else { Warn "$($amd.Name)'s runtime files were not fetched: the launcher fetches them on its first start." }
         }
     }

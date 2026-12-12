@@ -4,117 +4,121 @@
                     "https://github.com/skuza-oss/vodka"
                 ],
     "bundle":  "vodka",
-    "base_commit":  "a3afc7a9efc494d1eb05b530003071f0ca55211d",
-    "result_tree":  "505d96fdd067ff3ada8d4f1167fffc1f7bec3813",
-    "source_commit":  "abcb778f2542afc9da8b7207b02ccb51e1d726e2",
+    "base_commit":  "b41937665944205050d39aca516887a53b2796c9",
+    "result_tree":  "453b198eb5c93cbe0afbbcc10c0a020128642898",
+    "source_commit":  "4f5266c6fbee7c64523eb15ee100235051fca233",
     "patches":  [
                     {
                         "file":  "0001-Bench-hooks-scripted-keys-smoothness-log-and-capture.patch",
-                        "sha256":  "5eab4f2d0277321f4a708a44d15dfa13815225701ef4e8e789aececdded15bf9"
+                        "sha256":  "1a963616f48611a070d7c6dc0dd0545636b68974df798ccab74860780a03b56d"
                     },
                     {
                         "file":  "0002-Ray-tracing-off-switch-LARP_RAY_TRACING-off-or-ray_t.patch",
-                        "sha256":  "febacd8dae8347eaba11921f194a4abee5d4e40d5b8e15aad7d3fba2b8eb0312"
+                        "sha256":  "7cf585901246d224633489ea25e19baf7171ce83a9b431a60ab4212a8745762c"
                     },
                     {
                         "file":  "0003-Frame-generation-ported-natively-Suite-SMFG-and-SMAI.patch",
-                        "sha256":  "b172602fab306746beb3551733a1b4cedb3f6b366e6122f71400a687802ade44"
+                        "sha256":  "16d06acf1e41e6f27784a033ad00290ffef4765854dde8817118464e7c662bae"
                     },
                     {
                         "file":  "0004-Frame-generation-settings-method-multiplier-adaptive.patch",
-                        "sha256":  "b8117feb4b8be0e0bbc342fe829ac3e54c5656ce1f0c0d91a7c48b2edb88606b"
+                        "sha256":  "ae14977383b9b41ef6db2f695600004490ed3bcd0d9496b6da228b1b87d238d9"
                     },
                     {
                         "file":  "0005-Frame-generation-the-Suite-SMFG-and-SMAI-methods-pre.patch",
-                        "sha256":  "23d30aa0350e250d42b24a356c74f5ddd934aa6582121c70bff51a4bfc3057bb"
+                        "sha256":  "52ee24428b0640cd44a58710aea8148bd3e2e6ecd348cf0014cc14ba7753b71e"
                     },
                     {
                         "file":  "0006-X2Win-name-icon-and-look-windows-version-resource-F1.patch",
-                        "sha256":  "cfba1881409eee1e7ac2447c39f37ba7a86252c1a41f8116755df6fbc42faf7e"
+                        "sha256":  "2c473bb0bee83e31d35cb8b9784695c0dd245b993871c0227208d2c18b2780a2"
                     },
                     {
                         "file":  "0007-CNF-is-X2Win-CNF-on-its-windows-DLSS-frame-generatio.patch",
-                        "sha256":  "5408e1fe4d4760b12cad347a5d84e5b2761530c0333db3f50899190b26c4b842"
+                        "sha256":  "008520678c7e64d712ef1f4fee1d52b22dad49007c0d56a6254a50aec77cb000"
                     },
                     {
                         "file":  "0008-SMAI-is-the-default-frame-generation-method-as-the-p.patch",
-                        "sha256":  "39843cb6c5a5e6c03478c1cb43913eea9c97534eb5eff78ceb66ada2a73f35b5"
+                        "sha256":  "d50e23615abec1db075a831b6b50e394e3704776527d29df9737283c46ca211e"
                     },
                     {
                         "file":  "0009-DLSS-is-the-default-frame-generation-method-again-as.patch",
-                        "sha256":  "b3c4ad0a7f371f6411972c2005cdbf4db0166efb74af1d16b333928ceb5d815f"
+                        "sha256":  "e323519a8536ce4c39acf2e89c98f1cb8ae7d354827bfbdcd8f0c85922f1628d"
                     },
                     {
                         "file":  "0010-Driver-s-seat-key-set-controls-driving.ini-Darner-s-.patch",
-                        "sha256":  "7cedc1b261d5f48d3fb44bbb75d47d46349d7350bedcb3e6290ba7f7ac230eec"
+                        "sha256":  "63810067162e2c237a3fe12a04656620859aa32086f78c7f5f477b2364ed3ca3"
                     },
                     {
                         "file":  "0011-Pipelines-panel-comes-down-when-its-count-stops-movi.patch",
-                        "sha256":  "a8c2a42272f6eadce1d0a2c2877287c9b8482b1068cb98eccb45aa23656e63d2"
+                        "sha256":  "6f29c19303a0af794899e9d53365f51bd2fa5de3eb4d4d2cd568c1061407d52f"
                     },
                     {
                         "file":  "0012-Key-cap-prompts-follow-the-keys-in-use-the-driver-s-.patch",
-                        "sha256":  "307afa72c582e33c073701ec9f7c8ada48cc8f0fac0f7061b144874395be2981"
+                        "sha256":  "cd4c5fc3e3ff61c8072a2f5a5262a999a643f9bbc07a7d0a1793e1e7459926a3"
                     },
                     {
                         "file":  "0013-Motion-blur-scale-0-no-blur-with-its-pass-still-run-.patch",
-                        "sha256":  "23e832af902cefb5870af9b0ffbff35f8ae9e33f5c4e1211f5871aabb27796b5"
+                        "sha256":  "43a0ca9595e36c8e76bc51120c2edd3309ace879877de526dd9d1f294b546aa2"
                     },
                     {
                         "file":  "0014-Car-menus-take-the-on-foot-keys-reflection-estimate-.patch",
-                        "sha256":  "799878f1c0ced822cdcd7cc82e76a69bd499f147e88810c96c6e878c9d0a5e64"
+                        "sha256":  "d3c35103661a0bc0bba94939317d965dcf3b3395fc7c5cdbb73a6951a5d7b75c"
                     },
                     {
                         "file":  "0015-Driver-s-seat-a-key-held-when-the-key-set-changes-ke.patch",
-                        "sha256":  "118d797eeff54004118ed1692ef245f8452bbb35b148953557208b5f687f4e16"
+                        "sha256":  "e01a64bb1c7a31a67fc035c5e49a2ad08a20ac3bbe41cbae6bc670c0b2bc60dc"
                     },
                     {
                         "file":  "0016-Scroll-wheel-zooms-scopes-and-binoculars-while-aimin.patch",
-                        "sha256":  "007cba4e9eb1d95dfa4a53ec3100694fc928669d30c8459e44095cc52a1038a4"
+                        "sha256":  "de2ad44bd27ecb0e48750ce1ad63ce71d27dd9cb926215cd9ea6a04765a597dc"
                     },
                     {
                         "file":  "0017-Bicycles-GTA-V-s-PC-keys.patch",
-                        "sha256":  "2b28a80169e761d68c54fc26df86ea90387714d61a702419641e5cbfd0e8f206"
+                        "sha256":  "021993e52cff75017d5e6810e348f6cb2c1f4b68e9c56012125b814741adad3d"
                     },
                     {
                         "file":  "0018-Freed-objects-go-to-the-reaper-thread-log-the-driven.patch",
-                        "sha256":  "b78f7f5c1bb7fedf9a3acba9699be949a6f16f5d8aa9cfd7400797da277d69e5"
+                        "sha256":  "07a150021cebdb94b373b9f355fb70597d5a9b82bc271da8c3b635920b82acbf"
                     },
                     {
                         "file":  "0019-Ray-tracing-off-Darner-s-ambient-light-stand-in-port.patch",
-                        "sha256":  "791b31e89746749fc58f627630105d3055dddd99fd4464e9e7565b293a1b3ed6"
+                        "sha256":  "a6c7cd1ca2e8faf73178262aaf548e3689eb4d024a31847292e9b3e3875a4f4c"
                     },
                     {
                         "file":  "0020-Frame-generation-defaults-test-AML-is-asked-on-but-o.patch",
-                        "sha256":  "e1896759767e1f2604e0805fedfcb7da0577ce6e58fdb0f55285d9c1da57eeeb"
+                        "sha256":  "802194cb135c4fea9718ac716bfa0e71dc73a66258256e1ef23ba63307f77b0c"
                     },
                     {
                         "file":  "0021-Hitch-log-a-line-per-hitch-saying-where-its-time-wen.patch",
-                        "sha256":  "cd89c873fc6f19e3b08ddc40d4d6a963a9efebb1f90af85ee341e519065a6691"
+                        "sha256":  "dec0568827c620f0807bd2e0f41999277202469b1599acab805f3b74621c8439"
                     },
                     {
                         "file":  "0022-Logs-the-key-each-prompt-shows-and-who-holds-a-lock-.patch",
-                        "sha256":  "1214e9d5f8149f35f32c6d4383bff06d3cfe04d8693aa6cc81a88fb77e3ae2e5"
+                        "sha256":  "1340a72a491f6bae66f8781a9368c96d57fd295344e04726622d23a9f3a2e64e"
                     },
                     {
                         "file":  "0023-Log-a-landing-of-50-ms-or-more-step-by-step.patch",
-                        "sha256":  "5bdf5c6c0270fae0189d706cbe97b0d8dbf55b9c4237d3bab2796ff3b6529ea9"
+                        "sha256":  "4ce0bfcd53e84af25ebc54ed1ba8cdf988a282d1461a6535c0403e854aa6ac27"
                     },
                     {
                         "file":  "0024-Log-a-long-landing-whole-not-only-its-first-part.patch",
-                        "sha256":  "38a24e66b623588a0f0133c4cfb5b53f6aa81301623a9c2963637a2cbc00e6b3"
+                        "sha256":  "e7006b171fb7466227ac3c0e334a4820a823aa2841e1ced39b6539e7b3cb9946"
                     },
                     {
                         "file":  "0025-Pipelines-the-start-waits-only-for-those-a-draw-wait.patch",
-                        "sha256":  "edaa33f2f2eb3c5ef0107db1c799da8aa40f0d04e8dc6e613dc48f950eaef7da"
+                        "sha256":  "75e0412d0581a47f91a3cef1ba19338cca8abf45c35997381de3cc8ccab0181f"
                     },
                     {
                         "file":  "0026-Ray-tracing-off-glass-no-longer-mirrors-the-sky.patch",
-                        "sha256":  "6a1c5eb7008e1876aea78537e1ea574b86be310a9e24838dc2395d642684a212"
+                        "sha256":  "2059705cc6b9457e4248f7af9d9c9f7325e70b888a7aaadd3cbe73e05ee8fae2"
                     },
                     {
                         "file":  "0027-Tests-build-again-the-pipeline-tests-shader-has-its-.patch",
-                        "sha256":  "8156863b3e1b49aebb64731d61d3764840436053b39693fa02263addc08fccbf"
+                        "sha256":  "4d2aa9dbb183a25d0076de80f202041139c84ea6a05846f84828ff62fae57a56"
+                    },
+                    {
+                        "file":  "0028-ambient-steady-the-stand-in-s-light-over-frames-LARP.patch",
+                        "sha256":  "f121832582360274c089a4e82f923a1b9218981bc9c863fa462550333d04330c"
                     }
                 ]
 }

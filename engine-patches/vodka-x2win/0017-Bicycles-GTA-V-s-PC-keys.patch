@@ -1,4 +1,4 @@
-From bc265e22892af89d43714389ee2465ed93efa494 Mon Sep 17 00:00:00 2001
+From 460cd05e5ab0888e01ca8cfeabb409f64381a896 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:31:05 -0500
 Subject: [PATCH] Bicycles: GTA V's PC keys
@@ -16,10 +16,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 31 insertions(+), 4 deletions(-)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
-index f352c38692e74bf0ebb5c17e13569300f1d82099..dec8f8c3f3fc049d1a197aec11c7084b57d47466 100644
+index 02eff62fe42070016b4f9626d2e21a29461ea5e2..646c328aa83900521e5e6792653afd911fcbc21b 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -1403,6 +1403,14 @@ fn normalize_unit_circle(x: f32, y: f32) -> (f32, f32) {
+@@ -1519,6 +1519,14 @@ fn normalize_unit_circle(x: f32, y: f32) -> (f32, f32) {
      if len > 1.0 { (x / len, y / len) } else { (x, y) }
  }
  
@@ -34,7 +34,7 @@ index f352c38692e74bf0ebb5c17e13569300f1d82099..dec8f8c3f3fc049d1a197aec11c7084b
  /// Evaluates the virtual gamepad state for the current seat, UI mode, and held keys.
  #[allow(clippy::too_many_arguments)]
  fn eval_pad(
-@@ -1427,8 +1435,12 @@ fn eval_pad(
+@@ -1543,8 +1551,12 @@ fn eval_pad(
              .iter()
              .any(|&(vk, bit)| bit == DOWN && vk != 0 && held(vk));
      let driving = in_world && matches!(seat, Seat::Driver | Seat::BoatDriver);
@@ -49,7 +49,7 @@ index f352c38692e74bf0ebb5c17e13569300f1d82099..dec8f8c3f3fc049d1a197aec11c7084b
      let piloting = in_world && seat == Seat::AircraftPilot && !quick_nav_held;
      let yaw_left_vk = if piloting { b.aircraft_yaw_left } else { 0 };
      let yaw_right_vk = if piloting { b.aircraft_yaw_right } else { 0 };
-@@ -1477,7 +1489,7 @@ fn eval_pad(
+@@ -1593,7 +1605,7 @@ fn eval_pad(
          | sprint_buttons;
  
      if handbrake_active && held(b.handbrake) {
@@ -58,7 +58,7 @@ index f352c38692e74bf0ebb5c17e13569300f1d82099..dec8f8c3f3fc049d1a197aec11c7084b
      }
      if yaw_left_vk != 0 && held(yaw_left_vk) {
          buttons |= X;
-@@ -1489,7 +1501,7 @@ fn eval_pad(
+@@ -1605,7 +1617,7 @@ fn eval_pad(
          buttons |= RIGHT_SHOULDER;
      }
      if in_world && b.focus.iter().copied().any(&held) {

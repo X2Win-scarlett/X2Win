@@ -1,4 +1,4 @@
-From c2a6f71fcb265a3e7d5f165ca67c86dd708e37ac Mon Sep 17 00:00:00 2001
+From 6a4581132477f2adc456c25e567f4ff1ebce0fef Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 02:34:55 -0500
 Subject: [PATCH] Pipelines: the start waits only for those a draw waits for or
@@ -20,11 +20,11 @@ waiting for all. LARP_HOLD_FOR_ALL=1 brings the old wait back.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- crates/larp-gpu/src/pipeline/make.rs | 185 ++++++++++++++++++++++++---
- 1 file changed, 170 insertions(+), 15 deletions(-)
+ crates/larp-gpu/src/pipeline/make.rs | 190 ++++++++++++++++++++++++---
+ 1 file changed, 173 insertions(+), 17 deletions(-)
 
 diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
-index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb64fbfcb34 100644
+index 7b317b3c95e735dbc324d0ef3667f8465eb798eb..7816fd7b5d1dc5ccb774ffef214d3fa7ddcb99ab 100644
 --- a/crates/larp-gpu/src/pipeline/make.rs
 +++ b/crates/larp-gpu/src/pipeline/make.rs
 @@ -227,6 +227,10 @@ pub(crate) struct Pending {
@@ -54,7 +54,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
              #[cfg(feature = "diagnostics")]
              dropped: Mutex::new(None),
              base: Some(base.clone()),
-@@ -660,6 +666,16 @@ const WAIT_BUDGET: Duration = Duration::from_millis(500);
+@@ -662,6 +668,16 @@ const WAIT_BUDGET: Duration = Duration::from_millis(500);
  /// Pipelines queued and not made yet.
  static WAITING: AtomicU64 = AtomicU64::new(0);
  
@@ -71,7 +71,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
  /// Pipelines queued and not made yet (for the frame line).
  pub(crate) fn waiting() -> u64 {
      WAITING.load(Ordering::Relaxed)
-@@ -757,8 +773,7 @@ fn quad_variant_waits() -> bool {
+@@ -759,8 +775,7 @@ fn quad_variant_waits() -> bool {
  /// compile (a tenth of a second mostly; graphics ones are made on the
  /// waiting thread), so it is waited for too.
  fn waits_for_all() -> bool {
@@ -81,7 +81,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
          let on = HEARTBEAT.load(Ordering::Relaxed) != 0;
          tracing::info!(
              on,
-@@ -769,6 +784,66 @@ fn waits_for_all() -> bool {
+@@ -771,6 +786,66 @@ fn waits_for_all() -> bool {
      })
  }
  
@@ -148,7 +148,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
  /// The title's watchdog heartbeat (0: not known for this build).
  static HEARTBEAT: AtomicUsize = AtomicUsize::new(0);
  
-@@ -1102,10 +1177,12 @@ fn claim(p: &Pending) -> bool {
+@@ -1104,10 +1179,12 @@ fn claim(p: &Pending) -> bool {
  /// made" line after it never came).
  fn make_here(p: &Pending) {
      HERE_NOW.fetch_add(1, Ordering::Relaxed);
@@ -162,7 +162,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
  }
  
  /// Pipelines made by the title's threads that waited for them ([`claim`]).
-@@ -1376,6 +1453,7 @@ fn listed() {
+@@ -1378,6 +1455,7 @@ fn listed() {
              ms = began.elapsed().as_millis() as u64,
              "pipelines: those of the title's creations in earlier runs are queued"
          );
@@ -170,28 +170,30 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
          LISTED_QUEUED.store(true, Ordering::Relaxed);
      });
      if let Err(e) = spawned {
-@@ -1388,6 +1466,9 @@ fn listed() {
+@@ -1390,12 +1468,20 @@ fn listed() {
  /// Whether [`listed`] has queued all it had.
  static LISTED_QUEUED: AtomicBool = AtomicBool::new(false);
  
 +/// X2Win: how many [`listed`] queued (0: a first run, or lazy).
 +static LISTED: AtomicU64 = AtomicU64::new(0);
 +
- /// Whether the title is kept at its menu ([`holding_input`]).
- static HOLD: AtomicBool = AtomicBool::new(false);
- 
-@@ -1400,6 +1481,10 @@ static HOLD: AtomicBool = AtomicBool::new(false);
- /// more coming before a button is pressed. Held once: the pipelines the title creates
- /// later (the second batch of a first run, with no list; tens in play)
- /// are made beside the title.
+ /// Initial compilation stays in burst mode through the first uninterrupted
+ /// empty interval, including when the player has already pressed Start.
++/// (Without the render-phase barrier the title is also kept at its menu
++/// meanwhile: `super::holding_input`.)
 +///
 +/// X2Win: "empty" of those it is held for ([`HELD_FOR`], [`holds_start`]);
 +/// the queued ones no draw would wait for and no run has drawn are made
-+/// beside the title after it has its input ([`Queue::background`]).
- pub fn holding_input() -> bool {
-     HOLD.load(Ordering::Relaxed)
++/// beside the title afterwards ([`Queue::background`]).
+ static HOLD: AtomicBool = AtomicBool::new(false);
+ 
+-pub(super) fn startup_active() -> bool {
+-    HOLD.load(Ordering::Relaxed)
++pub(super) fn startup_active() -> bool {    HOLD.load(Ordering::Relaxed)
  }
-@@ -1422,14 +1507,22 @@ static AT_PHASES: AtomicBool = AtomicBool::new(false);
+ 
+ const HOLD_EMPTY: Duration = Duration::from_secs(3);
+@@ -1416,14 +1502,22 @@ static AT_PHASES: AtomicBool = AtomicBool::new(false);
  /// list named the batch ([`listed`]) the queue is empty by then, and this
  /// returns at once; in a first run the title stands on its loading screen
  /// until the batch is made, the count at the top ([`progress`]).
@@ -216,7 +218,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
          std::thread::sleep(Duration::from_millis(50));
      }
      AT_PHASES.store(false, Ordering::Relaxed);
-@@ -1437,6 +1530,7 @@ pub fn wait_until_all_made() {
+@@ -1431,6 +1525,7 @@ pub fn wait_until_all_made() {
      super::shed_dxil();
      tracing::info!(
          queued_at_its_start = waiting,
@@ -224,7 +226,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
          ms = began.elapsed().as_millis() as u64,
          "pipelines: the title's render phases are built, it was held until every queued pipeline was made"
      );
-@@ -1445,9 +1539,15 @@ pub fn wait_until_all_made() {
+@@ -1439,9 +1534,15 @@ pub fn wait_until_all_made() {
  /// Pipelines made of those ever queued (by workers and by title threads).
  static FINISHED: AtomicU64 = AtomicU64::new(0);
  
@@ -242,7 +244,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
      if WAITING.fetch_sub(1, Ordering::Relaxed) == 1 {
          say_drained();
      }
-@@ -1479,7 +1579,9 @@ fn progress() {
+@@ -1473,7 +1574,9 @@ fn progress() {
      let startup_only = banner == "startup";
      let spawned = std::thread::Builder::new().name("larp-pipelines-progress".into()).spawn(move || {
          // What was finished when the batch began, and since when the queue is empty.
@@ -253,7 +255,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
          let mut empty_since: Option<Instant> = None;
          let mut shown: Option<(u64, u64)> = None;
          // X2Win: the panel comes down when the count stops moving for STALE (a few pipelines
-@@ -1489,8 +1591,13 @@ fn progress() {
+@@ -1483,8 +1586,13 @@ fn progress() {
          let mut stale = false;
          loop {
              std::thread::sleep(Duration::from_millis(250));
@@ -269,7 +271,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
              let of = made + waiting;
              let hold = HOLD.load(Ordering::Relaxed);
              if waiting == 0 {
-@@ -1499,8 +1606,11 @@ fn progress() {
+@@ -1493,8 +1601,11 @@ fn progress() {
                      HOLD.store(false, Ordering::Relaxed);
                      AVAILABLE.notify_all();
                      sync_driver_compiler_priority(false);
@@ -282,9 +284,9 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
                          skipped_with_blob = super::blobs::PASSED_OVER.load(Ordering::Relaxed),
                          manifest_skipped = super::manifest::SKIPPED.load(Ordering::Relaxed),
                          kept_compute = KEPT_COMPUTE.load(Ordering::Relaxed),
-@@ -1508,10 +1618,17 @@ fn progress() {
+@@ -1502,10 +1613,17 @@ fn progress() {
                          preload_ram_skipped = PRELOAD_RAM_SKIPPED.load(Ordering::Relaxed),
-                         "pipelines: every queued one is made, the title gets its input"
+                         "pipelines: startup queue drained, switching to steady workers"
                      );
 +                    if in_background > 0 {
 +                        tracing::info!(
@@ -301,7 +303,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
                      if shown.take().is_some() {
                          crate::overlay::hide_top();
                      }
-@@ -1649,6 +1766,11 @@ struct Queue {
+@@ -1643,6 +1761,11 @@ struct Queue {
      /// Remaining non-depth-tested graphics pipelines (`graphics_no_depth`).
      preload_other: VecDeque<Arc<Pending>>,
      queued: VecDeque<Arc<Pending>>,
@@ -313,7 +315,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
      requested: VecDeque<Arc<Pending>>,
      /// Every shader a popped pipeline had ([`Pending::stage_keys`]): the
      /// first pipeline with one has the driver compile it.
-@@ -1666,6 +1788,7 @@ impl Queue {
+@@ -1660,6 +1783,7 @@ impl Queue {
              preload_shadows: VecDeque::new(),
              preload_other: VecDeque::new(),
              queued: VecDeque::new(),
@@ -321,7 +323,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
              requested: VecDeque::new(),
              started: BTreeSet::new(),
              compiling: Vec::new(),
-@@ -1685,10 +1808,16 @@ impl Queue {
+@@ -1679,10 +1803,16 @@ impl Queue {
              return None;
          }
          p.queue_state.store(priority, Ordering::Relaxed);
@@ -338,7 +340,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
          } else {
              match p.preload_tier() {
                  TIER_DRAWN => self.preload_drawn.push_back(p.clone()),
-@@ -1697,7 +1826,7 @@ impl Queue {
+@@ -1691,7 +1821,7 @@ impl Queue {
                  _ => self.queued.push_back(p.clone()),
              }
          }
@@ -347,7 +349,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
      }
  
      fn pop_requested(&mut self, worker: usize) -> Option<Arc<Pending>> {
-@@ -1721,6 +1850,7 @@ impl Queue {
+@@ -1715,6 +1845,7 @@ impl Queue {
          // Compute pipelines ahead of graphics preloads (drawn -> rts=0 shadows
          // -> other graphics_no_depth -> async depth-tested geometry), using
          // lookahead to avoid compiling the same brand-new shader on two workers.
@@ -355,7 +357,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
          let p = requested
              .or_else(|| {
                  std::iter::from_fn(|| self.compute_queued.pop_front())
-@@ -1729,7 +1859,8 @@ impl Queue {
+@@ -1723,7 +1854,8 @@ impl Queue {
              .or_else(|| Self::pop_from_graphics(&mut self.preload_drawn, &self.compiling))
              .or_else(|| Self::pop_from_graphics(&mut self.preload_shadows, &self.compiling))
              .or_else(|| Self::pop_from_graphics(&mut self.preload_other, &self.compiling))
@@ -365,7 +367,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
          for key in p.stage_keys() {
              if self.started.insert(key) {
                  self.compiling.push((worker, key));
-@@ -1785,6 +1916,10 @@ fn start(p: &Arc<Pending>, priority: u8) {
+@@ -1779,6 +1911,10 @@ fn start(p: &Arc<Pending>, priority: u8) {
      if let Some(new) = queue.push(p, priority) {
          if new {
              PEAK.fetch_max(WAITING.fetch_add(1, Ordering::Relaxed) + 1, Ordering::Relaxed);
@@ -376,7 +378,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
          }
          AVAILABLE.notify_one();
      }
-@@ -2294,12 +2429,14 @@ fn workers() -> bool {
+@@ -2288,12 +2424,14 @@ fn workers() -> bool {
                          };
                          let began = Instant::now();
                          BUSY.fetch_add(1, Ordering::Relaxed);
@@ -392,7 +394,7 @@ index c42ccedd2c9fbee6d9ebbe8052e436817061c218..c299d59399b6149809be2eeb1454fcb6
                      }
                  });
              if let Err(e) = spawned {
-@@ -2374,6 +2511,24 @@ mod tests {
+@@ -2368,6 +2506,24 @@ mod tests {
          }
      }
  

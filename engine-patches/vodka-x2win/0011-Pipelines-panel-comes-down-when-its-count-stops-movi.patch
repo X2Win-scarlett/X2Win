@@ -1,4 +1,4 @@
-From 894ee92e07065918a5983ded334a7f74d9ceb858 Mon Sep 17 00:00:00 2001
+From 1bfdc941c8be9f75119a2871de0a2332f02d9ec1 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:28:04 -0500
 Subject: [PATCH] Pipelines panel comes down when its count stops moving for 3
@@ -14,10 +14,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 15 insertions(+), 1 deletion(-)
 
 diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
-index 5986fb46dd6405ebfcc72401c4e7fa0d86d7e545..c42ccedd2c9fbee6d9ebbe8052e436817061c218 100644
+index 88684f0ec7432ea2319f2964c472dc2ff13c8a06..7b317b3c95e735dbc324d0ef3667f8465eb798eb 100644
 --- a/crates/larp-gpu/src/pipeline/make.rs
 +++ b/crates/larp-gpu/src/pipeline/make.rs
-@@ -1482,6 +1482,11 @@ fn progress() {
+@@ -1476,6 +1476,11 @@ fn progress() {
          let mut batch_from = FINISHED.load(Ordering::Relaxed);
          let mut empty_since: Option<Instant> = None;
          let mut shown: Option<(u64, u64)> = None;
@@ -29,7 +29,7 @@ index 5986fb46dd6405ebfcc72401c4e7fa0d86d7e545..c42ccedd2c9fbee6d9ebbe8052e43681
          loop {
              std::thread::sleep(Duration::from_millis(250));
              let waiting = WAITING.load(Ordering::Relaxed);
-@@ -1518,7 +1523,16 @@ fn progress() {
+@@ -1512,7 +1517,16 @@ fn progress() {
              // X2Win: in play (the title no longer held at its menu) a batch is shown only when it
              // is large: a room's or a show's few hundred pipelines load in the background, and the
              // panel coming up over and over was noise to the player (2026-12-08).

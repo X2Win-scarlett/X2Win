@@ -1,4 +1,4 @@
-From 6b17347b7beda5d3237647572894874a4bdffe65 Mon Sep 17 00:00:00 2001
+From cf23806e07b58af0257043c478205afaa05b7da4 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:26:00 -0500
 Subject: [PATCH] X2Win name, icon and look: windows, version resource, F10
@@ -25,7 +25,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  6 files changed, 213 insertions(+), 1 deletion(-)
 
 diff --git a/README.md b/README.md
-index b4275d341273f9a12b0cf20a2b70e30163637797..24adcf695e1159c35f8ded14fdc9959db494fdf2 100644
+index 08322653328a4ac19c2e90c4e92ec34af55fd42b..fe7cd33323ba7f1ef19ff90e0dc6dfffae70762e 100644
 --- a/README.md
 +++ b/README.md
 @@ -1,3 +1,27 @@
@@ -57,7 +57,7 @@ index b4275d341273f9a12b0cf20a2b70e30163637797..24adcf695e1159c35f8ded14fdc9959d
  
  **[💬 Join VODKA on Fluxer](https://fluxer.gg/KWtkSeP9)** · **[☕ Support on Ko-fi](https://ko-fi.com/skuza)**
 diff --git a/apps/larp/build.rs b/apps/larp/build.rs
-index e12b6adb06d7b566d0724c746077fd21a3e6e0ab..8dfc52680802903d4a4a7e7bfe83e9e966d16e93 100644
+index dc2787c9bf9051c5cf8de0da49c01eaac28029a4..da12a52847485d449d70a70cb881437adcd3b714 100644
 --- a/apps/larp/build.rs
 +++ b/apps/larp/build.rs
 @@ -31,11 +31,147 @@ fn main() {
@@ -226,10 +226,10 @@ index e829fbd0c6823a81a1337eec97222a0592f7468a..050ad937209e32489ff5112f17449986
 +};
  pub use policy::{PolicyError, ensure_outside_repo};
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index 5c467f9537c003d581b4d0b923729ebfab6e8166..fe9c86a401f9c9c6d5ca62749a371346fdaf8cf1 100644
+index c22fa4346cf8df028e3263aeebad288d8a31bc6b..22819d5bd156b64d778006b99836902065489902 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -16513,10 +16513,13 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
+@@ -16528,10 +16528,13 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
              bottom: height as i32,
          };
          AdjustWindowRect(&mut rect, WS_OVERLAPPEDWINDOW, false)?;

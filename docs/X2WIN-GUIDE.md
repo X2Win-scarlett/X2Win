@@ -160,12 +160,16 @@ The setup asks before it downloads and builds each one.
 - **NVIDIA card:** **X2Win Vodka** (X2Win's changes on
   [VODKA](https://github.com/skuza-oss/vodka), `engines\vodka-x2win`). Where it isn't
   built: **X2Win CNF** (`engines\cnf`), then **X2Win (NVIDIA)**
-  ([Darner](https://codefloe.com/TrustNo1/Darner), `engines\darner`).
-- **AMD card:** **Vodka RDNA**, VODKA made to run on Radeon cards
-  ([VGLALALA/vodka-rdna](https://github.com/VGLALALA/vodka-rdna), `engines\vodka-rdna`).
-  Where it isn't built: **LarpCity (AMD)**, LarpCity's own AMD build
-  (`engines\larpcity-amd`). Its first start fetches Microsoft's D3D12 runtime and
-  AMD's FSR files (once, from Microsoft and AMD, each file checked).
+  ([Darner](https://codefloe.com/TrustNo1/Darner), `engines\darner`). **LarpCity
+  (NVIDIA)**, upstream [LarpCity](https://github.com/larpcity/larp) as it is
+  (`engines\larpcity-nvidia`), is another choice: the setup offers it on NVIDIA PCs.
+- **AMD card:** **LarpCity (AMD)**, LarpCity's own AMD build
+  (`engines\larpcity-amd`). Where it isn't built: **Vodka RDNA**, VODKA made to run
+  on Radeon cards ([VGLALALA/vodka-rdna](https://github.com/VGLALALA/vodka-rdna),
+  `engines\vodka-rdna`). The first start of either fetches Microsoft's D3D12
+  runtime and AMD's FSR files (once, from Microsoft and AMD, each file checked).
+  On Radeon graphics built into the processor, the launcher gives the game the
+  memory it needs from the PC's RAM.
 - **X2Win (AMD, old)**, from Belobug's AMD version, is the first AMD engine. It is
   kept for anyone who wants it, but it only plays when you choose it, or when no other
   engine is built.
@@ -184,8 +188,8 @@ With X2Win Vodka and X2Win CNF, **Settings** shows their own options:
 - In the game, **F10** opens the engine's menu: resolution, frame-rate cap,
   texture detail, ray tracing and controls.
 
-With Vodka RDNA and LarpCity (AMD), the F10 menu in the game also has AMD's FSR
-upscaling (and frame generation in Vodka RDNA). Settings that only the old X2Win
+With LarpCity (AMD) and Vodka RDNA, the F10 menu in the game also has AMD's FSR
+upscaling and frame generation. Settings that only the old X2Win
 (AMD) has, like graphics quality and the renderer patches, are hidden for the
 other engines. Keys: the launcher's **CONTROLS** page writes them for every engine.
 

@@ -1,4 +1,4 @@
-From bc61c64e82c7b6ac5207e20c749a2129a6ef1adc Mon Sep 17 00:00:00 2001
+From 95db5000585c4d55b03a8aadab413a814101087e Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:24:28 -0500
 Subject: [PATCH] Frame generation: the Suite, SMFG and SMAI methods present
@@ -25,7 +25,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 254 insertions(+), 11 deletions(-)
 
 diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
-index 1b3d810ac7978089441f2e5ed8951b258a3ddf41..7c09e8a2b8a2ad38b68be9a268fc2136e602f635 100644
+index 7db0e2a43b6eec83bc7cf2609c6a619609daf953..211edfd715ca60e446216c8671635f384e1dafde 100644
 --- a/crates/larp-gpu/src/dlssfg.rs
 +++ b/crates/larp-gpu/src/dlssfg.rs
 @@ -127,10 +127,14 @@ pub enum Generator {

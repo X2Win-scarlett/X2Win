@@ -1,4 +1,4 @@
-From c2e9be9a31bb2da00e811ebeb930141de586f635 Mon Sep 17 00:00:00 2001
+From dd248b1f87041f2eea3a60605b681cbd3b55ea10 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 03:33:55 -0500
 Subject: [PATCH] Logs: the key each prompt shows, and who holds a lock on a
@@ -16,10 +16,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 30 insertions(+)
 
 diff --git a/crates/larp-gpu/src/watch.rs b/crates/larp-gpu/src/watch.rs
-index 2a9379bd4d2040da0c4126837c4e7705f8d32890..c5f2bb9290c16253d90703d3e7452dfd85e72e31 100644
+index 22ad01975720938cab35ac1caa277153f4b6a1fa..0bd03e4e39b10e5f982df6fbae7f6016ebdc332f 100644
 --- a/crates/larp-gpu/src/watch.rs
 +++ b/crates/larp-gpu/src/watch.rs
-@@ -717,12 +717,22 @@ fn locked<T>(lock: &'static Mutex<T>, which: usize) -> std::sync::MutexGuard<'st
+@@ -819,12 +819,22 @@ fn locked<T>(lock: &'static Mutex<T>, which: usize) -> std::sync::MutexGuard<'st
              let started = std::time::Instant::now();
              let what = if which == 0 { crate::stall::Doing::GuardsLock } else { crate::stall::Doing::JournalLock };
              let _noted = crate::stall::doing(what, 0);
@@ -43,10 +43,10 @@ index 2a9379bd4d2040da0c4126837c4e7705f8d32890..c5f2bb9290c16253d90703d3e7452dfd
          }
      };
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index a29ac23647f3a340f53de4e2f5d0177901c03251..93d4035951116512f45c661a20d88b6c2d19185e 100644
+index b830db56bd380b3ccc2dd2199f13ad614b39c54a..7df3b34d36da7368191cdb95876a6cc9d3b8f1d4 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -2171,6 +2171,25 @@ fn wheel_buttons(wheel: i32, aiming: bool, now_us: u64) -> u32 {
+@@ -2496,6 +2496,25 @@ fn wheel_buttons(wheel: i32, aiming: bool, now_us: u64) -> u32 {
      if z.0 != 0 && now_us < z.1 { z.0 } else { 0 }
  }
  
@@ -72,7 +72,7 @@ index a29ac23647f3a340f53de4e2f5d0177901c03251..93d4035951116512f45c661a20d88b6c
  fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
      use larp_core::pad::PadControl as C;
      // Virtual keys of the mouse buttons, as `prompts::key_label` names them.
-@@ -3745,6 +3764,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -4240,6 +4259,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
      // A key held when the seat's key set changes keeps doing what it did until it is let go:
      // holding Q (the D-pad's left in the driving set) opens the radio wheel, and the wheel
      // taking the on-foot keys turned that Q into RB, closing the radio and firing.

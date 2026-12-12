@@ -1,4 +1,4 @@
-From 769ceafd1926fcf52ee75c88aa7bc318e3e5ff9b Mon Sep 17 00:00:00 2001
+From 01bd2c380048cf4b1aba95b29019ecf3a331ef79 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 18:15:44 -0500
 Subject: [PATCH] Phone and map in the car take the on-foot keys too
@@ -16,10 +16,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 9 insertions(+), 2 deletions(-)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index e3887627b02d508ffe150bddcfb287b60f1bd142..46afd63ecdee28db6767428bc9066c0c3045dce0 100644
+index ad220a220fe839c6a1ec5ea04ef297902941044a..2c7af369727977c8cfee251409451b96aa98604c 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -3648,7 +3648,14 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -4143,7 +4143,14 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
      // Q on the D-pad and Ctrl on the stick).
      let menu_in_car = map_open || wheel_open || crate::mousehook::is_phone_active();
      let at_wheel = seat == crate::vehicle::Seat::Driver && cfg.at_wheel.is_some() && !menu_in_car;
@@ -36,10 +36,10 @@ index e3887627b02d508ffe150bddcfb287b60f1bd142..46afd63ecdee28db6767428bc9066c0c
          (Some(w), true) => Arc::clone(w),
          _ => cfg,
 diff --git a/crates/larp-hle/src/mousehook.rs b/crates/larp-hle/src/mousehook.rs
-index d4fd6dcca631762048e884a35e4ce9fb9b5c7e2a..277995e2f66cfde99aba424df5192bd2ba728c4b 100644
+index 9cada0fba7661332b1eb78b609b79fc2bc8907d7..28212f4ff320173bed7cf46d963a4a1466d95553 100644
 --- a/crates/larp-hle/src/mousehook.rs
 +++ b/crates/larp-hle/src/mousehook.rs
-@@ -294,7 +294,7 @@ unsafe fn hud_comp_visible(base: usize, entries: u64, count: usize, hash: u32) -
+@@ -295,7 +295,7 @@ unsafe fn hud_comp_visible(base: usize, entries: u64, count: usize, hash: u32) -
  
  /// The phone's HUD components (name hashes), found with `LARP_HUD_LOG=1`; more can be
  /// given in `LARP_PHONE_HUD` (hex, comma-separated).

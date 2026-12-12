@@ -15,12 +15,25 @@ pub fn logs() -> std::path::PathBuf {
 /// What was detected, kept in launcher.ini (Play GTA VI.exe has no time to
 /// detect at every start): detected now if it is not there yet.
 fn remember_pc(settings: &mut Settings) {
-    if !settings.get("Vendor").is_empty() {
+    if !settings.get("Vendor").is_empty() && !settings.get("VramGB").is_empty() {
         return;
     }
     let d = Detected::run();
     settings.set("Vendor", d.vendor.as_str());
     settings.set("AutoConsole", d.auto("Console"));
+    settings.set("VramGB", if d.vram_gb.is_empty() { "?" } else { d.vram_gb.as_str() });
+}
+
+/// The streaming budget an AMD engine is started with on a graphics chip with little memory of
+/// its own: an integrated Radeon (the 880M here: 512 MB set aside, 290 MB as D3D12 counts it)
+/// plays from the PC's RAM, but LarpCity's and Vodka RDNA's automatic budget is a third of the
+/// chip's own memory (96 MB here), and the title breaks at +0x2219650 three seconds in. 4000 MB
+/// is at or above the title's own (3977 on Series S), which then stands. A card of 4 GB or more
+/// keeps the engines' own choice.
+fn shared_memory_budget(engine: Engine, vram_gb: &str) -> Option<&'static str> {
+    let amd = matches!(engine, Engine::LarpAmd | Engine::VodkaRdna);
+    let gb: f64 = vram_gb.trim().parse().ok()?;
+    (amd && gb > 0.0 && gb < 4.0).then_some("4000")
 }
 
 /// Room an engine wants before the game starts, in GB: (memory Windows can still promise,
@@ -114,7 +127,9 @@ pub fn start(settings: &mut Settings) -> Result<(Child, Engine), String> {
             .current_dir(root())
             .creation_flags(NO_WINDOW)
             .spawn(),
-        Engine::Cnf | Engine::Vodka | Engine::LarpAmd | Engine::VodkaRdna => cnf_command(engine, settings, &exe, &log)?.spawn(),
+        Engine::Cnf | Engine::Vodka | Engine::LarpAmd | Engine::VodkaRdna | Engine::LarpNvidia => {
+            cnf_command(engine, settings, &exe, &log)?.spawn()
+        }
         Engine::Nvidia | Engine::Legacy => {
             let victory = engine::nvidia_exe(engine, &build).ok_or(format!("{} is not built: run Setup & Update.", engine.name()))?;
             // Darner's driving keys, from the Controls page, if they were never written
@@ -147,13 +162,16 @@ fn cnf_command(engine: Engine, settings: &Settings, exe: &std::path::Path, log: 
     crate::cnf::write_controls().map_err(|e| format!("Could not write X2Win (NVIDIA)'s controls.ini: {e}"))?;
     crate::cnf::seed_settings(settings).map_err(|e| format!("Could not write X2Win (NVIDIA)'s settings.ini: {e}"))?;
     let menu = crate::cnf::darner_menu();
-    let args: Vec<std::ffi::OsString> = vec![
+    let mut args: Vec<std::ffi::OsString> = vec![
         "run".into(),
         exe.as_os_str().to_owned(),
         "--execute".into(),
         "--console".into(),
         crate::cnf::console(settings, &menu).into(),
     ];
+    if let Some(mb) = shared_memory_budget(engine, settings.get("VramGB")) {
+        args.extend(["--stream-budget".into(), mb.into()]);
+    }
     // Vodka's first start here: the D3D12 runtime it is built for (Microsoft's Agility SDK,
     // D3D12\D3D12Core.dll beside vodka.exe) is not there yet, and without it Vodka stops at its
     // first D3D12 call. Its own script fetches it (nuget.org, checked against its SHA-256 and
@@ -193,6 +211,12 @@ fn cnf_command(engine: Engine, settings: &Settings, exe: &std::path::Path, log: 
     if engine == Engine::Vodka {
         c.env("LARP_STREAMLINE_DIR", engine::dlss_dir(Engine::Vodka));
     }
+    if let Some(shaders) = vodka_shaders(engine, &crate::cnf::dir_of(engine)) {
+        c.env("LARP_SHADER_REPLACE", shaders);
+    }
+    if let Some(fsr) = amd_fsr(engine, &larp) {
+        c.env("LARP_FSR_PATH", fsr);
+    }
     if let Some(own) = own_cache(engine) {
         // Its own shader cache: one shared with X2Win CNF would make each throw away the
         // other's list of made pipelines at every switch (each larp version keeps its own).
@@ -207,24 +231,50 @@ fn cnf_command(engine: Engine, settings: &Settings, exe: &std::path::Path, log: 
     Ok(c)
 }
 
+/// A vodka's replacement shaders, as its build made them: `target\shader-replace`. The vodkas look
+/// beside vodka.exe and in `..\..\shader-replace` from its folder, which is `target` only for a
+/// build with a target triple (`target\<triple>\release`); X2Win's builds are `target\release`, so
+/// without this a fresh build stops at its start ("no replacement shaders"), and an old copy
+/// beside vodka.exe would be taken in place of the build's (one here lacked v0.6.0's fog shader).
+/// LarpCity's engines find `target\shader-replace` themselves.
+fn vodka_shaders(engine: Engine, engine_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    if !matches!(engine, Engine::Vodka | Engine::VodkaRdna) {
+        return None;
+    }
+    let built = engine_dir.join("target").join("shader-replace");
+    built.is_dir().then_some(built)
+}
+
+/// AMD's FSR files for an AMD engine: the `fsr` folder beside its program, which the runtime
+/// fetch fills ([`missing_runtimes`]). Vodka RDNA (on vodka 0.5.5) finds FSR only through
+/// `LARP_FSR_PATH` ("FSR not there: LARP_FSR_PATH unset"); LarpCity's looks there itself.
+fn amd_fsr(engine: Engine, program: &std::path::Path) -> Option<std::path::PathBuf> {
+    if !matches!(engine, Engine::LarpAmd | Engine::VodkaRdna) {
+        return None;
+    }
+    Some(program.parent()?.join("fsr"))
+}
+
 /// The shader cache folder of an engine with one of its own (beside X2Win CNF's `cache`).
 fn own_cache(engine: Engine) -> Option<&'static str> {
     match engine {
         Engine::Vodka => Some("cache-vodka"),
         Engine::VodkaRdna => Some("cache-vodka-rdna"),
         Engine::LarpAmd => Some("cache-larpcity-amd"),
+        Engine::LarpNvidia => Some("cache-larpcity-nvidia"),
         _ => None,
     }
 }
 
-/// The runtime files a vodka needs and lacks: Microsoft's D3D12 runtime (vodka.exe is built for
-/// it and stops at its first D3D12 call without it), and for Vodka RDNA AMD's FSR too (its
-/// upscaler and frame generation on Radeon cards). The components `scripts\get-runtimes.ps1`
-/// takes, and the file that shows each is there.
+/// The runtime files an engine needs and lacks: Microsoft's D3D12 runtime (vodka.exe is built for
+/// it and stops at its first D3D12 call without it), and for the AMD engines AMD's FSR too (their
+/// upscaler and frame generation on Radeon cards: without it the Series S profile has no room for
+/// the full-size picture, +0x2219650). The components `scripts\get-runtimes.ps1` takes, and the
+/// file that shows each is there.
 fn missing_runtimes(engine: Engine, folder: &std::path::Path) -> Vec<(&'static str, std::path::PathBuf)> {
     let wanted: &[(&'static str, &[&str])] = match engine {
         Engine::Vodka => &[("D3D12", &["D3D12", "D3D12Core.dll"])],
-        Engine::VodkaRdna => &[("D3D12", &["D3D12", "D3D12Core.dll"]), ("FSR", &["fsr", "amd_fidelityfx_loader_dx12.dll"])],
+        Engine::VodkaRdna | Engine::LarpAmd => &[("D3D12", &["D3D12", "D3D12Core.dll"]), ("FSR", &["fsr", "amd_fidelityfx_loader_dx12.dll"])],
         _ => &[],
     };
     wanted
@@ -234,19 +284,22 @@ fn missing_runtimes(engine: Engine, folder: &std::path::Path) -> Vec<(&'static s
         .collect()
 }
 
-/// A vodka's runtime files, if any is missing: the PowerShell command that fetches them with its
-/// `scripts\get-runtimes.ps1` and then starts `program` with `args` (exiting with its code), or
-/// with 1 and a line for the log when the D3D12 runtime could not be had (FSR missing only
-/// leaves the upscaler off).
+/// An engine's runtime files, if any is missing: the PowerShell command that fetches them with
+/// its `scripts\get-runtimes.ps1` (LarpCity's source has none: X2Win's own, the same files) and
+/// then starts `program` with `args` (exiting with its code), or, for a vodka, with 1 and a line
+/// for the log when the D3D12 runtime could not be had (FSR missing only leaves the upscaler
+/// off; LarpCity (AMD) without D3D12 uses Windows' own runtime).
 fn runtime_fetch(engine: Engine, program: &std::path::Path, args: &[std::ffi::OsString]) -> Option<String> {
     let folder = program.parent()?;
     let missing = missing_runtimes(engine, folder);
     if missing.is_empty() {
         return None;
     }
-    let script = crate::cnf::dir_of(engine).join("scripts").join("get-runtimes.ps1");
+    let own = crate::cnf::dir_of(engine).join("scripts").join("get-runtimes.ps1");
+    let script = if own.is_file() { own } else { crate::settings::root().join("scripts").join("get-runtimes.ps1") };
     let components: Vec<&str> = missing.iter().map(|(c, _)| *c).collect();
-    Some(runtime_fetch_command(&script, folder, program, args, &components, engine.name()))
+    let needs_d3d12 = matches!(engine, Engine::Vodka | Engine::VodkaRdna);
+    Some(runtime_fetch_command(&script, folder, program, args, &components, engine.name(), needs_d3d12))
 }
 
 fn runtime_fetch_command(
@@ -256,21 +309,29 @@ fn runtime_fetch_command(
     args: &[std::ffi::OsString],
     components: &[&str],
     name: &str,
+    needs_d3d12: bool,
 ) -> String {
     let q = |s: &std::ffi::OsStr| format!("'{}'", s.to_string_lossy().replace('\'', "''"));
     let core = folder.join("D3D12").join("D3D12Core.dll");
     let args: Vec<String> = args.iter().map(|a| q(a)).collect();
     let what = if components == ["D3D12"] { "the D3D12 runtime it needs (35 MB, once)".to_owned() } else { format!("the runtime files it needs ({}, once)", components.join(", ")) };
+    let name_q = name.replace('\'', "''");
+    let check = if needs_d3d12 {
+        format!(
+            "if (-not (Test-Path -LiteralPath {core})) {{ Write-Output 'X2Win: {name_q} needs D3D12\\D3D12Core.dll and it is still missing (no internet?)'; exit 1 }}; ",
+            core = q(core.as_os_str()),
+        )
+    } else {
+        String::new()
+    };
     format!(
         "Write-Output 'X2Win: first start of {name} here: fetching {what}'; \
          try {{ & {script} -Components {list} -Destination {folder} }} catch {{ Write-Output \"X2Win: the runtime files could not be fetched: $_\" }}; \
-         if (-not (Test-Path -LiteralPath {core})) {{ Write-Output 'X2Win: {name} needs D3D12\\D3D12Core.dll and it is still missing (no internet?)'; exit 1 }}; \
-         & {program} {args}; exit $LASTEXITCODE",
-        name = name.replace('\'', "''"),
+         {check}& {program} {args}; exit $LASTEXITCODE",
+        name = name_q,
         list = components.join(","),
         script = q(script.as_os_str()),
         folder = q(folder.as_os_str()),
-        core = q(core.as_os_str()),
         program = q(program.as_os_str()),
         args = args.join(" "),
     )
@@ -355,13 +416,12 @@ mod tests {
     fn vodka_without_its_d3d12_runtime_fetches_it_then_starts() {
         let dir = std::path::Path::new(r"D:\Games\X2Win's\engines\vodka-x2win\target\release");
         let args: Vec<std::ffi::OsString> = vec!["run".into(), r"D:\GTA VI\game.exe".into(), "--console".into(), "series-s".into()];
-        let c = runtime_fetch_command(std::path::Path::new(r"D:\v\scripts\get-runtimes.ps1"), dir, &dir.join("vodka.exe"), &args, &["D3D12"], "X2Win Vodka");
+        let c = runtime_fetch_command(std::path::Path::new(r"D:\v\scripts\get-runtimes.ps1"), dir, &dir.join("vodka.exe"), &args, &["D3D12"], "X2Win Vodka", true);
         assert!(c.contains(r"& 'D:\v\scripts\get-runtimes.ps1' -Components D3D12 -Destination 'D:\Games\X2Win''s\engines\vodka-x2win\target\release'"));
         assert!(c.contains(r"Test-Path -LiteralPath 'D:\Games\X2Win''s\engines\vodka-x2win\target\release\D3D12\D3D12Core.dll'"));
         assert!(c.ends_with(r"& 'D:\Games\X2Win''s\engines\vodka-x2win\target\release\vodka.exe' 'run' 'D:\GTA VI\game.exe' '--console' 'series-s'; exit $LASTEXITCODE"));
-        // CNF and LarpCity (AMD) never fetch it.
+        // CNF never fetches it.
         assert!(runtime_fetch(Engine::Cnf, &dir.join("larp.exe"), &args).is_none());
-        assert!(runtime_fetch(Engine::LarpAmd, &dir.join("larp.exe"), &args).is_none());
     }
 
     #[test]
@@ -372,13 +432,54 @@ mod tests {
         let vodka: Vec<&str> = missing_runtimes(Engine::Vodka, nowhere).iter().map(|(c, _)| *c).collect();
         assert_eq!(vodka, ["D3D12"]);
         let args: Vec<std::ffi::OsString> = vec!["run".into()];
-        let c = runtime_fetch_command(std::path::Path::new(r"D:\r\scripts\get-runtimes.ps1"), nowhere, &nowhere.join("vodka.exe"), &args, &rdna, "Vodka RDNA (AMD)");
+        let c = runtime_fetch_command(std::path::Path::new(r"D:\r\scripts\get-runtimes.ps1"), nowhere, &nowhere.join("vodka.exe"), &args, &rdna, "Vodka RDNA (AMD)", true);
         assert!(c.contains("-Components D3D12,FSR -Destination"), "{c}");
         assert!(c.contains("first start of Vodka RDNA (AMD) here"), "{c}");
+        assert!(c.contains("still missing"), "{c}");
+        // LarpCity (AMD) fetches both too (with X2Win's script: its source has none), and
+        // starts without D3D12 (Windows' own runtime then).
+        let larp: Vec<&str> = missing_runtimes(Engine::LarpAmd, nowhere).iter().map(|(c, _)| *c).collect();
+        assert_eq!(larp, ["D3D12", "FSR"]);
+        let c = runtime_fetch(Engine::LarpAmd, &nowhere.join("larp.exe"), &args).expect("fetches");
+        assert!(c.contains(r"\scripts\get-runtimes.ps1' -Components D3D12,FSR"), "{c}");
+        assert!(!c.contains("still missing"), "{c}");
+        assert!(c.ends_with(r"& 'Z:\no\such\folder\larp.exe' 'run'; exit $LASTEXITCODE"), "{c}");
         // Each larp engine but CNF keeps a shader cache of its own.
         assert_eq!(own_cache(Engine::Cnf), None);
         assert_ne!(own_cache(Engine::VodkaRdna), own_cache(Engine::Vodka));
         assert_ne!(own_cache(Engine::LarpAmd), own_cache(Engine::Cnf));
+    }
+
+    #[test]
+    fn vodkas_take_their_builds_shaders() {
+        let here = std::env::temp_dir().join(format!("x2win-vodka-shaders-{}", std::process::id()));
+        let built = here.join("target").join("shader-replace");
+        std::fs::create_dir_all(&built).unwrap();
+        assert_eq!(vodka_shaders(Engine::Vodka, &here), Some(built.clone()));
+        assert_eq!(vodka_shaders(Engine::VodkaRdna, &here), Some(built));
+        assert_eq!(vodka_shaders(Engine::LarpAmd, &here), None);
+        assert_eq!(vodka_shaders(Engine::Cnf, &here), None);
+        assert_eq!(vodka_shaders(Engine::Vodka, &here.join("nothing")), None);
+        std::fs::remove_dir_all(&here).unwrap();
+        // The AMD engines are told where FSR is; the NVIDIA ones are not.
+        let exe = std::path::Path::new(r"D:\X\engines\vodka-rdna\target\release\vodka.exe");
+        assert_eq!(amd_fsr(Engine::VodkaRdna, exe), Some(std::path::PathBuf::from(r"D:\X\engines\vodka-rdna\target\release\fsr")));
+        assert!(amd_fsr(Engine::LarpAmd, exe).is_some());
+        assert_eq!(amd_fsr(Engine::Vodka, exe), None);
+        assert_eq!(amd_fsr(Engine::Cnf, exe), None);
+    }
+
+    #[test]
+    fn amd_engines_keep_the_titles_stream_budget_on_integrated_graphics() {
+        assert_eq!(shared_memory_budget(Engine::LarpAmd, "0.5"), Some("4000"));
+        assert_eq!(shared_memory_budget(Engine::VodkaRdna, "2"), Some("4000"));
+        assert_eq!(shared_memory_budget(Engine::VodkaRdna, "16"), None);
+        assert_eq!(shared_memory_budget(Engine::LarpAmd, "4"), None);
+        assert_eq!(shared_memory_budget(Engine::Cnf, "0.5"), None);
+        assert_eq!(shared_memory_budget(Engine::Vodka, "0.5"), None);
+        assert_eq!(shared_memory_budget(Engine::LarpAmd, "?"), None);
+        assert_eq!(shared_memory_budget(Engine::LarpAmd, ""), None);
+        assert_eq!(shared_memory_budget(Engine::LarpAmd, "0"), None);
     }
 
     #[test]

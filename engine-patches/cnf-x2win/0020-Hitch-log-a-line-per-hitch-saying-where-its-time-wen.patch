@@ -1,4 +1,4 @@
-From c96cba2ea642c1f0a1eae1293cdced5a3d944476 Mon Sep 17 00:00:00 2001
+From 4abdfeb72820c30524bffd459d7da54d705abe04 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 19:43:41 -0500
 Subject: [PATCH] Hitch log: a line per hitch saying where its time went
@@ -56,10 +56,10 @@ index 66b4bdcf5af7c94eb08e9437a04cb15d9c329f90..244ca0eaaff7c24e23046fa08d4b925a
          return sleep();
      }
 diff --git a/crates/larp-gpu/src/heaps.rs b/crates/larp-gpu/src/heaps.rs
-index 9316b32d6849c6fa28c109c6e58b9c41d9a801e9..f3b2b642c94f178a1a4190826f06d5ae066b7e06 100644
+index 236e2dc81940775177db04b535f76a4cc016d68a..d06c8c8dd71b00514fa0b04d3d8e6870285da740 100644
 --- a/crates/larp-gpu/src/heaps.rs
 +++ b/crates/larp-gpu/src/heaps.rs
-@@ -244,8 +244,11 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
+@@ -318,8 +318,11 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
          Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
      };
      let mut heap: Option<ID3D12Heap> = None;
@@ -70,10 +70,10 @@ index 9316b32d6849c6fa28c109c6e58b9c41d9a801e9..f3b2b642c94f178a1a4190826f06d5ae
 +        // SAFETY: plain creation.
 +        unsafe { device.CreateHeap(&desc, &mut heap) }
 +    };
-     let Some(heap) = made.ok().and(heap) else {
-         let mut pools = pools();
-         let pool = &mut pools[kind as usize];
-@@ -402,8 +405,11 @@ pub(crate) fn buffer(
+     let Some(heap) = made.as_ref().ok().and(heap) else {
+         let error = made.err().map(|err| err.code());
+         let notice = pools()[kind as usize].creation.failed(attempt, error, Instant::now);
+@@ -490,8 +493,11 @@ pub(crate) fn buffer(
          ..Default::default()
      };
      let mut made: Option<ID3D12Resource> = None;
@@ -824,10 +824,10 @@ index 0000000000000000000000000000000000000000..2c18ce147d12f1c47243e8d927f73475
 +    }
 +}
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index 62e4c794538f77f01939671f0d6dec4843ad3382..326de58aee2d01f45168b0bd5e8d4209585bbe15 100644
+index 809b0bea6d13144e8a10ede33d1d00ce56b3ea30..cb54e223744a8ab86e25725c59d75e7fe311d4f5 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -7486,6 +7486,7 @@ fn relay_wait(why: usize, done: impl Fn(&Line) -> bool) {
+@@ -8054,6 +8054,7 @@ fn relay_wait(why: usize, done: impl Fn(&Line) -> bool) {
      LATE_STATS[12].fetch_add(us, Ordering::Relaxed);
      LATE_WAITED[why.min(10)].fetch_add(us, Ordering::Relaxed);
      SUBMISSION_US[1].fetch_add(us, Ordering::Relaxed);
@@ -835,7 +835,7 @@ index 62e4c794538f77f01939671f0d6dec4843ad3382..326de58aee2d01f45168b0bd5e8d4209
  }
  
  /// What the thread that lands flights fetches card copies' pieces with
-@@ -11665,7 +11666,9 @@ impl Host {
+@@ -12449,7 +12450,9 @@ impl Host {
                      writes.push((at, what, bytes, mark));
                  }
              }
@@ -846,7 +846,7 @@ index 62e4c794538f77f01939671f0d6dec4843ad3382..326de58aee2d01f45168b0bd5e8d4209
              submitting(0, 0);
              #[cfg(feature = "diagnostics")]
              crate::copystat::submission_ends(lock, before);
-@@ -11809,6 +11812,9 @@ impl Host {
+@@ -12595,6 +12598,9 @@ impl Host {
          let gpu = prepared.elapsed();
          SUBMISSION_US[0].fetch_add((prepared - started).as_micros() as u64, Ordering::Relaxed);
          SUBMISSION_US[1].fetch_add(gpu.as_micros() as u64, Ordering::Relaxed);
@@ -856,7 +856,7 @@ index 62e4c794538f77f01939671f0d6dec4843ad3382..326de58aee2d01f45168b0bd5e8d4209
          #[cfg(feature = "diagnostics")]
          crate::copystat::card_waited(gpu.as_micros() as u64, || {
              let pipelines: std::collections::BTreeSet<String> = runs
-@@ -17851,9 +17857,10 @@ impl Host {
+@@ -19024,9 +19030,10 @@ impl Host {
          // Streamline's frame generation (`crate::slfg`): the swap chain is
          // its own and generates at our present; larp's own stays out.
          let streamline = crate::slfg::live();
@@ -870,7 +870,7 @@ index 62e4c794538f77f01939671f0d6dec4843ad3382..326de58aee2d01f45168b0bd5e8d4209
              p.counted(frame);
              return Some(false);
          }
-@@ -17971,6 +17978,7 @@ impl Host {
+@@ -19144,6 +19151,7 @@ impl Host {
              }
              {
                  let _zone = larp_tracy::zone!("swap chain Present");
@@ -878,7 +878,7 @@ index 62e4c794538f77f01939671f0d6dec4843ad3382..326de58aee2d01f45168b0bd5e8d4209
                  let called = std::time::Instant::now();
                  if streamline {
                      crate::slfg::before_present(crate::reflex::presenting(), [width, height]);
-@@ -18839,8 +18847,11 @@ impl Host {
+@@ -20161,8 +20169,11 @@ impl Host {
              Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
          };
          let mut heap: Option<ID3D12Heap> = None;
@@ -892,7 +892,7 @@ index 62e4c794538f77f01939671f0d6dec4843ad3382..326de58aee2d01f45168b0bd5e8d4209
          let heap = match made.ok().and(heap) {
              Some(heap) => heap,
              None => {
-@@ -18910,9 +18921,11 @@ impl Host {
+@@ -20232,9 +20243,11 @@ impl Host {
              ..Default::default()
          };
          let mut buffer: Option<ID3D12Resource> = None;
@@ -908,10 +908,10 @@ index 62e4c794538f77f01939671f0d6dec4843ad3382..326de58aee2d01f45168b0bd5e8d4209
              Ok(()) => buffer,
              Err(e) => {
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index 019e2b0094469d28b0f9c309c176f1ed16617c25..702e1648fc60182e6d69d4d3f185c6154fbeb10b 100644
+index 9dab2c779408975734c742c0702aa35898d5e740..637b8cf001ce0853a0720bdba573e550f5fa6e52 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
-@@ -139,6 +139,8 @@ mod texture;
+@@ -162,6 +162,8 @@ mod texture;
  mod titleviews;
  pub mod planes;
  mod stall;
@@ -921,10 +921,10 @@ index 019e2b0094469d28b0f9c309c176f1ed16617c25..702e1648fc60182e6d69d4d3f185c615
  pub mod tablefill;
  mod vmcalls;
 diff --git a/crates/larp-gpu/src/list.rs b/crates/larp-gpu/src/list.rs
-index 5297fd7a4964bfff89427a089a826763a64fe2dc..2c449f5f5a6eeda8be274ac28eb4a1c33aa22f11 100644
+index 8348b4090b5b30c1289b3db359a702a4a33517a0..1f95c61e0f3bfce59439ad46b5a6364627f439dc 100644
 --- a/crates/larp-gpu/src/list.rs
 +++ b/crates/larp-gpu/src/list.rs
-@@ -2444,6 +2444,7 @@ fn count_draw() {
+@@ -2498,6 +2498,7 @@ fn count_draw() {
      // Leave the native-frame and optional card timing measurements alone.
      if cfg!(feature = "diagnostics") { DRAWS.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
      crate::framewaits::happened(crate::framewaits::Then::Draw);
@@ -951,7 +951,7 @@ index 250a09fb29dc44c77429c3d5948cc26e9d0f3dfd..79999ad5950a1f833964351f2c89b8d2
          static SAID: std::sync::Once = std::sync::Once::new();
          SAID.call_once(|| {
 diff --git a/crates/larp-gpu/src/poolheap.rs b/crates/larp-gpu/src/poolheap.rs
-index 6c907ff14f69c55c09ffabad48b2b04b2bec729b..ee3badb8913359f74975bb55553d9e4364e711bd 100644
+index 7d192d3d2ab0dcec76da3fa1c3213d191b31d366..3acd2262d1378e00bdda5fe54017108fdf323a0a 100644
 --- a/crates/larp-gpu/src/poolheap.rs
 +++ b/crates/larp-gpu/src/poolheap.rs
 @@ -394,8 +394,11 @@ fn lay_out(members: &BTreeMap<usize, Member>, range: (usize, usize), placement:
@@ -969,10 +969,10 @@ index 6c907ff14f69c55c09ffabad48b2b04b2bec729b..ee3badb8913359f74975bb55553d9e43
              tracing::warn!(
                  error = ?made.err(),
 diff --git a/crates/larp-gpu/src/queue.rs b/crates/larp-gpu/src/queue.rs
-index 2d5c3a0af2f5d61dd0a1d81d81f2d6851b80cc8c..1c491545d722d4efcdb4e734a6f2a4a8cbdfd923 100644
+index 73bde829c943dd83ed088ac9dfbee4ea1d675ef0..44d15404a7724506e14885ed0b95fb25d06a1e3b 100644
 --- a/crates/larp-gpu/src/queue.rs
 +++ b/crates/larp-gpu/src/queue.rs
-@@ -765,6 +765,7 @@ extern "system" fn execute(this: This, count: u32, lists: *const This) {
+@@ -766,6 +766,7 @@ extern "system" fn execute(this: This, count: u32, lists: *const This) {
          return;
      }
      let _timed = crate::framewaits::call(crate::framewaits::Call::Execute);
@@ -980,7 +980,7 @@ index 2d5c3a0af2f5d61dd0a1d81d81f2d6851b80cc8c..1c491545d722d4efcdb4e734a6f2a4a8
      if let Some(host) = crate::host::host() {
          // SAFETY: the title passes `count` lists.
          let lists = unsafe { std::slice::from_raw_parts(lists, count as usize) };
-@@ -1177,6 +1178,9 @@ extern "system" fn present(
+@@ -1178,6 +1179,9 @@ extern "system" fn present(
      _parameters: *const u8,
  ) -> HRESULT {
      larp_tracy::title_thread_name("title: presents");
@@ -991,7 +991,7 @@ index 2d5c3a0af2f5d61dd0a1d81d81f2d6851b80cc8c..1c491545d722d4efcdb4e734a6f2a4a8
      let _timed = crate::framewaits::call(crate::framewaits::Call::Present);
      #[cfg(feature = "diagnostics")]
 diff --git a/crates/larp-gpu/src/resource.rs b/crates/larp-gpu/src/resource.rs
-index 75fc1b21476cf738c507f73558fa2f7be333ca5c..ce7caf62f08b607f35c7c6dbb3f44b40df190cb4 100644
+index bca9a90291acafe15e59167ece8cd10784cada34..ee3091bcd330192dc79c23aa1a7d3bb5738b37e4 100644
 --- a/crates/larp-gpu/src/resource.rs
 +++ b/crates/larp-gpu/src/resource.rs
 @@ -1174,6 +1174,7 @@ pub(crate) extern "system" fn create_heap(
@@ -1002,7 +1002,7 @@ index 75fc1b21476cf738c507f73558fa2f7be333ca5c..ce7caf62f08b607f35c7c6dbb3f44b40
      // SAFETY: the title passes a description (null is tolerated).
      let Some(&desc) = (unsafe { desc.as_ref() }) else {
          return E_INVALIDARG;
-@@ -2390,6 +2391,7 @@ fn host_texture(
+@@ -2406,6 +2407,7 @@ fn host_texture(
      if desc.dimension == BUFFER {
          return None;
      }
@@ -1011,10 +1011,10 @@ index 75fc1b21476cf738c507f73558fa2f7be333ca5c..ce7caf62f08b607f35c7c6dbb3f44b40
      let d = host_desc(desc);
      const TARGET: u32 = 1;
 diff --git a/crates/larp-gpu/src/shader_cache.rs b/crates/larp-gpu/src/shader_cache.rs
-index 40ea284971e2c52abd77bad01b52a91560a829b7..dc90162ebe4705378ade1a363a6e6e7f82d84cea 100644
+index af417b641c467074ba8c387c75d444adbcfc6829..1f1f4988137e2c8cd27036a69252e99b86c26cf2 100644
 --- a/crates/larp-gpu/src/shader_cache.rs
 +++ b/crates/larp-gpu/src/shader_cache.rs
-@@ -114,6 +114,7 @@ fn translation(
+@@ -149,6 +149,7 @@ fn translation(
      id: &'static str,
      translate: impl Fn(&[u8]) -> Result<HostShader, String> + Send + Sync,
  ) -> Result<HostShader, String> {
@@ -1023,7 +1023,7 @@ index 40ea284971e2c52abd77bad01b52a91560a829b7..dc90162ebe4705378ade1a363a6e6e7f
          Some(cache) => cached(
              cache,
 diff --git a/crates/larp-gpu/src/stall.rs b/crates/larp-gpu/src/stall.rs
-index 7689b75a54b630a92eb030b03a6c70dca48e722b..589e98e99033537590ab97b5a949e75fe5a39d2d 100644
+index 469bbac24e4a6d84f67722fa59661058a7d580df..9a2472d5ac2dad21b172ed63831de3876b9b4991 100644
 --- a/crates/larp-gpu/src/stall.rs
 +++ b/crates/larp-gpu/src/stall.rs
 @@ -89,6 +89,11 @@ struct Slot {
@@ -1122,7 +1122,7 @@ index 7689b75a54b630a92eb030b03a6c70dca48e722b..589e98e99033537590ab97b5a949e75f
  }
  
  /// Diagnostics: notes made ([`doing`]) and locks taken ([`took`]) since
-@@ -328,7 +381,7 @@ fn stacks(why: &str) {
+@@ -355,7 +408,7 @@ fn stacks(why: &str) {
  }
  
  /// The name a thread was given (`SetThreadDescription`), if any.
@@ -1215,26 +1215,26 @@ index 08fda29fad6e0dafed1e48ab299470e5a4f086c7..9d27c0bbdeef2e76888392eb0bb046ab
          busy.extend((0..self.slots.len() as u32).filter(|&i| {
              self.slots[i as usize].state.load(Ordering::Acquire) != SLOT_INACTIVE
 diff --git a/crates/larp-hle/src/modules/dstorage.rs b/crates/larp-hle/src/modules/dstorage.rs
-index 8eed8d455274dc7a3779f13db7bc91ecc266974b..917362a27ec065b7250ce5f6450638d053e69e8e 100644
+index f8f94d640aa9625e2ddbf6cf9d4a6f42369d2d7a..e1e8424ffd7c8b5892226c81e2be471a73a7e73a 100644
 --- a/crates/larp-hle/src/modules/dstorage.rs
 +++ b/crates/larp-hle/src/modules/dstorage.rs
-@@ -683,7 +683,10 @@ fn work(scheduler: &'static Scheduler) {
-         };
-         drop(lanes);
-         stats::started(job.queued);
--        let result = execute(&job.request, job.into.as_ref());
-+        let result = {
-+            let _hitch = larp_gpu::hitch::timed(larp_gpu::hitch::Sum::Storage);
-+            execute(&job.request, job.into.as_ref())
-+        };
-         // Release source staging budget before synchronous mip landing so another
-         // queued read can enter staging without waiting on GPU upload scheduling.
-         if matches!(job.into, Some(Destination::Buffer(_))) && job.staging > 0 {
+@@ -728,7 +728,10 @@ fn run_job<'a>(
+     landed: fn(Destination, bool),
+ ) -> MutexGuard<'a, Lanes> {
+     stats::started(job.queued);
+-    let mut result = execute_guarded(&job, execute);
++    let mut result = {
++        let _hitch = larp_gpu::hitch::timed(larp_gpu::hitch::Sum::Storage);
++        execute_guarded(&job, execute)
++    };
+     // Release source staging budget before synchronous mip landing so another
+     // queued read can enter staging without waiting on GPU upload scheduling.
+     if matches!(job.into, Some(Destination::Buffer(_))) && job.staging > 0 {
 diff --git a/crates/larp-hle/src/modules/files.rs b/crates/larp-hle/src/modules/files.rs
-index ac198aecafa6127948eec998c5c699ecdae54573..98d90c3e0e1cc49668f81f97a6953287211d84aa 100644
+index 6fade98702aa54aa075cd6acbca6f7f850e15da3..9021cd8a5e67ec77a65dd9eb80157653e0bb601a 100644
 --- a/crates/larp-hle/src/modules/files.rs
 +++ b/crates/larp-hle/src/modules/files.rs
-@@ -566,6 +566,8 @@ pub extern "system" fn ReadFile(
+@@ -581,6 +581,8 @@ pub extern "system" fn ReadFile(
      overlapped: *mut c_void,
  ) -> i32 {
      use windows_sys::Win32::Foundation::{ERROR_IO_PENDING, GetLastError, SetLastError};
@@ -1243,7 +1243,7 @@ index ac198aecafa6127948eec998c5c699ecdae54573..98d90c3e0e1cc49668f81f97a6953287
      // Opened before the read; the consumers of the bytes are told once they
      // are in, whether the read succeeded or failed (part may be written).
      larp_gpu::kernel_write_begins(buffer as usize, len as usize);
-@@ -620,6 +622,7 @@ fn fread_total(size: usize, count: usize) -> Option<usize> {
+@@ -635,6 +637,7 @@ fn fread_total(size: usize, count: usize) -> Option<usize> {
  /// partial last item are copied too, as the CRT leaves them.
  pub extern "C" fn fread(buffer: *mut u8, size: usize, count: usize, stream: File) -> usize {
      let read = host!("ucrtbase.dll", "fread": extern "C" fn(*mut u8, usize, usize, File) -> usize);

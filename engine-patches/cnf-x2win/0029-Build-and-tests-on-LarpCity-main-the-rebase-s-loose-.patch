@@ -1,0 +1,408 @@
+From 2aacb43079ad1b16673b448850d61c6fc094d8d5 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 06:09:18 -0500
+Subject: [PATCH] Build and tests on LarpCity main: the rebase's loose ends
+
+- The sky miss program left out returns Prepare::MaskedOut (done, nothing drawn).
+- XeSS frame generation has no upscaler to name (not_prepared).
+- Look keys read both spellings (look_left, Darner's lookleft): they are not in CONTROLS.
+- The new settings' warning text lists the frame generation and ray tracing choices.
+- Catalogue text for the frame generation method/target/low latency/AML and ray tracing
+  settings (English in every catalogue until translated), and the ray tracing start reason.
+- Test shaders have the ambient field; the tab test reads X2Win's white.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/dlssfg.rs                  |  3 ++-
+ crates/larp-gpu/src/draw.rs                    |  2 +-
+ crates/larp-gpu/src/pipeline.rs                |  1 +
+ crates/larp-gpu/src/pipeline/make.rs           |  1 +
+ crates/larp-hle/src/modules/gameinput/mouse.rs |  9 +++++----
+ crates/larp-hle/src/settings.rs                | 10 +++++++++-
+ crates/larp-hle/src/settings/file.rs           |  1 +
+ crates/larp-hle/src/settings/look.rs           |  4 ++--
+ locales/de.json                                | 13 ++++++++++++-
+ locales/en.json                                | 13 ++++++++++++-
+ locales/es.json                                | 13 ++++++++++++-
+ locales/fr.json                                | 13 ++++++++++++-
+ locales/it.json                                | 13 ++++++++++++-
+ locales/pl.json                                | 13 ++++++++++++-
+ locales/pt-BR.json                             | 13 ++++++++++++-
+ locales/ru.json                                | 13 ++++++++++++-
+ locales/tr.json                                | 13 ++++++++++++-
+ locales/zh-CN.json                             | 13 ++++++++++++-
+ locales/zh-TW.json                             | 13 ++++++++++++-
+ 19 files changed, 154 insertions(+), 20 deletions(-)
+
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index 69cae71b7c0068142a03f8d953692d23d54f04cb..88d71efc381eb2ee173016798405562e1c602c0c 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -223,7 +223,8 @@ fn not_prepared(generator: Generator) -> String {
+         Generator::Dlss => Some(crate::dlss::DLSS),
+         Generator::Fsr => Some(crate::dlss::FSR),
+         Generator::Ditto => Some(crate::dlss::DITTO),
+-        Generator::Mvfg => None,
++        // XeSS frame generation returns before prepare asks (`can`).
++        Generator::Mvfg | Generator::Xfg => None,
+     };
+     no_upscaler(upscaler.and_then(crate::dlss::why_missing))
+ }
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index 68d439447bb6c6c83287d4e143df21e08091eeed..2f3c678fc73188a37752ec96e4adfca8b083743a 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -7260,7 +7260,7 @@ impl State {
+         if kind == DISPATCH && self.sky_miss_left_out(p) {
+             let cleared = self.clear_miss_image(list, p);
+             Self::note_sky_miss_left_out(cleared);
+-            return true;
++            return Prepare::MaskedOut;
+         }
+         let len = u64::from(stride) * u64::from(max.max(1));
+         let Some(args) = self.memo.find(arguments, len, Asker::Indirect) else {
+diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
+index 90c1099ecbbd9c36efdfe439e8b7217973724037..ba6f110a92ad4cc9eb0b94e2503852050ae81433 100644
+--- a/crates/larp-gpu/src/pipeline.rs
++++ b/crates/larp-gpu/src/pipeline.rs
+@@ -317,6 +317,7 @@ impl Shader {
+             quad: OnceLock::new(),
+             unreplaced: fallback,
+             unreplaced_quad: OnceLock::new(),
++            ambient: None,
+         })
+     }
+ 
+diff --git a/crates/larp-gpu/src/pipeline/make.rs b/crates/larp-gpu/src/pipeline/make.rs
+index 2f7fca330dfee98710aef46cdaccb33eaf494e93..8a2ca657c45bab12cfc79f2bb7cf12a0ee651ce0 100644
+--- a/crates/larp-gpu/src/pipeline/make.rs
++++ b/crates/larp-gpu/src/pipeline/make.rs
+@@ -4490,6 +4490,7 @@ mod tests {
+             quad: OnceLock::new(),
+             unreplaced: OnceLock::new(),
+             unreplaced_quad: OnceLock::new(),
++            ambient: None,
+         })
+     }
+ 
+diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
+index 7df3b34d36da7368191cdb95876a6cc9d3b8f1d4..5749bb6d3e6d2daf1007c150acc0d9ee280cac24 100644
+--- a/crates/larp-hle/src/modules/gameinput/mouse.rs
++++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
+@@ -1228,10 +1228,11 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
+         at_wheel: None,
+         turbo: turbo_buttons(custom.get("turbo").map(String::as_str).unwrap_or("")),
+         look: [
+-            optional_keys(&["look_left", "lookleft"]),
+-            optional_keys(&["look_right", "lookright"]),
+-            optional_keys(&["look_up", "lookup"]),
+-            optional_keys(&["look_down", "lookdown"]),
++            // X2Win's look keys are not in `CONTROLS`: both spellings (Darner's `lookleft`).
++            configured_keys(custom, ["look_left", "lookleft"]).unwrap_or_default().into_iter().filter(|&vk| vk != 0).collect(),
++            configured_keys(custom, ["look_right", "lookright"]).unwrap_or_default().into_iter().filter(|&vk| vk != 0).collect(),
++            configured_keys(custom, ["look_up", "lookup"]).unwrap_or_default().into_iter().filter(|&vk| vk != 0).collect(),
++            configured_keys(custom, ["look_down", "lookdown"]).unwrap_or_default().into_iter().filter(|&vk| vk != 0).collect(),
+         ],
+         buttons,
+         focus_vks: key_for("focus", 0x14),
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index 2272445d4e549c0f578cfd84575813e2a2e10135..bdd521801e8f261648c266cef1bf308388eb089a 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -463,7 +463,15 @@ fn env_values(s: &Setting) -> String {
+         Target::FrameGenerator => format!("{}, or 1 to 4", names()),
+         Target::Sharpening => "off, or a number from 0 to 1".to_owned(),
+         Target::Exposure => "off, or a number from -2 to 2".to_owned(),
+-        Target::HudPlacement | Target::HudScale | Target::Reflex | Target::Fov(_) => names(),
++        Target::HudPlacement
++        | Target::HudScale
++        | Target::Reflex
++        | Target::Fov(_)
++        | Target::FrameGenMethod
++        | Target::FrameGenTargetFps
++        | Target::FrameGenLowLatency
++        | Target::FrameGenAml
++        | Target::RayTracing => names(),
+         Target::AntiLag2 => format!("{}, or 0 or 1", names()),
+         Target::FrameGeneration => format!("{}, or 0 to 6", names()),
+         Target::OutputSize { .. } => {
+diff --git a/crates/larp-hle/src/settings/file.rs b/crates/larp-hle/src/settings/file.rs
+index e6523081ec841d0930da6da027539e389770ec81..a7afdd63852dfc6de19660c0b8f8d122ca41e2c2 100644
+--- a/crates/larp-hle/src/settings/file.rs
++++ b/crates/larp-hle/src/settings/file.rs
+@@ -231,6 +231,7 @@ fn start_reason_key(why: &str) -> Option<&'static str> {
+         "neither DLSS nor FSR is there, or no hook of the title's frame reset" => "setting.start_reason.no_upscaler_or_reset",
+         "host GPU upload buffers are chosen once at device startup" => "setting.start_reason.upload_buffers",
+         "the experimental HUD frame reset is unavailable" => "setting.start_reason.hud_reset",
++        "the ray-tracing structures are set up once at start" => "setting.start_reason.ray_tracing",
+         _ => return None,
+     };
+     Some(key)
+diff --git a/crates/larp-hle/src/settings/look.rs b/crates/larp-hle/src/settings/look.rs
+index ce11b2e58598beae675d20248686cb188a34f3c2..85755fcdadb0dacaa39d4a95a841cffde515d476 100644
+--- a/crates/larp-hle/src/settings/look.rs
++++ b/crates/larp-hle/src/settings/look.rs
+@@ -2074,8 +2074,8 @@ pub(super) mod tests {
+         let mut v = sample(false);
+         (v.tab, v.see) = (0, 80);
+         let (w, _, px) = paint(&v, 1920, 1080).expect("painted");
+-        // Inside the first tab, left of its name.
+-        assert_eq!(px[(80 * w + 84) as usize], [255; 4]);
++        // Inside the first tab, left of its name: X2Win's white (the look's `WHITE`), solid.
++        assert_eq!(px[(80 * w + 84) as usize], [WHITE.0, WHITE.1, WHITE.2, 255]);
+     }
+ 
+     /// A picture of the look in `LARP_MENU_SHOT` (a .ppm file), to compare with Darner's.
+diff --git a/locales/de.json b/locales/de.json
+index 418d2b87ee37675919058ed5c243cc3ee4d86039..4f3afebe0f2b592d45c56489487a28c481f59cb3 100644
+--- a/locales/de.json
++++ b/locales/de.json
+@@ -582,6 +582,17 @@
+         "status.taken_next_start": "Wird beim nächsten Start übernommen.",
+         "status.texture_drop_inactive": "nicht aktiv: Stufenwahl des Titels in diesem Build nicht ersetzt",
+         "status.upscaler_missing": "{0} nicht verfügbar: {1}.",
+-        "status.waits_frame_reset": "Wartet auf Frame-Reset des Titels."
++        "status.waits_frame_reset": "Wartet auf Frame-Reset des Titels.",
++        "setting.frame_gen_method.label": "Frame generation method",
++        "setting.frame_gen_method.about": "How the pictures between the title's frames are made (X2Win, from the DLSS 5 SUITE): dlss is the frame generator above; repeat, crossfade, memc, dis, blur and spacewarp are the Suite's own; smfg is NODIX-TECH's SMFG 1.3 and smai its SMFG Net (a small network run on the card). The Suite's methods need no upscaler and run on any card.",
++        "setting.frame_gen_target_fps.label": "Frame generation target FPS",
++        "setting.frame_gen_target_fps.about": "Adaptive MFG (the Suite's methods): only as many pictures are generated as reach this many frames a second, at an even beat, up to the multiplier above. fixed: always the multiplier.",
++        "setting.frame_gen_low_latency.label": "Frame generation low latency",
++        "setting.frame_gen_low_latency.about": "The Suite's Low Latency for its methods: each pair's pictures are held back by the median of what recent pairs needed rather than the most (a pair now and then shown a little late), and the pacing thread runs above normal priority.",
++        "setting.frame_gen_aml.label": "Adaptive Motion Learning",
++        "setting.frame_gen_aml.about": "The Suite's Adaptive Motion Learning: how the mouse turns the picture is learnt while you play, and SMFG's search is told where the picture as a whole is expected to have gone.",
++        "setting.ray_tracing.label": "Ray tracing",
++        "setting.ray_tracing.about": "The title's ray-traced shadows, reflections and light on the card. Off builds no ray-tracing structures (less card memory and work) and every ray misses, as Darner with ray tracing off. Takes effect on next start.",
++        "setting.start_reason.ray_tracing": "the ray-tracing structures are set up once at start"
+     }
+ }
+diff --git a/locales/en.json b/locales/en.json
+index 7af3dc5d415139c9f8fa3a898f94b57cdf5bdee7..146246ce16504ed22fbe94e6a2a5af188691223e 100644
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -579,6 +579,17 @@
+         "status.taken_next_start": "Taken at the next start.",
+         "status.texture_drop_inactive": "not in effect: the title's band choice is not the layer's on this build",
+         "status.upscaler_missing": "{0} not there: {1}.",
+-        "status.waits_frame_reset": "Waits for the title's frame reset."
++        "status.waits_frame_reset": "Waits for the title's frame reset.",
++        "setting.frame_gen_method.label": "Frame generation method",
++        "setting.frame_gen_method.about": "How the pictures between the title's frames are made (X2Win, from the DLSS 5 SUITE): dlss is the frame generator above; repeat, crossfade, memc, dis, blur and spacewarp are the Suite's own; smfg is NODIX-TECH's SMFG 1.3 and smai its SMFG Net (a small network run on the card). The Suite's methods need no upscaler and run on any card.",
++        "setting.frame_gen_target_fps.label": "Frame generation target FPS",
++        "setting.frame_gen_target_fps.about": "Adaptive MFG (the Suite's methods): only as many pictures are generated as reach this many frames a second, at an even beat, up to the multiplier above. fixed: always the multiplier.",
++        "setting.frame_gen_low_latency.label": "Frame generation low latency",
++        "setting.frame_gen_low_latency.about": "The Suite's Low Latency for its methods: each pair's pictures are held back by the median of what recent pairs needed rather than the most (a pair now and then shown a little late), and the pacing thread runs above normal priority.",
++        "setting.frame_gen_aml.label": "Adaptive Motion Learning",
++        "setting.frame_gen_aml.about": "The Suite's Adaptive Motion Learning: how the mouse turns the picture is learnt while you play, and SMFG's search is told where the picture as a whole is expected to have gone.",
++        "setting.ray_tracing.label": "Ray tracing",
++        "setting.ray_tracing.about": "The title's ray-traced shadows, reflections and light on the card. Off builds no ray-tracing structures (less card memory and work) and every ray misses, as Darner with ray tracing off. Takes effect on next start.",
++        "setting.start_reason.ray_tracing": "the ray-tracing structures are set up once at start"
+     }
+ }
+diff --git a/locales/es.json b/locales/es.json
+index baec89761ba6495df5d5c4e8f68e5a38d8e560cc..38061af3dd66ccaee272fd704dbdc2f4d831c30a 100644
+--- a/locales/es.json
++++ b/locales/es.json
+@@ -580,6 +580,17 @@
+         "status.taken_next_start": "Se aplica en el próximo inicio.",
+         "status.texture_drop_inactive": "sin efecto: la elección de banda del juego no es la de la capa en esta versión",
+         "status.upscaler_missing": "{0} no está: {1}.",
+-        "status.waits_frame_reset": "Espera al reinicio de fotograma del juego."
++        "status.waits_frame_reset": "Espera al reinicio de fotograma del juego.",
++        "setting.frame_gen_method.label": "Frame generation method",
++        "setting.frame_gen_method.about": "How the pictures between the title's frames are made (X2Win, from the DLSS 5 SUITE): dlss is the frame generator above; repeat, crossfade, memc, dis, blur and spacewarp are the Suite's own; smfg is NODIX-TECH's SMFG 1.3 and smai its SMFG Net (a small network run on the card). The Suite's methods need no upscaler and run on any card.",
++        "setting.frame_gen_target_fps.label": "Frame generation target FPS",
++        "setting.frame_gen_target_fps.about": "Adaptive MFG (the Suite's methods): only as many pictures are generated as reach this many frames a second, at an even beat, up to the multiplier above. fixed: always the multiplier.",
++        "setting.frame_gen_low_latency.label": "Frame generation low latency",
++        "setting.frame_gen_low_latency.about": "The Suite's Low Latency for its methods: each pair's pictures are held back by the median of what recent pairs needed rather than the most (a pair now and then shown a little late), and the pacing thread runs above normal priority.",
++        "setting.frame_gen_aml.label": "Adaptive Motion Learning",
++        "setting.frame_gen_aml.about": "The Suite's Adaptive Motion Learning: how the mouse turns the picture is learnt while you play, and SMFG's search is told where the picture as a whole is expected to have gone.",
++        "setting.ray_tracing.label": "Ray tracing",
++        "setting.ray_tracing.about": "The title's ray-traced shadows, reflections and light on the card. Off builds no ray-tracing structures (less card memory and work) and every ray misses, as Darner with ray tracing off. Takes effect on next start.",
++        "setting.start_reason.ray_tracing": "the ray-tracing structures are set up once at start"
+     }
+ }
+diff --git a/locales/fr.json b/locales/fr.json
+index 73b7983e8620ddd887ccd011a5ab35a156252a7f..2a82b5be8d7ac188a6d2d708ce8c9454e714a08f 100644
+--- a/locales/fr.json
++++ b/locales/fr.json
+@@ -582,6 +582,17 @@
+         "status.taken_next_start": "Pris en compte au prochain démarrage.",
+         "status.texture_drop_inactive": "inactif : choix de bande du titre non remplacé dans cette version",
+         "status.upscaler_missing": "{0} indisponible : {1}.",
+-        "status.waits_frame_reset": "En attente de réinitialisation d'image du titre."
++        "status.waits_frame_reset": "En attente de réinitialisation d'image du titre.",
++        "setting.frame_gen_method.label": "Frame generation method",
++        "setting.frame_gen_method.about": "How the pictures between the title's frames are made (X2Win, from the DLSS 5 SUITE): dlss is the frame generator above; repeat, crossfade, memc, dis, blur and spacewarp are the Suite's own; smfg is NODIX-TECH's SMFG 1.3 and smai its SMFG Net (a small network run on the card). The Suite's methods need no upscaler and run on any card.",
++        "setting.frame_gen_target_fps.label": "Frame generation target FPS",
++        "setting.frame_gen_target_fps.about": "Adaptive MFG (the Suite's methods): only as many pictures are generated as reach this many frames a second, at an even beat, up to the multiplier above. fixed: always the multiplier.",
++        "setting.frame_gen_low_latency.label": "Frame generation low latency",
++        "setting.frame_gen_low_latency.about": "The Suite's Low Latency for its methods: each pair's pictures are held back by the median of what recent pairs needed rather than the most (a pair now and then shown a little late), and the pacing thread runs above normal priority.",
++        "setting.frame_gen_aml.label": "Adaptive Motion Learning",
++        "setting.frame_gen_aml.about": "The Suite's Adaptive Motion Learning: how the mouse turns the picture is learnt while you play, and SMFG's search is told where the picture as a whole is expected to have gone.",
++        "setting.ray_tracing.label": "Ray tracing",
++        "setting.ray_tracing.about": "The title's ray-traced shadows, reflections and light on the card. Off builds no ray-tracing structures (less card memory and work) and every ray misses, as Darner with ray tracing off. Takes effect on next start.",
++        "setting.start_reason.ray_tracing": "the ray-tracing structures are set up once at start"
+     }
+ }
+diff --git a/locales/it.json b/locales/it.json
+index 47285e4748c5eafeaca69e8d4c05e0bf6f868f74..a57bf2b997ae60a8c9cf7fe1244d6207edb90209 100644
+--- a/locales/it.json
++++ b/locales/it.json
+@@ -579,6 +579,17 @@
+         "status.taken_next_start": "Preso al prossimo avvio.",
+         "status.texture_drop_inactive": "non attivo: la scelta della fascia del gioco non è quella del layer in questa versione",
+         "status.upscaler_missing": "{0} non presente: {1}.",
+-        "status.waits_frame_reset": "Attende il reset dei frame del gioco."
++        "status.waits_frame_reset": "Attende il reset dei frame del gioco.",
++        "setting.frame_gen_method.label": "Frame generation method",
++        "setting.frame_gen_method.about": "How the pictures between the title's frames are made (X2Win, from the DLSS 5 SUITE): dlss is the frame generator above; repeat, crossfade, memc, dis, blur and spacewarp are the Suite's own; smfg is NODIX-TECH's SMFG 1.3 and smai its SMFG Net (a small network run on the card). The Suite's methods need no upscaler and run on any card.",
++        "setting.frame_gen_target_fps.label": "Frame generation target FPS",
++        "setting.frame_gen_target_fps.about": "Adaptive MFG (the Suite's methods): only as many pictures are generated as reach this many frames a second, at an even beat, up to the multiplier above. fixed: always the multiplier.",
++        "setting.frame_gen_low_latency.label": "Frame generation low latency",
++        "setting.frame_gen_low_latency.about": "The Suite's Low Latency for its methods: each pair's pictures are held back by the median of what recent pairs needed rather than the most (a pair now and then shown a little late), and the pacing thread runs above normal priority.",
++        "setting.frame_gen_aml.label": "Adaptive Motion Learning",
++        "setting.frame_gen_aml.about": "The Suite's Adaptive Motion Learning: how the mouse turns the picture is learnt while you play, and SMFG's search is told where the picture as a whole is expected to have gone.",
++        "setting.ray_tracing.label": "Ray tracing",
++        "setting.ray_tracing.about": "The title's ray-traced shadows, reflections and light on the card. Off builds no ray-tracing structures (less card memory and work) and every ray misses, as Darner with ray tracing off. Takes effect on next start.",
++        "setting.start_reason.ray_tracing": "the ray-tracing structures are set up once at start"
+     }
+ }
+diff --git a/locales/pl.json b/locales/pl.json
+index 12783405afe0996fe6d6eaa5ce648d7474e436d8..9868b26ed8a61872d5e8a8116a3390302fb1ad5e 100644
+--- a/locales/pl.json
++++ b/locales/pl.json
+@@ -578,6 +578,17 @@
+         "status.taken_next_start": "Zadziała od następnego uruchomienia.",
+         "status.texture_drop_inactive": "nieaktywne: w tej wersji gry wybór pasma tekstur nie jest przejmowany przez warstwę",
+         "status.upscaler_missing": "{0} niedostępny: {1}.",
+-        "status.waits_frame_reset": "Oczekuje na reset klatki gry."
++        "status.waits_frame_reset": "Oczekuje na reset klatki gry.",
++        "setting.frame_gen_method.label": "Frame generation method",
++        "setting.frame_gen_method.about": "How the pictures between the title's frames are made (X2Win, from the DLSS 5 SUITE): dlss is the frame generator above; repeat, crossfade, memc, dis, blur and spacewarp are the Suite's own; smfg is NODIX-TECH's SMFG 1.3 and smai its SMFG Net (a small network run on the card). The Suite's methods need no upscaler and run on any card.",
++        "setting.frame_gen_target_fps.label": "Frame generation target FPS",
++        "setting.frame_gen_target_fps.about": "Adaptive MFG (the Suite's methods): only as many pictures are generated as reach this many frames a second, at an even beat, up to the multiplier above. fixed: always the multiplier.",
++        "setting.frame_gen_low_latency.label": "Frame generation low latency",
++        "setting.frame_gen_low_latency.about": "The Suite's Low Latency for its methods: each pair's pictures are held back by the median of what recent pairs needed rather than the most (a pair now and then shown a little late), and the pacing thread runs above normal priority.",
++        "setting.frame_gen_aml.label": "Adaptive Motion Learning",
++        "setting.frame_gen_aml.about": "The Suite's Adaptive Motion Learning: how the mouse turns the picture is learnt while you play, and SMFG's search is told where the picture as a whole is expected to have gone.",
++        "setting.ray_tracing.label": "Ray tracing",
++        "setting.ray_tracing.about": "The title's ray-traced shadows, reflections and light on the card. Off builds no ray-tracing structures (less card memory and work) and every ray misses, as Darner with ray tracing off. Takes effect on next start.",
++        "setting.start_reason.ray_tracing": "the ray-tracing structures are set up once at start"
+     }
+ }
+diff --git a/locales/pt-BR.json b/locales/pt-BR.json
+index f2b3d51eb411af92b44d08f8f8accc987850d6a4..b8da6cfe63a43de9f0bc07987fee939577623797 100644
+--- a/locales/pt-BR.json
++++ b/locales/pt-BR.json
+@@ -578,6 +578,17 @@
+         "status.taken_next_start": "Aplicado na próxima inicialização.",
+         "status.texture_drop_inactive": "sem efeito: a escolha de banda do jogo não é a da camada nesta build",
+         "status.upscaler_missing": "{0} ausente: {1}.",
+-        "status.waits_frame_reset": "Aguardando a reinicialização de quadros do jogo."
++        "status.waits_frame_reset": "Aguardando a reinicialização de quadros do jogo.",
++        "setting.frame_gen_method.label": "Frame generation method",
++        "setting.frame_gen_method.about": "How the pictures between the title's frames are made (X2Win, from the DLSS 5 SUITE): dlss is the frame generator above; repeat, crossfade, memc, dis, blur and spacewarp are the Suite's own; smfg is NODIX-TECH's SMFG 1.3 and smai its SMFG Net (a small network run on the card). The Suite's methods need no upscaler and run on any card.",
++        "setting.frame_gen_target_fps.label": "Frame generation target FPS",
++        "setting.frame_gen_target_fps.about": "Adaptive MFG (the Suite's methods): only as many pictures are generated as reach this many frames a second, at an even beat, up to the multiplier above. fixed: always the multiplier.",
++        "setting.frame_gen_low_latency.label": "Frame generation low latency",
++        "setting.frame_gen_low_latency.about": "The Suite's Low Latency for its methods: each pair's pictures are held back by the median of what recent pairs needed rather than the most (a pair now and then shown a little late), and the pacing thread runs above normal priority.",
++        "setting.frame_gen_aml.label": "Adaptive Motion Learning",
++        "setting.frame_gen_aml.about": "The Suite's Adaptive Motion Learning: how the mouse turns the picture is learnt while you play, and SMFG's search is told where the picture as a whole is expected to have gone.",
++        "setting.ray_tracing.label": "Ray tracing",
++        "setting.ray_tracing.about": "The title's ray-traced shadows, reflections and light on the card. Off builds no ray-tracing structures (less card memory and work) and every ray misses, as Darner with ray tracing off. Takes effect on next start.",
++        "setting.start_reason.ray_tracing": "the ray-tracing structures are set up once at start"
+     }
+ }
+diff --git a/locales/ru.json b/locales/ru.json
+index 944127880fdda3d75c4665ef0ee2a814feead1b7..7db5616cb98d4bfc82ef8447f978e72da706b340 100644
+--- a/locales/ru.json
++++ b/locales/ru.json
+@@ -576,6 +576,17 @@
+     "status.taken_next_start": "Применится при следующем запуске.",
+     "status.texture_drop_inactive": "не действует: выбор уровня текстур игры не совпал в этом билде",
+     "status.upscaler_missing": "{0} не найден: {1}.",
+-    "status.waits_frame_reset": "Ожидает сброса кадра игрой."
++    "status.waits_frame_reset": "Ожидает сброса кадра игрой.",
++    "setting.frame_gen_method.label": "Frame generation method",
++    "setting.frame_gen_method.about": "How the pictures between the title's frames are made (X2Win, from the DLSS 5 SUITE): dlss is the frame generator above; repeat, crossfade, memc, dis, blur and spacewarp are the Suite's own; smfg is NODIX-TECH's SMFG 1.3 and smai its SMFG Net (a small network run on the card). The Suite's methods need no upscaler and run on any card.",
++    "setting.frame_gen_target_fps.label": "Frame generation target FPS",
++    "setting.frame_gen_target_fps.about": "Adaptive MFG (the Suite's methods): only as many pictures are generated as reach this many frames a second, at an even beat, up to the multiplier above. fixed: always the multiplier.",
++    "setting.frame_gen_low_latency.label": "Frame generation low latency",
++    "setting.frame_gen_low_latency.about": "The Suite's Low Latency for its methods: each pair's pictures are held back by the median of what recent pairs needed rather than the most (a pair now and then shown a little late), and the pacing thread runs above normal priority.",
++    "setting.frame_gen_aml.label": "Adaptive Motion Learning",
++    "setting.frame_gen_aml.about": "The Suite's Adaptive Motion Learning: how the mouse turns the picture is learnt while you play, and SMFG's search is told where the picture as a whole is expected to have gone.",
++    "setting.ray_tracing.label": "Ray tracing",
++    "setting.ray_tracing.about": "The title's ray-traced shadows, reflections and light on the card. Off builds no ray-tracing structures (less card memory and work) and every ray misses, as Darner with ray tracing off. Takes effect on next start.",
++    "setting.start_reason.ray_tracing": "the ray-tracing structures are set up once at start"
+   }
+ }
+diff --git a/locales/tr.json b/locales/tr.json
+index 5aff6263e7414148950426a36115dfd5137cb01e..75cbcef69a4edae8614ec874ef621cb0fb7102e3 100644
+--- a/locales/tr.json
++++ b/locales/tr.json
+@@ -579,6 +579,17 @@
+         "status.taken_next_start": "Sonraki başlatmada uygulanır.",
+         "status.texture_drop_inactive": "etkin değil: bu sürümde oyunun doku seviye seçimi devralınmadı",
+         "status.upscaler_missing": "{0} kullanılamıyor: {1}.",
+-        "status.waits_frame_reset": "Oyunun kare sıfırlaması bekleniyor."
++        "status.waits_frame_reset": "Oyunun kare sıfırlaması bekleniyor.",
++        "setting.frame_gen_method.label": "Frame generation method",
++        "setting.frame_gen_method.about": "How the pictures between the title's frames are made (X2Win, from the DLSS 5 SUITE): dlss is the frame generator above; repeat, crossfade, memc, dis, blur and spacewarp are the Suite's own; smfg is NODIX-TECH's SMFG 1.3 and smai its SMFG Net (a small network run on the card). The Suite's methods need no upscaler and run on any card.",
++        "setting.frame_gen_target_fps.label": "Frame generation target FPS",
++        "setting.frame_gen_target_fps.about": "Adaptive MFG (the Suite's methods): only as many pictures are generated as reach this many frames a second, at an even beat, up to the multiplier above. fixed: always the multiplier.",
++        "setting.frame_gen_low_latency.label": "Frame generation low latency",
++        "setting.frame_gen_low_latency.about": "The Suite's Low Latency for its methods: each pair's pictures are held back by the median of what recent pairs needed rather than the most (a pair now and then shown a little late), and the pacing thread runs above normal priority.",
++        "setting.frame_gen_aml.label": "Adaptive Motion Learning",
++        "setting.frame_gen_aml.about": "The Suite's Adaptive Motion Learning: how the mouse turns the picture is learnt while you play, and SMFG's search is told where the picture as a whole is expected to have gone.",
++        "setting.ray_tracing.label": "Ray tracing",
++        "setting.ray_tracing.about": "The title's ray-traced shadows, reflections and light on the card. Off builds no ray-tracing structures (less card memory and work) and every ray misses, as Darner with ray tracing off. Takes effect on next start.",
++        "setting.start_reason.ray_tracing": "the ray-tracing structures are set up once at start"
+     }
+ }
+diff --git a/locales/zh-CN.json b/locales/zh-CN.json
+index 2fd6c742791af8345a9d89e2e5ba5a6f9f9c8401..e6e61b53fca8ae473673dd460a9a18e5b00331e1 100644
+--- a/locales/zh-CN.json
++++ b/locales/zh-CN.json
+@@ -582,6 +582,17 @@
+         "status.taken_next_start": "将在下次启动时生效。",
+         "status.texture_drop_inactive": "未生效：当前版本未接管游戏的纹理分级选择",
+         "status.upscaler_missing": "{0} 不可用：{1}。",
+-        "status.waits_frame_reset": "等待游戏帧重置。"
++        "status.waits_frame_reset": "等待游戏帧重置。",
++        "setting.frame_gen_method.label": "Frame generation method",
++        "setting.frame_gen_method.about": "How the pictures between the title's frames are made (X2Win, from the DLSS 5 SUITE): dlss is the frame generator above; repeat, crossfade, memc, dis, blur and spacewarp are the Suite's own; smfg is NODIX-TECH's SMFG 1.3 and smai its SMFG Net (a small network run on the card). The Suite's methods need no upscaler and run on any card.",
++        "setting.frame_gen_target_fps.label": "Frame generation target FPS",
++        "setting.frame_gen_target_fps.about": "Adaptive MFG (the Suite's methods): only as many pictures are generated as reach this many frames a second, at an even beat, up to the multiplier above. fixed: always the multiplier.",
++        "setting.frame_gen_low_latency.label": "Frame generation low latency",
++        "setting.frame_gen_low_latency.about": "The Suite's Low Latency for its methods: each pair's pictures are held back by the median of what recent pairs needed rather than the most (a pair now and then shown a little late), and the pacing thread runs above normal priority.",
++        "setting.frame_gen_aml.label": "Adaptive Motion Learning",
++        "setting.frame_gen_aml.about": "The Suite's Adaptive Motion Learning: how the mouse turns the picture is learnt while you play, and SMFG's search is told where the picture as a whole is expected to have gone.",
++        "setting.ray_tracing.label": "Ray tracing",
++        "setting.ray_tracing.about": "The title's ray-traced shadows, reflections and light on the card. Off builds no ray-tracing structures (less card memory and work) and every ray misses, as Darner with ray tracing off. Takes effect on next start.",
++        "setting.start_reason.ray_tracing": "the ray-tracing structures are set up once at start"
+     }
+ }
+diff --git a/locales/zh-TW.json b/locales/zh-TW.json
+index 6b31772bcc5ba8f0be577192ce3c6fd50a59fafa..407a15b5bb553fd68583d879f4b4d13f8a9be8f4 100644
+--- a/locales/zh-TW.json
++++ b/locales/zh-TW.json
+@@ -581,6 +581,17 @@
+         "status.taken_next_start": "將在下次啟動時生效。",
+         "status.texture_drop_inactive": "未生效：目前版本未接管遊戲的紋理分級選擇",
+         "status.upscaler_missing": "{0} 不可用：{1}。",
+-        "status.waits_frame_reset": "等待遊戲幀重置。"
++        "status.waits_frame_reset": "等待遊戲幀重置。",
++        "setting.frame_gen_method.label": "Frame generation method",
++        "setting.frame_gen_method.about": "How the pictures between the title's frames are made (X2Win, from the DLSS 5 SUITE): dlss is the frame generator above; repeat, crossfade, memc, dis, blur and spacewarp are the Suite's own; smfg is NODIX-TECH's SMFG 1.3 and smai its SMFG Net (a small network run on the card). The Suite's methods need no upscaler and run on any card.",
++        "setting.frame_gen_target_fps.label": "Frame generation target FPS",
++        "setting.frame_gen_target_fps.about": "Adaptive MFG (the Suite's methods): only as many pictures are generated as reach this many frames a second, at an even beat, up to the multiplier above. fixed: always the multiplier.",
++        "setting.frame_gen_low_latency.label": "Frame generation low latency",
++        "setting.frame_gen_low_latency.about": "The Suite's Low Latency for its methods: each pair's pictures are held back by the median of what recent pairs needed rather than the most (a pair now and then shown a little late), and the pacing thread runs above normal priority.",
++        "setting.frame_gen_aml.label": "Adaptive Motion Learning",
++        "setting.frame_gen_aml.about": "The Suite's Adaptive Motion Learning: how the mouse turns the picture is learnt while you play, and SMFG's search is told where the picture as a whole is expected to have gone.",
++        "setting.ray_tracing.label": "Ray tracing",
++        "setting.ray_tracing.about": "The title's ray-traced shadows, reflections and light on the card. Off builds no ray-tracing structures (less card memory and work) and every ray misses, as Darner with ray tracing off. Takes effect on next start.",
++        "setting.start_reason.ray_tracing": "the ray-tracing structures are set up once at start"
+     }
+ }

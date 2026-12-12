@@ -1,4 +1,4 @@
-From a7dcf3f37d6a1b4e1729f648d6f8b1dcc69917ed Mon Sep 17 00:00:00 2001
+From 283ab22dc882cc36f82071d50bc9fe41651399e5 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 21:15:33 -0500
 Subject: [PATCH] Freed objects go to the reaper thread; log the driven
@@ -19,10 +19,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 52 insertions(+), 6 deletions(-)
 
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index c08b65bc9b48adadc24db5b9e8b91c7415b26f05..5ecc8d3e81be13529fd548c4f7dd076ce09e8592 100644
+index 68690be91c18ae162849d4d71780785503fad8d4..d1c0c74a3371f6538488f40b65ec69e9ae6fe2a1 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -1673,11 +1673,21 @@ pub(crate) fn retire_release<T: Send + 'static>(bytes: usize, object: T) {
+@@ -1838,11 +1838,21 @@ pub(crate) fn retire_release<T: Send + 'static>(bytes: usize, object: T) {
      }
  }
  
@@ -45,7 +45,7 @@ index c08b65bc9b48adadc24db5b9e8b91c7415b26f05..5ecc8d3e81be13529fd548c4f7dd076c
          std::thread::Builder::new()
              .name("larp-reaper".into())
              .spawn(move || {
-@@ -1743,12 +1753,17 @@ fn bury(finished: u64) {
+@@ -1908,12 +1918,17 @@ fn bury(finished: u64) {
      let batch_bytes = release_done
          .iter()
          .fold(0usize, |acc, (_, b, _)| acc.saturating_add(*b));
@@ -66,7 +66,7 @@ index c08b65bc9b48adadc24db5b9e8b91c7415b26f05..5ecc8d3e81be13529fd548c4f7dd076c
              if let Err(
                  std::sync::mpsc::TrySendError::Full((bytes, batch))
                  | std::sync::mpsc::TrySendError::Disconnected((bytes, batch)),
-@@ -10374,18 +10389,21 @@ impl Host {
+@@ -11099,18 +11114,21 @@ impl Host {
          // counts on these objects being gone when it wakes (a settle is for
          // title memory, a fence, a value or the count of lists in the air,
          // all set above; the card's budget figures are read, not waited on).
@@ -91,18 +91,18 @@ index c08b65bc9b48adadc24db5b9e8b91c7415b26f05..5ecc8d3e81be13529fd548c4f7dd076c
          }
          RELAY_STATS[4].fetch_add(all.as_micros() as u64, Ordering::Relaxed);
 diff --git a/crates/larp-hle/src/vehicle.rs b/crates/larp-hle/src/vehicle.rs
-index cb6f70a08caa2f262ee52edb9edc07e9080e314c..a70df311d11a5d234246ab6a20163e3102674a1d 100644
+index 2fb6ac9f5cbeca802c4d9922587f9e03e3aa72b5..dcf1354a4f198d1a4c9afd7e88c49f588f26bcd6 100644
 --- a/crates/larp-hle/src/vehicle.rs
 +++ b/crates/larp-hle/src/vehicle.rs
-@@ -384,6 +384,7 @@ pub fn seat() -> Seat {
-                 match vehicle_ped_is_in(base, player, handle) {
-                     None => Seat::None,
-                     Some(veh) if is_driver_of(base, veh, player) => {
-+                        note_vehicle_type(veh);
-                         if is_aircraft(veh) {
-                             Seat::AircraftPilot
-                         } else {
-@@ -638,6 +639,33 @@ unsafe fn is_driver_of(base: usize, veh: u64, player: u64) -> bool {
+@@ -414,6 +414,7 @@ pub fn seat() -> Seat {
+                         vehicle_handle = ((veh + 0x9c) as *const u32).read_unaligned();
+                         if is_driver_of(base, veh, player) {
+                             reason = "driver";
++                            note_vehicle_type(veh);
+                             if is_aircraft(veh) {
+                                 Seat::AircraftPilot
+                             } else {
+@@ -685,6 +686,33 @@ unsafe fn is_driver_of(base: usize, veh: u64, player: u64) -> bool {
      }
  }
  

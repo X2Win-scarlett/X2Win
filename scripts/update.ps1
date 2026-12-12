@@ -5,7 +5,7 @@
 #   Darner when its recipe (engine-patches\darner) or our logo changed,
 #   X2Win CNF when its recipe (engine-patches\cnf-x2win) or our logo changed,
 #   X2Win Vodka, Vodka RDNA and LarpCity (AMD) when their recipes changed; on an AMD card
-#   with no AMD engine yet, Vodka RDNA (the automatic engine there) is downloaded and built,
+#   with no AMD engine yet, LarpCity (AMD) (the automatic engine there) is downloaded and built,
 #   the launcher when launcher\ changed: the running launcher is renamed to
 #   "X2Win Launcher.exe.old" and the new one put in its place; it restarts into it.
 # Nothing is asked: Setup (scripts\setup.ps1) is the interactive, everything-again route.
@@ -117,16 +117,19 @@ try {
         }
     }
 
-    # The AMD engines (engines\vodka-rdna, engines\larpcity-amd): a checkout Setup made moves to the
-    # new recipe and is rebuilt. On an AMD (or other) card with no AMD engine yet, Vodka RDNA, the
-    # automatic engine there, is downloaded and built (the old X2Win (AMD) no longer reaches the game).
+    # LarpCity's own builds and Vodka RDNA (engines\larpcity-amd, engines\vodka-rdna,
+    # engines\larpcity-nvidia): a checkout Setup made moves to the new recipe and is rebuilt. On an
+    # AMD (or other) card with no AMD engine yet, LarpCity (AMD), the automatic engine there, is
+    # downloaded and built (the old X2Win (AMD) no longer reaches the game). LarpCity (NVIDIA) is a
+    # choice on NVIDIA cards, downloaded only by Setup when asked.
     . (Join-Path $PSScriptRoot 'detect.ps1')
     $vendor = (Get-PcInfo).Gpu.Vendor
     $amdEngines = @(
-        @{ Recipe = 'vodka-rdna'; Dir = 'engines\vodka-rdna'; Name = 'Vodka RDNA'; Exe = 'vodka.exe'; Runtimes = @('D3D12', 'FSR') },
-        @{ Recipe = 'larpcity-amd'; Dir = 'engines\larpcity-amd'; Name = 'LarpCity (AMD)'; Exe = 'larp.exe'; Runtimes = @() }
+        @{ Recipe = 'larpcity-amd'; Dir = 'engines\larpcity-amd'; Name = 'LarpCity (AMD)'; Exe = 'larp.exe'; Runtimes = @('D3D12', 'FSR'); Amd = $true },
+        @{ Recipe = 'vodka-rdna'; Dir = 'engines\vodka-rdna'; Name = 'Vodka RDNA'; Exe = 'vodka.exe'; Runtimes = @('D3D12', 'FSR'); Amd = $true },
+        @{ Recipe = 'larpcity-nvidia'; Dir = 'engines\larpcity-nvidia'; Name = 'LarpCity (NVIDIA)'; Exe = 'larp.exe'; Runtimes = @(); Amd = $false }
     )
-    $anyAmd = [bool]($amdEngines | Where-Object { Test-Path (Join-Path (Join-Path $root $_.Dir) '.git') })
+    $anyAmd = [bool]($amdEngines | Where-Object { $_.Amd -and (Test-Path (Join-Path (Join-Path $root $_.Dir) '.git')) })
     foreach ($amd in $amdEngines) {
         $dir = Join-Path $root $amd.Dir
         $build = $false
@@ -137,7 +140,7 @@ try {
             $build = $LASTEXITCODE -eq 0
             if ($LASTEXITCODE -eq 2) { Say note "$($amd.Name) here has its own changes: kept as it is, and not rebuilt." }
             elseif (-not $build) { Say note "$($amd.Name) kept its earlier version (the new recipe could not be applied)." }
-        } elseif ($vendor -ne 'nvidia' -and -not $anyAmd -and $amd.Recipe -eq 'vodka-rdna' -and -not (Test-Path -LiteralPath $dir)) {
+        } elseif ($vendor -ne 'nvidia' -and -not $anyAmd -and $amd.Recipe -eq 'larpcity-amd' -and -not (Test-Path -LiteralPath $dir)) {
             Say step "Downloading $($amd.Name), the engine for AMD cards (open source, GPL-3.0)"
             powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'get-engine.ps1') -Recipe $amd.Recipe -EngineRoot $dir 2>&1 | ForEach-Object { "$_" }
             $build = $LASTEXITCODE -eq 0
@@ -150,7 +153,9 @@ try {
             if ($LASTEXITCODE -ne 0) { Say note "$($amd.Name) did not build: the earlier build stays." }
             $release = Join-Path $dir 'target\release'
             if ($amd.Runtimes.Count -and (Test-Path (Join-Path $release $amd.Exe))) {
-                & (Join-Path $dir 'scripts\get-runtimes.ps1') -Components $amd.Runtimes -Destination $release 2>&1 | ForEach-Object { "$_" }
+                $fetch = Join-Path $dir 'scripts\get-runtimes.ps1'
+                if (-not (Test-Path -LiteralPath $fetch)) { $fetch = Join-Path $PSScriptRoot 'get-runtimes.ps1' }
+                & $fetch -Components $amd.Runtimes -Destination $release 2>&1 | ForEach-Object { "$_" }
             }
         }
     }

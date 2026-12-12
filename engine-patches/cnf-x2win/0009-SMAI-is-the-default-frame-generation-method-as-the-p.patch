@@ -1,4 +1,4 @@
-From 08eb5e2f1aa84407b25a0bf83aab76ad9ac9339a Mon Sep 17 00:00:00 2001
+From 4dc245f7e2d9795f0baa60ffdbbb88b651caa07f Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 23:28:17 -0500
 Subject: [PATCH] SMAI is the default frame generation method, as the player
@@ -14,11 +14,11 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 5 insertions(+), 5 deletions(-)
 
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index dfcc9a66608d62a9fc2cc936c8a4d12902ad23b0..d810261c04c3c01df5bacb81b5dcc659ebf023b3 100644
+index 947175771b3a1de33ac28aff1593243384d6471b..c006c491a9c5553c1d3452e6aec327b6c9bffb4f 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
-@@ -96,7 +96,7 @@ impl Target {
-             Target::Reflex => Some("on"),
+@@ -125,7 +125,7 @@ impl Target {
+             Target::AntiLag2 => Some("off"),
              Target::FrameGeneration => Some("off"),
              Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
 -            Target::FrameGenMethod => Some("dlss"),

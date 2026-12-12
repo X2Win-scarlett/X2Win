@@ -1,4 +1,4 @@
-From e6837a5197b0e8e905c57efe7f662f9c58118337 Mon Sep 17 00:00:00 2001
+From d5b180d5d42da36a8976efa6207f004723076656 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 22:11:39 -0500
 Subject: [PATCH] CNF is "X2Win CNF" on its windows; DLSS frame generation
@@ -19,10 +19,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  4 files changed, 15 insertions(+), 17 deletions(-)
 
 diff --git a/apps/larp/build.rs b/apps/larp/build.rs
-index fabf1eb65ddac9d464a73a072e7fdf1059c83f3a..16fed538798714f5510900730b39c776f42a8bf6 100644
+index ae4f6edea10dd5d10108b8d9cb68c0ee69a746b8..6cac2a532ade8cd848e190aecc823378d1c86c5e 100644
 --- a/apps/larp/build.rs
 +++ b/apps/larp/build.rs
-@@ -158,15 +158,14 @@ fn icon() {
+@@ -160,15 +160,14 @@ fn icon() {
  }
  
  /// The program's name and version as Windows shows them (Task Manager, the file's Properties):
@@ -45,10 +45,10 @@ index fabf1eb65ddac9d464a73a072e7fdf1059c83f3a..16fed538798714f5510900730b39c776
      let mut parts = version.split(['.', '-']).map(|p| p.parse::<u16>().unwrap_or(0));
      let (a, b, c) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0));
 diff --git a/crates/larp-core/src/lib.rs b/crates/larp-core/src/lib.rs
-index ab0709a3f424695e211a59e3a4261155bca4301b..23e35da5910c3c77447667d7e107b81104821665 100644
+index 3445613950d331cccfac4f3585d9066abc4f9dae..b73a6c8ccbe14abcca6f8d703994659075a86cc6 100644
 --- a/crates/larp-core/src/lib.rs
 +++ b/crates/larp-core/src/lib.rs
-@@ -18,13 +18,10 @@ pub use config::Config;
+@@ -22,13 +22,10 @@ pub use config::Config;
  
  /// X2Win: the name the program shows on its windows (the title's, the layer's own) and in
  /// its version resource (`apps/larp/build.rs`). `LARP_PRODUCT_NAME` at build time, else
@@ -65,11 +65,11 @@ index ab0709a3f424695e211a59e3a4261155bca4301b..23e35da5910c3c77447667d7e107b811
  pub use policy::{PolicyError, ensure_outside_repo};
  
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index d810261c04c3c01df5bacb81b5dcc659ebf023b3..dfcc9a66608d62a9fc2cc936c8a4d12902ad23b0 100644
+index c006c491a9c5553c1d3452e6aec327b6c9bffb4f..947175771b3a1de33ac28aff1593243384d6471b 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
-@@ -96,7 +96,7 @@ impl Target {
-             Target::Reflex => Some("on"),
+@@ -125,7 +125,7 @@ impl Target {
+             Target::AntiLag2 => Some("off"),
              Target::FrameGeneration => Some("off"),
              Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
 -            Target::FrameGenMethod => Some("smai"),

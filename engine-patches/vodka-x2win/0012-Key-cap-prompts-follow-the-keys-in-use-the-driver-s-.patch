@@ -1,4 +1,4 @@
-From ac90a472d4c81bea350ab9d747f99dd475ce4883 Mon Sep 17 00:00:00 2001
+From 9fc33125e08146dfff0c0b48425ae5f860e7f8d2 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:28:35 -0500
 Subject: [PATCH] Key-cap prompts follow the keys in use: the driver's seat's
@@ -16,10 +16,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  3 files changed, 21 insertions(+), 5 deletions(-)
 
 diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
-index 2dee351bf5ff0de56036f32a22adcd4708b2b9ed..7cc94a8c99505e2619e94db4cd9798e50e546d36 100644
+index 1de3c78a328b1c395d6b8ce5c3ae3e52eb58e373..3dacd880a25f30f7b3610479d7ea1c5a76c9bcb7 100644
 --- a/apps/larp/src/run.rs
 +++ b/apps/larp/src/run.rs
-@@ -175,7 +175,7 @@ pub fn run(
+@@ -174,7 +174,7 @@ pub fn run(
              },
          };
          if mnk::enabled() {
@@ -75,10 +75,10 @@ index 01e0df2b73de73c7061682bde3c2833fdd21279e..0ff971de62bb8d787829ffa019cdbf67
      let mut asked = HashSet::new();
      let mut glyphs: HashMap<char, Glyph> = HashMap::new();
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
-index 72fe8cf66f8813fb0e041c1f6b48a6f9db9f6172..bb3959da9306e22327be1b67d0113935efcfa891 100644
+index a4adae75529f5a4022a161a4697aa7de19615c73..8cf7a869f1c739b1a50517e107e02089c0c1b6fe 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -1022,7 +1022,11 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+@@ -1152,7 +1152,11 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
      let Some(b) = load_bindings() else {
          return Vec::new();
      };

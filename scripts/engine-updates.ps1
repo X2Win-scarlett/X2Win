@@ -20,7 +20,8 @@ $root = Split-Path -Parent $PSScriptRoot
 $engines = @(
     [pscustomobject]@{ Recipe = 'vodka-x2win'; Dir = 'engines\vodka-x2win'; Follow = 'tag'; Pattern = '^v(\d+\.\d+\.\d+)$'
         Build = @('build', '--locked', '--release', '-p', 'larp'); Test = @('test', '--locked', '--release', '-p', 'larp-gpu', '--lib') }
-    [pscustomobject]@{ Recipe = 'cnf-x2win'; Dir = 'engines\cnf'; Follow = 'tag'; Pattern = '^v(\d+\.\d+\.\d+)$'
+    # X2Win CNF is on LarpCity's main (its release tags are branches off it, behind main).
+    [pscustomobject]@{ Recipe = 'cnf-x2win'; Dir = 'engines\cnf'; Follow = 'branch'; Pattern = '^(main)$'
         Build = @('build', '--locked', '--release', '-p', 'larp'); Test = @('test', '--locked', '--release', '-p', 'larp-gpu', '--lib') }
     [pscustomobject]@{ Recipe = 'larpcity-amd'; Dir = 'engines\larpcity-amd'; Follow = 'branch'; Pattern = '^release/amd-v(\d+\.\d+\.\d+)$'
         Build = @('build', '--locked', '--release', '-p', 'larp'); Test = @('test', '--locked', '--release', '-p', 'larp-gpu', '--lib') }

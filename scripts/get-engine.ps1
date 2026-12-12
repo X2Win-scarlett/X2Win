@@ -1,6 +1,6 @@
 # Downloads an engine's source for a recipe (engine-patches\<recipe>\manifest.json) into its folder:
 # a clone from the recipe's first host that has its pinned base commit (else this PC's safety copy,
-# scripts\save-sources.ps1), checked out at that commit, our verified patches applied
+# scripts\save-sources.ps1, else X2Win's own mirror of it on GitHub), checked out at that commit, our verified patches applied
 # (apply-engine-fixes.ps1; a recipe without patches is the upstream source as it is), the source
 # tree checked against the recipe's, and the recipe's extra source put beside it
 # (engine-extra.ps1: Vodka RDNA's replacement shaders). Nothing is built here.
@@ -27,12 +27,22 @@ New-Item -ItemType Directory -Force -Path $parent | Out-Null
 $sources = @($plan.sources)
 $saved = Join-Path $env:LOCALAPPDATA "x2win\sources\$($plan.bundle).bundle"
 if (Test-Path -LiteralPath $saved) { $sources += $saved }
+# Last: X2Win's own mirror of the pinned commit (scripts\push-engine-mirrors.ps1), for when every
+# upstream link is gone. Only that commit's history is fetched; the tree is still checked below.
+$mirror = 'https://github.com/X2Win-scarlett/X2Win'
+$sources += "mirror:$mirror"
 
 foreach ($src in $sources) {
     $pending = Join-Path $parent ('.' + $Recipe + '-fetch-' + [guid]::NewGuid().ToString('N'))
     try {
-        git @noLogin clone --quiet --no-checkout -- $src $pending
-        if ($LASTEXITCODE -ne 0) { throw 'clone failed' }
+        if ($src -like 'mirror:*') {
+            git init --quiet $pending
+            git @noLogin -C $pending fetch --quiet --no-tags $src.Substring(7) "refs/mirror/$($plan.bundle)/$($plan.base_commit):refs/heads/x2win-pinned"
+            if ($LASTEXITCODE -ne 0) { throw 'not in the mirror' }
+        } else {
+            git @noLogin clone --quiet --no-checkout -- $src $pending
+            if ($LASTEXITCODE -ne 0) { throw 'clone failed' }
+        }
         git -C $pending cat-file -e "$($plan.base_commit)^{commit}" 2>$null
         if ($LASTEXITCODE -ne 0) {
             git @noLogin -C $pending fetch --quiet origin $plan.base_commit
@@ -50,7 +60,7 @@ foreach ($src in $sources) {
         Write-Host "$($plan.name)'s source is in $dest (verified tree $($plan.result_tree.Substring(0, 10)))."
         exit 0
     } catch {
-        Write-Host "Could not get $($plan.name) from ${src}: $_; trying the next place."
+        Write-Host "Could not get $($plan.name) from $($src -replace '^mirror:', 'X2Win''s mirror '): $_; trying the next place."
     } finally {
         # Delete only the staging folder this attempt made.
         if (Test-Path -LiteralPath $pending) {

@@ -1,4 +1,4 @@
-From c1a85385524bb3488130779bdf54d4db619dd5cc Mon Sep 17 00:00:00 2001
+From 42ca907c849b288196c41080c654fd8aa168ca2f Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 10:20:50 -0500
 Subject: [PATCH] Ray tracing off: the opaque reflections' miss program runs
@@ -133,10 +133,10 @@ index 3a48a877fbd5038eb2938a7264d1dfc34d2e87bb..ee75761a4155cc3f97ec040ddb77f53c
      fn settings() {
          // CNF: unset is the default share; set but empty or 0 is off.
 diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
-index 61c16c182b11a1e45fd938b57d2c786df913b10f..56b992a8117f37a40ef646b87a89db311e259a58 100644
+index 696df705bccd9c55aa1d1d8f979208840160c02b..d8842a5c80b867469eaeed2c81dde0a7ab966310 100644
 --- a/crates/larp-gpu/src/draw.rs
 +++ b/crates/larp-gpu/src/draw.rs
-@@ -4519,8 +4519,8 @@ impl State {
+@@ -4552,8 +4552,8 @@ impl State {
              once!("dispatch: dropped, with a graphics pipeline");
              return;
          }
@@ -147,7 +147,7 @@ index 61c16c182b11a1e45fd938b57d2c786df913b10f..56b992a8117f37a40ef646b87a89db31
          if self.sky_miss_left_out(p) {
              Self::note_sky_miss_left_out();
              return;
-@@ -9020,17 +9020,29 @@ impl State {
+@@ -9109,17 +9109,29 @@ impl State {
      /// transparent layer's runs; water's are kept.
      ///
      /// With ray tracing on, a ray that reaches it missed for real: it runs. `LARP_RAYMISS_KEEP=1`
@@ -182,7 +182,7 @@ index 61c16c182b11a1e45fd938b57d2c786df913b10f..56b992a8117f37a40ef646b87a89db31
              })
      }
  
-@@ -9045,7 +9057,7 @@ impl State {
+@@ -9134,7 +9146,7 @@ impl State {
              Some(since) if now.duration_since(since).as_secs_f32() >= 10.0 => {
                  *last = Some(now);
                  tracing::info!(

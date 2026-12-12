@@ -1,4 +1,4 @@
-From d98cef3e30041f37efa4c128695de6ae01e1b19e Mon Sep 17 00:00:00 2001
+From 566d9dc5a0f8a6b31c060ec4117a00e4f750625d Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 03:33:55 -0500
 Subject: [PATCH] Logs: the key each prompt shows, and who holds a lock on a
@@ -105,10 +105,10 @@ index 426dc207bb55ccd0c82618e9c65e75594e4dc009..9adb795a7a9190f85fa06fecc3417871
  /// for the guards' lock and the journal's (microseconds), and the waits of
  /// 100 us or more.
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
-index dec8f8c3f3fc049d1a197aec11c7084b57d47466..f67267a7d29b228833278032a5225ec125135bd4 100644
+index 646c328aa83900521e5e6792653afd911fcbc21b..68a7e27b97ce749e70d719de10cc95ccf38207e3 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -1074,6 +1074,26 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
+@@ -1204,6 +1204,26 @@ pub fn bound_keys() -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
      }
  }
  
@@ -135,7 +135,7 @@ index dec8f8c3f3fc049d1a197aec11c7084b57d47466..f67267a7d29b228833278032a5225ec1
  fn bound_keys_of(b: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
      use larp_core::pad::PadControl as C;
      let dedup = |iter: Vec<u8>| -> Vec<u8> {
-@@ -1640,6 +1660,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+@@ -1777,6 +1797,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
          Some(wheel) if at_wheel => wheel,
          _ => b,
      };

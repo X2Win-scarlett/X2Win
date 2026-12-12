@@ -3,7 +3,10 @@
 Our commits on vodka (skuza-oss/vodka, a LarpCity fork, GPL-3.0), as patches.
 Setup and the updater build X2Win Vodka from them, the way they build X2Win CNF from `engine-patches\cnf-x2win`.
 
-- Base: `901ec6ca149c3440dbd732abfc98f64d00438ffe` of https://github.com/skuza-oss/vodka (vodka v0.5.4).
+- Base: `b41937665944205050d39aca516887a53b2796c9` of https://github.com/skuza-oss/vodka (VODKA v0.6.3).
+- The launcher points X2Win Vodka at its build's replacement shaders (`target\shader-replace`, as
+  `LARP_SHADER_REPLACE`): vodka looks for them two folders up from `vodka.exe`, which is `target` only
+  for a build with a target triple, and X2Win builds into `target\release`.
 - `manifest.json`: the base commit, every patch's SHA-256 and the exact source tree they make.
   `scripts\apply-engine-fixes.ps1 -Manifest engine-patches\vodka-x2win\manifest.json` checks all three.
 - Setup (NVIDIA cards): downloads vodka into `engines\vodka-x2win`, pins the base, applies the recipe, builds `vodka.exe`,

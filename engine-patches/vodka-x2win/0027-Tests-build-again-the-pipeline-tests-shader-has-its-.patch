@@ -1,4 +1,4 @@
-From abcb778f2542afc9da8b7207b02ccb51e1d726e2 Mon Sep 17 00:00:00 2001
+From 3c5a35978c71fac886023693090b8c53a1b8e550 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 02:45:04 -0500
 Subject: [PATCH] Tests build again: the pipeline tests' shader has its ambient
@@ -14,10 +14,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 1 insertion(+), 1 deletion(-)
 
 diff --git a/crates/larp-gpu/src/pipeline.rs b/crates/larp-gpu/src/pipeline.rs
-index ea39fe45e888ce1a141f06543d229ea8405523b0..3fe19540cbf13af6024f26cc5af21cf75dc3fa78 100644
+index 823c6c7af99731cb7c905c5d8672976b2759e2e2..b1cf7ff0f294f9fcf2ce70b8295b6e671ac30e2c 100644
 --- a/crates/larp-gpu/src/pipeline.rs
 +++ b/crates/larp-gpu/src/pipeline.rs
-@@ -1304,7 +1304,7 @@ mod shed_tests {
+@@ -1330,7 +1330,7 @@ mod shed_tests {
          let _ = translated.set(normal);
          let quad_lock = OnceLock::new();
          let _ = quad_lock.set(quad);

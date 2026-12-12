@@ -1,4 +1,4 @@
-From 741f40bae759dd9bc9fd6578cbb387471d894076 Mon Sep 17 00:00:00 2001
+From 3ace6f71fa76cdc75e9bbf8efe1f6e3141da72c7 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Wed, 9 Dec 2026 16:17:49 -0500
 Subject: [PATCH] Car menus take the on-foot keys; reflection estimate opt-in
@@ -68,10 +68,10 @@ index ee75761a4155cc3f97ec040ddb77f53cca9f3334..644d5227accc06517ca9da5bf9186caa
          assert!(!estimated_from(Some(OsStr::new(" 0 "))));
      }
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 15e802bbb9e9fad02a1edd8d5bc8d432c97d93ea..e3887627b02d508ffe150bddcfb287b60f1bd142 100644
+index 9e2c56e57201b5e6c1cc72ca7f8ba22a90ddf8cd..ad220a220fe839c6a1ec5ea04ef297902941044a 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -3499,6 +3499,25 @@ fn apply_flight_overrides(
+@@ -3972,6 +3972,25 @@ fn apply_flight_overrides(
      }
  }
  
@@ -97,7 +97,7 @@ index 15e802bbb9e9fad02a1edd8d5bc8d432c97d93ea..e3887627b02d508ffe150bddcfb287b6
  /// Of a key axis and a mouse axis, the one pushed further.
  fn stronger(key: f32, mouse: f32) -> f32 {
      if mouse.abs() > key.abs() { mouse } else { key }
-@@ -3609,6 +3628,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -4104,6 +4123,7 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
      MAP_OPEN_HINT.store(map_open, Ordering::Relaxed);
      LAST_MAP_POLL_US.store(super::now(), Ordering::Release);
      let wheel_open = crate::mousehook::refresh_radial_wheel_cache();
@@ -105,7 +105,7 @@ index 15e802bbb9e9fad02a1edd8d5bc8d432c97d93ea..e3887627b02d508ffe150bddcfb287b6
  
      let mb = polled_mouse_buttons(captured);
  
-@@ -3623,13 +3643,20 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -4118,13 +4138,20 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
      };
      // The driver's seat's own key set (X2Win, Darner's driving bindings): every key there
      // is that set's, and larp's keyboard driving keys stand aside.
@@ -129,10 +129,10 @@ index 15e802bbb9e9fad02a1edd8d5bc8d432c97d93ea..e3887627b02d508ffe150bddcfb287b6
      let flight_mouse = flying && captured && !map_open && FLIGHT_MOUSE.load(Ordering::Relaxed);
  
 diff --git a/crates/larp-hle/src/mousehook.rs b/crates/larp-hle/src/mousehook.rs
-index c643bc9eef0dae7d246e0efbdbb2e525f7e47998..d4fd6dcca631762048e884a35e4ce9fb9b5c7e2a 100644
+index 231e34e15474ff183f4ebc4c5db37ff67ea0714d..9cada0fba7661332b1eb78b609b79fc2bc8907d7 100644
 --- a/crates/larp-hle/src/mousehook.rs
 +++ b/crates/larp-hle/src/mousehook.rs
-@@ -292,6 +292,55 @@ unsafe fn hud_comp_visible(base: usize, entries: u64, count: usize, hash: u32) -
+@@ -293,6 +293,55 @@ unsafe fn hud_comp_visible(base: usize, entries: u64, count: usize, hash: u32) -
      false
  }
  

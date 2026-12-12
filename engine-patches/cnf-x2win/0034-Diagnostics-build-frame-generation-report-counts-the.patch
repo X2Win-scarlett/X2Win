@@ -1,4 +1,4 @@
-From ca898e150ef33fd93b72d970cce10c31998e33c6 Mon Sep 17 00:00:00 2001
+From d20c6e5ce53995edc6dee7b5b950c3db3dc847d1 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 05:24:50 -0500
 Subject: [PATCH] Diagnostics build: frame generation report counts the fifth
@@ -14,10 +14,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
-index 7939cdccbb3ef978bb4a5eef295ea6c47dbee220..4026667947dbb49cff50286ab55d390670eab10f 100644
+index 9d5393f5e6a4395b70b9900e79656db93a87960e..5d841a750c9c8feb773a9750ffc5029da9c1aa74 100644
 --- a/crates/larp-gpu/src/dlssfg.rs
 +++ b/crates/larp-gpu/src/dlssfg.rs
-@@ -3079,8 +3079,8 @@ pub(crate) fn report(frames: f64) {
+@@ -3885,8 +3885,8 @@ pub(crate) fn report(frames: f64) {
      }
      let take = |v: &AtomicU64| v.swap(0, Relaxed) as f64;
      let per_second = |v: f64| if seconds > 0.0 { v / seconds } else { 0.0 };

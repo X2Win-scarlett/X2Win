@@ -1,0 +1,12 @@
+{
+  "name": "LarpCity (NVIDIA)",
+  "sources": [
+    "https://git.larpcity.xyz/larpcity/larp",
+    "https://github.com/larpcity/larp"
+  ],
+  "bundle": "larp-nvidia",
+  "base_commit": "c04fc84d47e6b57e00a65b0fa3c8cc874aef0cbf",
+  "result_tree": "3a74bef2fa29586d4793177b0c86dc4941180b29",
+  "source_commit": "c04fc84d47e6b57e00a65b0fa3c8cc874aef0cbf",
+  "patches": []
+}

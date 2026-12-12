@@ -38,7 +38,7 @@ pub fn exe() -> Option<PathBuf> {
 pub fn dir_of(e: crate::engine::Engine) -> PathBuf {
     use crate::engine::Engine;
     match e {
-        Engine::Vodka | Engine::LarpAmd | Engine::VodkaRdna => crate::engine::nvidia_dir(e),
+        Engine::Vodka | Engine::LarpAmd | Engine::VodkaRdna | Engine::LarpNvidia => crate::engine::nvidia_dir(e),
         _ => dir(),
     }
 }

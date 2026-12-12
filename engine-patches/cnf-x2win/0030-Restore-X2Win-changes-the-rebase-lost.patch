@@ -1,0 +1,86 @@
+From b378c98310ba74af5fdcf07849a37591c896f49a Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 07:23:42 -0500
+Subject: [PATCH] Restore X2Win changes the rebase lost
+
+- The Suite's frame generation counts its pictures for the host and disarms
+  the midpoint pacer, as before.
+- An open radial wheel is never zoomed while aiming.
+- F10's key edits keep the driver's seat's own key set.
+- The settings warning names the frame generation and ray tracing values the
+  variables take.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/dlssfg.rs                  |  7 +++++++
+ crates/larp-hle/src/modules/gameinput/mouse.rs |  8 ++++++--
+ crates/larp-hle/src/settings.rs                | 12 ++++++------
+ 3 files changed, 19 insertions(+), 8 deletions(-)
+
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index 88d71efc381eb2ee173016798405562e1c602c0c..9d5393f5e6a4395b70b9900e79656db93a87960e 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -3358,6 +3358,13 @@ fn present_xfg(
+     p.anew = false;
+     RESETS.fetch_add(u64::from(reset), Relaxed);
+     GENERATED[generator.index()].fetch_add(plan.moments.len() as u64, Relaxed);
++    crate::host::frames_generated();
++    if midframe_on() {
++        // The midpoint pacer is for DLSS's order (a generated picture now, the title's last); the plan's pictures
++        // keep their own moments, so it is not armed here.
++        MIDFRAME_LISTS.store(0, Relaxed);
++        MIDFRAME_TARGET.store(0, Release);
++    }
+     // The first picture of the plan now, the others at their moments after it.
+     let as_shown = |which: Option<usize>| which.map_or(Shown::Kept, Shown::Generated);
+     let mut order = plan.shown.iter();
+diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
+index 5749bb6d3e6d2daf1007c150acc0d9ee280cac24..64738c84c963e7129b7dcfe2ac0853642fcd6086 100644
+--- a/crates/larp-hle/src/modules/gameinput/mouse.rs
++++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
+@@ -1691,7 +1691,10 @@ fn mutate_and_save(f: impl FnOnce(&mut LiveStore)) -> Result<PathBuf, String> {
+     let (path, text, loaded) = {
+         let mut guard = store().lock().unwrap_or_else(|e| e.into_inner());
+         f(&mut guard);
+-        guard.bindings = Arc::new(build_bindings(&guard.entries));
++        let mut bindings = build_bindings(&guard.entries);
++        // (X2Win: the driver's seat's own set is its own file's, kept through F10's edits.)
++        bindings.at_wheel = guard.bindings.at_wheel.clone();
++        guard.bindings = Arc::new(bindings);
+         sync_atomics(&guard);
+         (guard.path.clone(), guard.raw_text.clone(), guard.loaded_from_disk)
+     };
+@@ -4341,7 +4344,8 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+     // One notch a poll (`wheel_press`); not aiming, upstream's scroll (LB / RB in a radial
+     // wheel when `wheel_radial_panels` is on).
+     let wheel = wheel_press();
+-    let aiming = left_trigger > 0.5;
++    // An open radial wheel is never zoomed: its scroll steps the wheel.
++    let aiming = left_trigger > 0.5 && !wheel_open;
+     let zoom = wheel_buttons(if aiming { wheel } else { 0 }, aiming, super::now());
+     buttons |= if aiming {
+         zoom
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index bdd521801e8f261648c266cef1bf308388eb089a..2428d7712077c5790a02ad6959fab66262fa5723 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -466,12 +466,12 @@ fn env_values(s: &Setting) -> String {
+         Target::HudPlacement
+         | Target::HudScale
+         | Target::Reflex
+-        | Target::Fov(_)
+-        | Target::FrameGenMethod
+-        | Target::FrameGenTargetFps
+-        | Target::FrameGenLowLatency
+-        | Target::FrameGenAml
+-        | Target::RayTracing => names(),
++        | Target::Fov(_) => names(),
++        Target::FrameGenMethod => format!("{}, or its number", names()),
++        Target::FrameGenTargetFps => "off, or a number from 30 to 1000".to_owned(),
++        Target::FrameGenLowLatency | Target::FrameGenAml | Target::RayTracing => {
++            "on, off, 1, 0, true, false, yes, no".to_owned()
++        }
+         Target::AntiLag2 => format!("{}, or 0 or 1", names()),
+         Target::FrameGeneration => format!("{}, or 0 to 6", names()),
+         Target::OutputSize { .. } => {

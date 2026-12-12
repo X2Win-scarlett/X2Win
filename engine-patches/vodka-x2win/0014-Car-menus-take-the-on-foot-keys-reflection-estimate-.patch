@@ -1,4 +1,4 @@
-From b67b4cd12c6be21946366d192ff015f1459939d6 Mon Sep 17 00:00:00 2001
+From e7d1d21ee6166f127856748d0037e15fe10bd5d5 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:28:57 -0500
 Subject: [PATCH] Car menus take the on-foot keys; reflection estimate opt-in
@@ -22,10 +22,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 40 insertions(+)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mnk.rs b/crates/larp-hle/src/modules/gameinput/mnk.rs
-index bb3959da9306e22327be1b67d0113935efcfa891..4d82e3df3c570c61874c5aac0b0f68316ecc1c46 100644
+index 8cf7a869f1c739b1a50517e107e02089c0c1b6fe..e10002c9b152c412021151cefe442ec506186c16 100644
 --- a/crates/larp-hle/src/modules/gameinput/mnk.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mnk.rs
-@@ -1556,6 +1556,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+@@ -1693,6 +1693,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
      static START: OnceLock<Instant> = OnceLock::new();
      let ms = now.duration_since(*START.get_or_init(|| now)).as_millis() as u64;
      let wheel_key = wheel().poll(ms);
@@ -33,7 +33,7 @@ index bb3959da9306e22327be1b67d0113935efcfa891..4d82e3df3c570c61874c5aac0b0f6831
      // X2Win: the driver's seat's own key set (Darner's driving bindings). Nothing of this runs
      // without a `bindings-driving.ini`: vodka's path as it was.
      let full = b;
-@@ -1717,6 +1718,25 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
+@@ -1855,6 +1856,25 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<PadState> {
  }
  
  
@@ -60,10 +60,10 @@ index bb3959da9306e22327be1b67d0113935efcfa891..4d82e3df3c570c61874c5aac0b0f6831
  /// sample found: the prompts ([`bound_keys`]) show its keys.
  static AT_WHEEL: AtomicBool = AtomicBool::new(false);
 diff --git a/crates/larp-hle/src/mouselook.rs b/crates/larp-hle/src/mouselook.rs
-index b66f564cffac192bd8342d2d8e9b6f675da37fc7..1552762569c74558010f1a7325d6f9811eda4a42 100644
+index ce3d9ce31ec2be1467eaeb1041ef4e4c5a8de42b..ea5a55f1d2939e4c4a26daad31750aa3731bcad3 100644
 --- a/crates/larp-hle/src/mouselook.rs
 +++ b/crates/larp-hle/src/mouselook.rs
-@@ -766,6 +766,26 @@ pub fn phone_active() -> bool {
+@@ -909,6 +909,26 @@ pub fn phone_active() -> bool {
      }
  }
  

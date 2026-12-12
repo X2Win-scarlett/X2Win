@@ -1,4 +1,4 @@
-From 6acc7bdbaa986a53820b0308432d428c8c21da5f Mon Sep 17 00:00:00 2001
+From 2059f32f4d1029893e554c456d1dd2ea911613c0 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:18:28 -0500
 Subject: [PATCH] Ray tracing off switch: LARP_RAY_TRACING=off or ray_tracing =
@@ -22,7 +22,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  create mode 100644 crates/larp-gpu/src/rayswitch.rs
 
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index fa941d974571224c2de39165c425a78d2bb08459..cc5bc1611707e6f739ad1109a93f22a702336ea8 100644
+index 06221415f3ce376e737b6d769f35939c7dea106a..e0763d74c5a83e8b7efd3cc507f530e9491e1ee9 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
 @@ -57,6 +57,9 @@ pub enum Target {
@@ -169,10 +169,10 @@ index 53560a631303fddccce4bb6aca93af8db2934116..b3ff4b3ece7e5efb8c525dd794556f59
          match value.trim().to_ascii_lowercase().as_str() {
              "off" => {
 diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
-index 4887c1b6a8ac0678d92fc129faff9486d9f8aaac..79be4f35a09c94a1832cff18ce2b3ea3aa2aaf70 100644
+index 6ec46a373ff9021ada00a733f78293a54172b476..2bfdc6a815b80209b6dcffad28b3ff96c7b5ff2b 100644
 --- a/crates/larp-hle/src/settings.rs
 +++ b/crates/larp-hle/src/settings.rs
-@@ -219,7 +219,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
+@@ -222,7 +222,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
              "2" if s.target == Target::TextureDetail => Some(2.0),
              t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
          },
@@ -181,7 +181,7 @@ index 4887c1b6a8ac0678d92fc129faff9486d9f8aaac..79be4f35a09c94a1832cff18ce2b3ea3
              match text.trim().to_ascii_lowercase().as_str() {
                  "0" | "off" | "false" | "no" => Some(0.0),
                  "1" | "on" | "true" | "yes" => Some(1.0),
-@@ -269,6 +269,7 @@ fn ours(target: Target, value: Option<f64>) {
+@@ -272,6 +272,7 @@ fn ours(target: Target, value: Option<f64>) {
          Target::FrameGenerator => larp_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
          Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
          Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
@@ -189,7 +189,7 @@ index 4887c1b6a8ac0678d92fc129faff9486d9f8aaac..79be4f35a09c94a1832cff18ce2b3ea3
          // Read once, at the first translation; the aim vignette by `apps/larp` through
          // [`screen_effect_kept`].
          Target::ScreenEffect(effect) => {
-@@ -304,6 +305,7 @@ fn ours_status(target: Target) -> String {
+@@ -307,6 +308,7 @@ fn ours_status(target: Target) -> String {
          Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
          Target::DisplayMode => larp_gpu::display_mode_status(),
          Target::Hdr => larp_gpu::hdr::status(),
@@ -197,7 +197,7 @@ index 4887c1b6a8ac0678d92fc129faff9486d9f8aaac..79be4f35a09c94a1832cff18ce2b3ea3
          Target::CrowdDensity => crate::population::crowd_status(),
          Target::TrafficDensity => crate::population::traffic_status(),
          Target::FirstPerson
-@@ -634,6 +636,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
+@@ -637,6 +639,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
              | Target::FrameGenerator
              | Target::TextureDetail
              | Target::FirstPerson
@@ -205,7 +205,7 @@ index 4887c1b6a8ac0678d92fc129faff9486d9f8aaac..79be4f35a09c94a1832cff18ce2b3ea3
              | Target::ScreenEffect(_)
              | Target::DisplayMode
              | Target::Hdr
-@@ -670,6 +673,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
+@@ -673,6 +676,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
              | Target::FrameGenerator
              | Target::TextureDetail
              | Target::FirstPerson

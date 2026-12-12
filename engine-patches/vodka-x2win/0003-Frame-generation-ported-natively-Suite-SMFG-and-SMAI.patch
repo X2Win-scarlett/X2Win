@@ -1,4 +1,4 @@
-From a5e037eb13e810ff120e9c24fe15098887c1801c Mon Sep 17 00:00:00 2001
+From be9c06809da64c81f93ded82ba4496d5079cc4fc Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 22:22:22 -0500
 Subject: [PATCH] Frame generation ported natively: Suite, SMFG and SMAI
@@ -6437,10 +6437,10 @@ index 0000000000000000000000000000000000000000..7a858d9400e496e2d8e63bf01d9f8f52
 +    }
 +}
 diff --git a/crates/larp-hle/src/mouselook.rs b/crates/larp-hle/src/mouselook.rs
-index 74f27b9c164db11dd5c129ab38a8d0f038a3f8b3..49c2ced32cbfe73a61d9a9ce2013e6a642ecdd72 100644
+index 80cea76958fbc82c72c82f1cde3b40bb07adf611..e32e4a14ee3c9f808c19b1868cef3f22aa084be9 100644
 --- a/crates/larp-hle/src/mouselook.rs
 +++ b/crates/larp-hle/src/mouselook.rs
-@@ -661,6 +661,9 @@ fn raw_input(lparam: isize) {
+@@ -804,6 +804,9 @@ fn raw_input(lparam: isize) {
      if mouse.usFlags & MOUSE_MOVE_ABSOLUTE as u16 == 0 {
          if mouse.lLastX != 0 || mouse.lLastY != 0 {
              crate::vehicle::note_mouse_motion();

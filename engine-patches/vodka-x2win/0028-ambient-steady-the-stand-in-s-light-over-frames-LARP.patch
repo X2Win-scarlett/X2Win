@@ -1,0 +1,182 @@
+From 4f5266c6fbee7c64523eb15ee100235051fca233 Mon Sep 17 00:00:00 2001
+From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 05:50:50 -0500
+Subject: [PATCH] ambient: steady the stand-in's light over frames
+ (LARP_AMBIENT_STEADY)
+
+Each cell's light is a mean over a few frames (35% of this frame's by
+default) and cells and points stand at the middle depth of five texels,
+so DLSS jitter on edges no longer flips whole patches of the stand-in's
+light. LARP_AMBIENT_STEADY=0 restores the old behaviour.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/larp-gpu/src/ambient.rs | 99 +++++++++++++++++++++++++++++++---
+ 1 file changed, 93 insertions(+), 6 deletions(-)
+
+diff --git a/crates/larp-gpu/src/ambient.rs b/crates/larp-gpu/src/ambient.rs
+index 5353ad5d5b0f89526e1954004fb364be280cdd46..e2e077c776fa164caa49595f6754e38673aa49b0 100644
+--- a/crates/larp-gpu/src/ambient.rs
++++ b/crates/larp-gpu/src/ambient.rs
+@@ -300,6 +300,33 @@ fn hold() -> f32 {
+     })
+ }
+ 
++/// `LARP_AMBIENT_STEADY=<share>` (X2Win, 2026-12-12; unset: 0.35, on; `0` or `off`: off, as
++/// before): the share of this frame's light a cell of the estimate takes, the rest its own
++/// mean of the frames before, and cells and points placed at the middle depth of five texels
++/// instead of one (the shader's `STEADY`). Against the stand-in's flicker in shading, shadows
++/// and room light with the upscaler's jitter.
++fn steady() -> f32 {
++    static STEADY: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
++    *STEADY.get_or_init(|| {
++        let share = steady_from(std::env::var("LARP_AMBIENT_STEADY").ok().as_deref());
++        tracing::info!(share, "the stand-in's light is steadied over frames (LARP_AMBIENT_STEADY; 0: off)");
++        share
++    })
++}
++
++/// [`steady`] from its setting: a share from 0.05 to 1, 0 for off, 0.35 when unset or unreadable.
++fn steady_from(set: Option<&str>) -> f32 {
++    match set.map(str::trim) {
++        None | Some("") => 0.35,
++        Some("off" | "OFF" | "Off") => 0.0,
++        Some(v) => match v.parse::<f32>() {
++            Ok(s) if s.is_finite() && s <= 0.0 => 0.0,
++            Ok(s) if s.is_finite() => s.clamp(0.05, 1.0),
++            _ => 0.35,
++        },
++    }
++}
++
+ fn bounds() -> (f32, f32) {
+     match band_now() {
+         Some(band) => bounds_of(Some(band), rays_found()),
+@@ -510,6 +537,39 @@ float3 seen(int2 p, float2 size) {
+     return float3(ndc.x * tan_y * size.x / size.y * z, -ndc.y * tan_y * z, z);
+ }
+ 
++// X2Win (`LARP_AMBIENT_STEADY`, 2026-12-12): the share of this frame's light a cell takes (the
++// rest its own from the frames before), 0 for off. The cells' light is 25 single texels of the
++// frame before and each cell and point stands where one depth texel says: with the upscaler's
++// jitter a texel on an edge flips between the near and the far surface from frame to frame,
++// and whole patches of the stand-in's light flickered with it (shading, shadows and the light
++// in rooms). With it on, a cell's light is a mean over a few frames and a cell or point stands
++// at the middle depth of five texels around its centre.
++#ifndef STEADY
++#define STEADY 0.0
++#endif
++
++// The point seen around `centre` (texels): the one of five, `spread` texels apart, at the middle
++// depth, so one texel on an edge does not move it ([`STEADY`]); without it, the centre's.
++float3 seen_steady(float2 centre, float2 spread, float2 size) {
++    if (STEADY <= 0.0) return seen(int2(centre), size);
++    float3 q[5];
++    q[0] = seen(int2(centre), size);
++    q[1] = seen(int2(centre + float2(-spread.x, 0.0)), size);
++    q[2] = seen(int2(centre + float2(spread.x, 0.0)), size);
++    q[3] = seen(int2(centre + float2(0.0, -spread.y)), size);
++    q[4] = seen(int2(centre + float2(0.0, spread.y)), size);
++    float3 middle = q[0];
++    [unroll] for (int i = 0; i < 5; i++) {
++        int under = 0, same = 0;
++        [unroll] for (int j = 0; j < 5; j++) {
++            under += q[j].z < q[i].z ? 1 : 0;
++            same += q[j].z == q[i].z ? 1 : 0;
++        }
++        if (under <= 2 && under + same > 2) middle = q[i];
++    }
++    return middle;
++}
++
+ #ifdef KEEP
+ RWTexture2D<float3> radiance : register(u0);
+ [RootSignature(RS)]
+@@ -528,7 +588,12 @@ void keep(uint3 at : SV_DispatchThreadID) {
+         float4 share = cells[SHARES + (at.y * CX + at.x) * 25 + y * 5 + x];
+         sum += once > 0.0 && share.y > 0.0 ? c * saturate(share.x) : c;
+     }
+-    cells[at.y * CX + at.x] = float4(sum / 25.0, 1.0);
++    float3 now = sum / 25.0;
++    // A mean over a few frames ([`STEADY`]): what the cell held, where it held light.
++    float4 was = cells[at.y * CX + at.x];
++    if (STEADY > 0.0 && STEADY < 1.0 && was.a > 0.0 && !any(isnan(was.rgb)) && !any(isinf(was.rgb)))
++        now = lerp(max(was.rgb, 0.0), now, STEADY);
++    cells[at.y * CX + at.x] = float4(now, 1.0);
+ }
+ [RootSignature(RS)]
+ [numthreads(1, 1, 1)]
+@@ -547,7 +612,8 @@ void mean() {
+ [numthreads(8, 4, 1)]
+ void place(uint3 at : SV_DispatchThreadID) {
+     float2 size = float2(width, height);
+-    float3 p = seen(int2((float2(at.xy) + 0.5) * size / float2(CX, CY)), size);
++    float2 cell = size / float2(CX, CY);
++    float3 p = seen_steady((float2(at.xy) + 0.5) * cell, cell * 0.25, size);
+     cells[CELLS + 1 + at.y * CX + at.x] = float4(p, p.z * p.z);
+ }
+ #endif
+@@ -559,7 +625,8 @@ void gather(uint3 at : SV_DispatchThreadID) {
+     // The CPU can record a keep ahead of a gather that executes first.
+     if (cells[CELLS].a == 0.0) return;
+     float2 size = float2(width, height);
+-    float3 p = seen(int2((float2(at.xy) + 0.5) * size / float2(PX, PY)), size);
++    float2 stride = size / float2(PX, PY);
++    float3 p = seen_steady((float2(at.xy) + 0.5) * stride, stride * 0.25, size);
+     float r2 = 0.25 + 0.0025 * p.z * p.z;
+     float whole = 0;
+     float3 toward = 0, light = 0, red = 0, green = 0, blue = 0;
+@@ -659,7 +726,8 @@ void reflect_light(uint3 at : SV_DispatchThreadID) {
+     float sum = 0;
+     for (int k = 0; k < 4; k++) {
+         int2 q = clamp(g0 + int2(k & 1, k >> 1), int2(0, 0), int2(PX, PY) - 1);
+-        float z = seen(int2((float2(q) + 0.5) * size / float2(PX, PY)), size).z;
++        // The depth its point stands at (`gather`'s).
++        float z = seen_steady((float2(q) + 0.5) * size / float2(PX, PY), size / float2(PX, PY) * 0.25, size).z;
+         float2 b = float2(k & 1 ? f.x : 1 - f.x, k >> 1 ? f.y : 1 - f.y);
+         float wgt = (b.x * b.y + 1e-3) / (0.02 + abs(z - c.z) / c.z);
+         uint at0 = (q.y * PX + q.x) * 3;
+@@ -776,7 +844,8 @@ void raise(uint3 at : SV_DispatchThreadID) {
+     float sum = 0;
+     for (int k = 0; k < 4; k++) {
+         int2 q = clamp(g0 + int2(k & 1, k >> 1), int2(0, 0), int2(PX, PY) - 1);
+-        float z = seen(int2((float2(q) + 0.5) * size / float2(PX, PY)), size).z;
++        // The depth its point stands at (`gather`'s).
++        float z = seen_steady((float2(q) + 0.5) * size / float2(PX, PY), size / float2(PX, PY) * 0.25, size).z;
+         float2 b = float2(k & 1 ? f.x : 1 - f.x, k >> 1 ? f.y : 1 - f.y);
+         float w = (b.x * b.y + 1e-3) / (0.02 + abs(z - c.z) / c.z);
+         uint at0 = (q.y * PX + q.x) * 3;
+@@ -883,7 +952,11 @@ unsafe impl Sync for Pass {}
+ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -> windows::core::Result<Pass> {
+     let mut root: Option<ID3D12RootSignature> = None;
+     let mut pipeline = |part: &str, entry| -> windows::core::Result<ID3D12PipelineState> {
+-        let code = crate::host::compile(&format!("#define {part}\n#define HOLD {:?}\n{SOURCE}", hold()), entry, s!("cs_5_1"))?;
++        let code = crate::host::compile(
++            &format!("#define {part}\n#define HOLD {:?}\n#define STEADY {:?}\n{SOURCE}", hold(), steady()),
++            entry,
++            s!("cs_5_1"),
++        )?;
+         // SAFETY: the root signature is inside the shader; plain creations.
+         unsafe {
+             if root.is_none() {
+@@ -1605,6 +1678,20 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn steady_is_on_by_default_and_off_at_zero() {
++        assert_eq!(steady_from(None), 0.35);
++        assert_eq!(steady_from(Some(" ")), 0.35);
++        assert_eq!(steady_from(Some("0")), 0.0);
++        assert_eq!(steady_from(Some("off")), 0.0);
++        assert_eq!(steady_from(Some("0.5")), 0.5);
++        assert_eq!(steady_from(Some("0.01")), 0.05);
++        assert_eq!(steady_from(Some("7")), 1.0);
++        assert_eq!(steady_from(Some("nan")), 0.35);
++        assert_eq!(steady_from(Some("x")), 0.35);
++        assert!(SOURCE.contains("seen_steady") && SOURCE.contains("#ifndef STEADY"));
++    }
++
+     #[test]
+     fn raymiss_estimated_is_off_unless_one() {
+         use std::ffi::OsStr;

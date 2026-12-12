@@ -1,4 +1,4 @@
-From a145747b1c8455e69c2b7a5710f4f60727e77596 Mon Sep 17 00:00:00 2001
+From e03286adb64a3c7d324b340f8f379d8b7d20c8f8 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 01:22:39 -0500
 Subject: [PATCH] Scroll wheel zooms scopes and binoculars while aiming
@@ -9,14 +9,14 @@ is held (aiming), each wheel notch now holds up (in) or down (out) for
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- .../larp-hle/src/modules/gameinput/mouse.rs   | 52 +++++++++++++++++--
- 1 file changed, 49 insertions(+), 3 deletions(-)
+ .../larp-hle/src/modules/gameinput/mouse.rs   | 54 +++++++++++++++++--
+ 1 file changed, 51 insertions(+), 3 deletions(-)
 
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 2653660533daf363c26c8d53efdba67958d3b7d1..1e9636a63eb562b802346afb94ce95f5e56001b7 100644
+index 515b64b56b0a9eeb4cdda89c6747650556b31fe3..2b1233cf21b77ee24f33cd64549febd913f9fb06 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -2148,6 +2148,29 @@ fn latch_held_keys(keys: &[KeyState], full: &Bindings, at_wheel: bool, in_seat:
+@@ -2473,6 +2473,29 @@ fn latch_held_keys(keys: &[KeyState], full: &Bindings, at_wheel: bool, in_seat:
      out
  }
  
@@ -46,7 +46,7 @@ index 2653660533daf363c26c8d53efdba67958d3b7d1..1e9636a63eb562b802346afb94ce95f5
  fn bound_keys_of(cfg: &Bindings) -> Vec<(larp_core::pad::PadControl, Vec<u8>)> {
      use larp_core::pad::PadControl as C;
      // Virtual keys of the mouse buttons, as `prompts::key_label` names them.
-@@ -3753,9 +3776,6 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -4248,9 +4271,6 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
          eval_buttons(&cfg, keys, mb, driving, cinematic, direct_active)
      };
  
@@ -56,25 +56,27 @@ index 2653660533daf363c26c8d53efdba67958d3b7d1..1e9636a63eb562b802346afb94ce95f5
      // Triggers: a mouse-button bind (e.g. `rt = Mouse4`) is read from the
      // mouse buttons; the hard LMB/RMB claims only stand while that trigger
      // is not itself bound to a mouse button and, in the pilot's seat, while no
-@@ -3798,6 +3818,17 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -4295,6 +4315,19 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
          );
      }
  
 +    // The scroll wheel: the D-pad's left / right (weapons, stations), and while aiming its
 +    // up / down held a moment per notch, the scope's and the binoculars' zoom.
-+    // With `wheel_radial_panels` on (upstream #5304, off by default), an open radial wheel's
-+    // panels step with LB / RB instead ([`wheel_scroll_buttons`]); an open wheel is never zoomed.
++    // One notch a poll (`wheel_press`); not aiming, upstream's scroll (LB / RB in a radial
++    // wheel when `wheel_radial_panels` is on).
 +    let wheel = wheel_press();
-+    let aiming = left_trigger > 0.5 && !wheel_open;
-+    buttons |= wheel_buttons(if aiming { wheel } else { 0 }, aiming, super::now());
-+    if !aiming {
-+        buttons |= wheel_scroll_buttons(wheel, wheel_open, WHEEL_RADIAL_PANELS.load(Ordering::Relaxed));
-+    }
++    let aiming = left_trigger > 0.5;
++    let zoom = wheel_buttons(if aiming { wheel } else { 0 }, aiming, super::now());
++    buttons |= if aiming {
++        zoom
++    } else {
++        wheel_scroll_buttons(wheel, wheel_open, WHEEL_RADIAL_PANELS.load(Ordering::Relaxed))
++    };
 +
      // The world map's clicks (`crate::mapmouse`): short presses of A, B, X,
      // LB, RB and the triggers.
      let map = crate::mapmouse::pad();
-@@ -3959,6 +3990,21 @@ pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
+@@ -4397,6 +4430,21 @@ pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
  mod tests {
      use super::*;
  
@@ -95,4 +97,4 @@ index 2653660533daf363c26c8d53efdba67958d3b7d1..1e9636a63eb562b802346afb94ce95f5
 +
      #[test]
      fn a_key_held_across_a_set_change_keeps_its_control() {
-         let _guard = test_lock();
+         let ks = |vks: &[u8]| -> Vec<KeyState> {

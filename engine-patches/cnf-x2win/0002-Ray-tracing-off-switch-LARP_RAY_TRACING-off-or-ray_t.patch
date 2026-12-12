@@ -1,4 +1,4 @@
-From a3559c61a3733b57009d461a1635488c4b2732e3 Mon Sep 17 00:00:00 2001
+From 3c3da10143a76cd6c9693ff5b68ca6027c6104f1 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Tue, 8 Dec 2026 00:55:42 -0500
 Subject: [PATCH] Ray tracing off switch: LARP_RAY_TRACING=off or ray_tracing =
@@ -15,15 +15,15 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  crates/larp-gpu/src/lib.rs       |  1 +
  crates/larp-gpu/src/rayswitch.rs | 64 ++++++++++++++++++++++++++++++++
  crates/larp-gpu/src/rt.rs        | 17 +++++++++
- crates/larp-hle/src/settings.rs  |  6 ++-
- 5 files changed, 102 insertions(+), 1 deletion(-)
+ crates/larp-hle/src/settings.rs  |  7 +++-
+ 5 files changed, 103 insertions(+), 1 deletion(-)
  create mode 100644 crates/larp-gpu/src/rayswitch.rs
 
 diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
-index b9eb477c4e8370be0710d5ec0062d303934b42e0..76f060b7aa6859b5ab4ba9ceac6f2692e4a58152 100644
+index 789fddd349f9e99d4d8a2df533e96bd6ae045366..85c35e71c38df7825f1b72abccd45a80108bb8c1 100644
 --- a/crates/larp-game/src/settings.rs
 +++ b/crates/larp-game/src/settings.rs
-@@ -54,6 +54,9 @@ pub enum Target {
+@@ -64,6 +64,9 @@ pub enum Target {
      /// Opt-in NVAPI CPU-Visible VRAM (CVV) for NVIDIA GPUs with Resizable BAR /
      /// expanded BAR1 (> 256 MiB) when D3D12 `GPU_UPLOAD` is unavailable: 0 off, 1 on.
      NvapiCvv,
@@ -33,23 +33,23 @@ index b9eb477c4e8370be0710d5ec0062d303934b42e0..76f060b7aa6859b5ab4ba9ceac6f2692
      /// The title's first-person view (`larp_hle::firstperson`): 0 off,
      /// 1 on.
      FirstPerson,
-@@ -84,6 +87,7 @@ impl Target {
+@@ -113,6 +116,7 @@ impl Target {
              Target::FrameGenerator => Some("DLSS where the card has it, else FSR"),
              Target::TextureDetail => Some("full"),
              Target::NvapiCvv => Some("off"),
 +            Target::RayTracing => Some("on"),
              Target::Language => Some("auto"),
              Target::FirstPerson => Some("off"),
-         }
-@@ -105,6 +109,7 @@ impl Target {
-             | Target::FrameGenerator
+             Target::Vignette | Target::FilmGrain | Target::LensFlares => Some("on"),
+@@ -142,6 +146,7 @@ impl Target {
              | Target::TextureDetail
+             | Target::WeatherFix
              | Target::NvapiCvv
 +            | Target::RayTracing
              | Target::FirstPerson
-             | Target::Language => false,
-         }
-@@ -469,6 +474,16 @@ pub const SETTINGS: &[Setting] = &[
+             | Target::Vignette
+             | Target::FilmGrain
+@@ -619,6 +624,16 @@ pub const SETTINGS: &[Setting] = &[
          when: When::Start("host GPU upload buffers are chosen once at device startup"),
          env: Some("LARP_CVV"),
      },
@@ -67,17 +67,17 @@ index b9eb477c4e8370be0710d5ec0062d303934b42e0..76f060b7aa6859b5ab4ba9ceac6f2692
          key: "first_person",
          page: Page::Picture,
 diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
-index 9ce83096c9e09c4c3d660ea12c07ae4bf0a191d6..4db725a11bf6c9eb6f894058db1d0d91a0bf86cf 100644
+index ef355eff00fb4cee99bf298b725f11caf94feb97..d08d6aaaa490cc8c52042bbf8cccc7a4e52dccf9 100644
 --- a/crates/larp-gpu/src/lib.rs
 +++ b/crates/larp-gpu/src/lib.rs
-@@ -112,6 +112,7 @@ pub mod resource;
+@@ -134,6 +134,7 @@ pub mod resource;
  pub mod root;
  pub mod rootsize;
  mod rt;
 +pub mod rayswitch;
  mod sampler;
+ mod sessionwatch;
  pub mod shader_cache;
- pub mod shader_replace;
 diff --git a/crates/larp-gpu/src/rayswitch.rs b/crates/larp-gpu/src/rayswitch.rs
 new file mode 100644
 index 0000000000000000000000000000000000000000..5ee38bdb215c79678249a722197afdbb4e9d89e5
@@ -149,7 +149,7 @@ index 0000000000000000000000000000000000000000..5ee38bdb215c79678249a722197afdbb
 +    }
 +}
 diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
-index 3d28bd01af5250ec53de3aa872e34e8b8150384f..37b82e515021ee86a61b5dbccf11f5b880dec156 100644
+index ce3dc974bbfa682104fdccfb173d82d5b194db9b..f4b9a2acde70727eecf666bfc6b61aaa75db9a3a 100644
 --- a/crates/larp-gpu/src/rt.rs
 +++ b/crates/larp-gpu/src/rt.rs
 @@ -2105,6 +2105,9 @@ struct Job {
@@ -182,7 +182,7 @@ index 3d28bd01af5250ec53de3aa872e34e8b8150384f..37b82e515021ee86a61b5dbccf11f5b8
      const COMPACT: u32 = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_COMPACT.0 as u32;
      C[C_CALL_COPIES].fetch_add(1, Ordering::Relaxed);
      if mode != COMPACT && mode != D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_CLONE.0 as u32 {
-@@ -2722,6 +2731,14 @@ pub(crate) fn prebuild(inputs: u64, stream: u64) -> Option<[u64; 3]> {
+@@ -2724,6 +2733,14 @@ pub(crate) fn prebuild(inputs: u64, stream: u64) -> Option<[u64; 3]> {
          C[C_PREBUILD_CONSOLE].fetch_add(1, Ordering::Relaxed);
          return None;
      };
@@ -198,47 +198,48 @@ index 3d28bd01af5250ec53de3aa872e34e8b8150384f..37b82e515021ee86a61b5dbccf11f5b8
          C[C_PREBUILD_STREAM].fetch_add(1, Ordering::Relaxed);
          static SAID: std::sync::Once = std::sync::Once::new();
 diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
-index c2d02d63c68ba962580ed8277144a0d4375c25cf..df3dd4b8d4750e86a51e65792211c799b24291e3 100644
+index f800f442be34855feab3b426837ba571479abd58..caa4cc06c508e0dc76f505f68c289cb94a77f5fd 100644
 --- a/crates/larp-hle/src/settings.rs
 +++ b/crates/larp-hle/src/settings.rs
-@@ -338,7 +338,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
-             "2" if s.target == Target::TextureDetail => Some(2.0),
-             t => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(t)).map(|c| c.value),
-         },
--        Target::NvapiCvv => match text.trim().to_ascii_lowercase().as_str() {
-+        Target::NvapiCvv | Target::RayTracing => match text.trim().to_ascii_lowercase().as_str() {
-             "0" | "off" | "false" | "no" => Some(0.0),
-             "1" | "on" | "true" | "yes" => Some(1.0),
-             _ => None,
-@@ -421,6 +421,7 @@ fn ours(target: Target, value: Option<f64>) {
+@@ -390,7 +390,8 @@ fn env_with(
+         | Target::Vignette
+         | Target::FilmGrain
+         | Target::LensFlares
+-        | Target::WeatherFix => switch_value(&text),
++        | Target::WeatherFix
++        | Target::RayTracing => switch_value(&text),
+         // Nits, any number of the variable's range (`larp_gpu::hdr`).
+         Target::HdrPaperWhite => nits_value(&text, 80.0, 500.0),
+         Target::HdrPeakNits => nits_value(&text, 200.0, 10_000.0),
+@@ -500,6 +501,7 @@ fn ours(target: Target, value: Option<f64>) {
          Target::FrameGenerator => larp_gpu::dlssfg::ask_generator(value.map(|v| v as u32)),
          Target::TextureDetail => larp_gpu::cardmem::ask_texture_drop(value.unwrap_or(0.0) as u32),
          Target::NvapiCvv => larp_gpu::nvapi::ask(value.is_some_and(|v| v >= 0.5)),
 +        Target::RayTracing => larp_gpu::rayswitch::ask_off(value.is_some_and(|v| v < 0.5)),
          Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
-         Target::Language => {
-             const LANG_TAGS: [&str; 11] =
-@@ -477,6 +478,7 @@ fn ours_status(target: Target) -> String {
-         Target::FrameGenerator => larp_gpu::dlssfg::status(),
+         Target::Vignette => crate::screenfx::set(crate::screenfx::Effect::Vignette, value == Some(0.0)),
+         Target::FilmGrain => crate::screenfx::set(crate::screenfx::Effect::FilmGrain, value == Some(0.0)),
+@@ -565,6 +567,7 @@ fn ours_status(target: Target) -> String {
          Target::TextureDetail => larp_gpu::cardmem::texture_drop_status(),
          Target::NvapiCvv => larp_gpu::nvapi::status(),
+         Target::WeatherFix => crate::weather::status(),
 +        Target::RayTracing => larp_gpu::rayswitch::status(),
-         Target::Language | Target::FirstPerson | Target::Field { .. } | Target::OutputSize { .. } => String::new(),
-     }
- }
-@@ -1049,6 +1051,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
-             | Target::FrameGenerator
+         Target::Language
+         | Target::FirstPerson
+         | Target::Vignette
+@@ -1154,6 +1157,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
              | Target::TextureDetail
+             | Target::WeatherFix
              | Target::NvapiCvv
 +            | Target::RayTracing
              | Target::FirstPerson
-             | Target::Language => None,
-         }
-@@ -1095,6 +1098,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
-             | Target::FrameGenerator
+             | Target::Vignette
+             | Target::FilmGrain
+@@ -1209,6 +1213,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
              | Target::TextureDetail
+             | Target::WeatherFix
              | Target::NvapiCvv
 +            | Target::RayTracing
              | Target::FirstPerson
-             | Target::Language => {}
-         }
+             | Target::Vignette
+             | Target::FilmGrain

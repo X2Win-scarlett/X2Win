@@ -1,4 +1,4 @@
-From a63d36f7af129d78149284b6b24b912adfcafe8f Mon Sep 17 00:00:00 2001
+From 8c4c5dd5be07e7914572d879a1b793fd250c5f33 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Thu, 10 Dec 2026 19:44:27 -0500
 Subject: [PATCH] Log a long landing whole, not only its first part
@@ -14,10 +14,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  1 file changed, 16 insertions(+), 1 deletion(-)
 
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index 0bc2c60505bf601b7d0378daf8bc2d601f4a7e53..00bf839b25e515a4ea93316d46b830ba55d0f247 100644
+index b6802e4344632c36c80ad190cbcbc19a8c52830c..6a99a286d03922a3ee55f6635d1f65fffbaa7ee3 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -9353,6 +9353,9 @@ impl Host {
+@@ -9359,6 +9359,9 @@ impl Host {
          // In the order given: what tells the title the card is done.
          let mut last = 0;
          let mut landed = Vec::new();
@@ -27,7 +27,7 @@ index 0bc2c60505bf601b7d0378daf8bc2d601f4a7e53..00bf839b25e515a4ea93316d46b830ba
          for item in items {
              match item {
                  Late::Run(mut flight) => {
-@@ -9372,6 +9375,7 @@ impl Host {
+@@ -9378,6 +9381,7 @@ impl Host {
                  Late::Signal(fence, value) => crate::fence::set(fence as crate::object::This, value),
              }
          }
@@ -35,7 +35,7 @@ index 0bc2c60505bf601b7d0378daf8bc2d601f4a7e53..00bf839b25e515a4ea93316d46b830ba
          if last > 0 {
              FINISHED.store(last, Ordering::Release);
              presents_landed(last);
-@@ -9439,7 +9443,18 @@ impl Host {
+@@ -9445,7 +9449,18 @@ impl Host {
          if last > 0 {
              bury(last);
          }

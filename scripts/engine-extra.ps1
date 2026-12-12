@@ -37,6 +37,11 @@ if ($LASTEXITCODE -ne 0) {
     if ($LASTEXITCODE -ne 0 -and (Test-Path -LiteralPath $saved)) {
         git -C $engine fetch --quiet --no-tags $saved 'refs/*:refs/x2win-extra/*'
     }
+    # Then X2Win's own mirror of that commit (scripts\push-engine-mirrors.ps1).
+    git -C $engine cat-file -e "$($extra.commit)^{commit}" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        git @noLogin -C $engine fetch --quiet --no-tags 'https://github.com/X2Win-scarlett/X2Win' "refs/mirror/$($extra.bundle)/$($extra.commit):refs/x2win-extra/mirror"
+    }
     git -C $engine cat-file -e "$($extra.commit)^{commit}" 2>$null
     if ($LASTEXITCODE -ne 0) { Write-Host "$($extra.path) at $($extra.commit.Substring(0, 10)) could not be downloaded."; exit 1 }
 }

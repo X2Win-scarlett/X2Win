@@ -1,4 +1,4 @@
-From c444de568fac499f1d8943838383f5c5842b91cd Mon Sep 17 00:00:00 2001
+From ff647bd84c6cbf7a7dbfc01954e769a8fe32dfb6 Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 03:28:46 -0500
 Subject: [PATCH] PC keys: H headlights, G quick throw, X shoulder, Ctrl dive,
@@ -31,18 +31,18 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  apps/larp/src/run.rs                          |    3 +
  crates/larp-hle/src/lib.rs                    |    1 +
- .../larp-hle/src/modules/gameinput/mouse.rs   |  407 ++++-
+ .../larp-hle/src/modules/gameinput/mouse.rs   |  415 ++++-
  crates/larp-hle/src/pckeys.rs                 | 1622 +++++++++++++++++
  docs/controls-and-input.md                    |    6 +
  docs/controls.example.ini                     |   14 +
- 6 files changed, 2052 insertions(+), 1 deletion(-)
+ 6 files changed, 2055 insertions(+), 6 deletions(-)
  create mode 100644 crates/larp-hle/src/pckeys.rs
 
 diff --git a/apps/larp/src/run.rs b/apps/larp/src/run.rs
-index 98c1378edf1f6cc963644b6900ae9105ba9e0518..5e35ea0de05bda6d6f0b0639fd8a222d2f55ab48 100644
+index 50ab931a5dc017d26b06b1af332a6e7686122ed2..1ca972c40c9203fad94444bfd365126a9f9c990e 100644
 --- a/apps/larp/src/run.rs
 +++ b/apps/larp/src/run.rs
-@@ -295,6 +295,9 @@ pub fn run(
+@@ -326,6 +326,9 @@ pub fn run(
      // Keyboard driving and the vehicle camera auto-center switch (both opt-in).
      // SAFETY: the mapped title image; no title thread runs yet.
      unsafe { larp_hle::vehicle::install(&hash, image.base()) };
@@ -53,19 +53,19 @@ index 98c1378edf1f6cc963644b6900ae9105ba9e0518..5e35ea0de05bda6d6f0b0639fd8a222d
          host: resolver.host.clone(),
          title_dir: title_dir.to_owned(),
 diff --git a/crates/larp-hle/src/lib.rs b/crates/larp-hle/src/lib.rs
-index 5d2b46886e42e3c5f4c0cb289f4d0424a53196aa..bfc1088f18dc30ceead631e7f1c2a0954c8e969f 100644
+index 4648ead85245296973e3f817540dc8505e4d9582..099f81fe56afd12b940b657813816b5f3c5b5e5c 100644
 --- a/crates/larp-hle/src/lib.rs
 +++ b/crates/larp-hle/src/lib.rs
-@@ -38,6 +38,7 @@ pub mod rainrange;
- pub mod runtime;
+@@ -64,6 +64,7 @@ pub mod runtime;
  pub mod mapmouse;
  pub mod memcheck;
+ pub mod scriptevents;
 +pub mod pckeys;
  pub mod settings;
+ pub mod weather;
  pub mod spatial_fallback;
- pub mod vehicle;
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index fb1e573abfefee122da9441f8ef97a90c2127cb4..e02a5f38de93657550b729ed5e3b75eb26804dcb 100644
+index 59f1698cc1de48ffa87f07de3d8ec146ec8399c3..d23fa5d482cac0ce96f872de2de313e6442f9dad 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
 @@ -28,6 +28,7 @@ use super::{
@@ -74,12 +74,12 @@ index fb1e573abfefee122da9441f8ef97a90c2127cb4..e02a5f38de93657550b729ed5e3b75eb
  };
 +use crate::pckeys;
  
- #[derive(Clone, Copy, PartialEq, Eq)]
- pub enum ControlsMode {
-@@ -117,6 +118,10 @@ const DEFAULT_WALK_SCALE: f32 = 0.4;
- /// the mouse wheel while the radial wheel is open steps panels (LB / RB)
- /// instead of sending D-pad Left / Right (#5304).
- static WHEEL_RADIAL_PANELS: AtomicBool = AtomicBool::new(false);
+ #[cfg(windows)]
+ mod pad_cursor;
+@@ -167,6 +168,10 @@ static WHEEL_RADIAL_PANELS: AtomicBool = AtomicBool::new(false);
+ /// `soft_trigger` modifier key is held (e.g. for partial-trigger minigames like #5553).
+ static SOFT_TRIGGER_SCALE_BITS: AtomicU32 = AtomicU32::new(0);
+ const DEFAULT_SOFT_TRIGGER_SCALE: f32 = 0.45;
 +/// `wheel_weapon_switch` (on by default; read at start): on foot and not aiming, the wheel
 +/// cycles the weapons, and the weapon wheel's items while it is open, through the game's
 +/// own PC controls (`crate::pckeys`) instead of pressing the D-pad.
@@ -87,7 +87,7 @@ index fb1e573abfefee122da9441f8ef97a90c2127cb4..e02a5f38de93657550b729ed5e3b75eb
  /// Vehicle camera auto-center mode (`vehicle_auto_center` / `LARP_VEHICLE_AUTO_CENTER`).
  #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
  #[repr(u8)]
-@@ -513,6 +518,44 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
+@@ -625,6 +630,44 @@ pub(crate) const CONTROLS: &[ControlMeta] = &[
          about: "Pilot seat only: landing gear (sends Left Stick click). Unbound by default (Classic PC profile: G).",
          default_text: "none",
      },
@@ -132,7 +132,7 @@ index fb1e573abfefee122da9441f8ef97a90c2127cb4..e02a5f38de93657550b729ed5e3b75eb
  ];
  
  /// The keys that fly an aircraft from the pilot's seat (`flight_*`,
-@@ -604,6 +647,9 @@ struct Bindings {
+@@ -719,6 +762,9 @@ struct Bindings {
      right_drag_vks: Vec<u8>,
      /// Pilot-seat keys. None by default.
      flight: FlightBinds,
@@ -142,15 +142,15 @@ index fb1e573abfefee122da9441f8ef97a90c2127cb4..e02a5f38de93657550b729ed5e3b75eb
      /// X2Win (from its Darner fork): pad buttons a held key taps over and over
      /// (`turbo = LS` in controls.ini): GTA VI sprints by tapping the left stick's
      /// click, so holding the sprint key sprints as on PC. None by default.
-@@ -1047,6 +1093,7 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
-             fire: optional_keys(&["flight_fire", "flightfire"]),
-             gear: optional_keys(&["flight_gear", "flightgear"]),
+@@ -1267,6 +1313,7 @@ fn build_bindings(custom: &HashMap<String, String>) -> Bindings {
+             fire: optional_keys("flight_fire"),
+             gear: optional_keys("flight_gear"),
          },
-+        pc_keys: PC_KEYS.map(|(names, default, _)| key_for(names, default)),
++        pc_keys: PC_KEYS.map(|(names, default, _)| configured_keys(custom, names.iter().copied()).unwrap_or_else(|| vec![default])),
      }
  }
  
-@@ -1314,8 +1361,10 @@ fn store() -> &'static Mutex<LiveStore> {
+@@ -1585,8 +1632,10 @@ fn store() -> &'static Mutex<LiveStore> {
              .or_else(|| env_f32("LARP_STICK_DRAG_RANGE"))
              .unwrap_or(DEFAULT_DRAG_RANGE)
              .clamp(50.0, 5000.0);
@@ -161,8 +161,8 @@ index fb1e573abfefee122da9441f8ef97a90c2127cb4..e02a5f38de93657550b729ed5e3b75eb
          DRAG_RANGE_BITS.store(drag_range.to_bits(), Ordering::Relaxed);
          LMB_MELEE.store(lmb_melee, Ordering::Relaxed);
          ADS_SENS_BITS.store(ads_sens.to_bits(), Ordering::Relaxed);
-@@ -3739,6 +3788,201 @@ fn wheel_scroll_buttons(wheel: i32, wheel_open: bool, radial_panels: bool) -> u3
-     }
+@@ -4238,6 +4287,201 @@ fn is_armed_aiming(on_foot: bool, wheel_open: bool, unarmed: Option<bool>, left_
+     on_foot && !wheel_open && unarmed == Some(false) && left_trigger > 0.5
  }
  
 +/// `wheel_weapon_switch` in `controls.ini` (alias `wheelweaponswitch`): on unless `0`,
@@ -363,10 +363,17 @@ index fb1e573abfefee122da9441f8ef97a90c2127cb4..e02a5f38de93657550b729ed5e3b75eb
  /// Builds a `PadState` from PC Mouse & Keyboard when `LARP_CONTROLS=mnk` or mouse is captured.
  pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
      let cfg = load_config();
-@@ -3866,8 +4110,30 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
+@@ -4367,12 +4611,32 @@ pub(super) fn mnk_pad(keys: &[KeyState]) -> PadState {
      let wheel = wheel_press();
+     // An open radial wheel is never zoomed: its scroll steps the wheel.
      let aiming = left_trigger > 0.5 && !wheel_open;
-     buttons |= wheel_buttons(if aiming { wheel } else { 0 }, aiming, super::now());
+-    let zoom = wheel_buttons(if aiming { wheel } else { 0 }, aiming, super::now());
+-    buttons |= if aiming {
+-        zoom
+-    } else {
+-        wheel_scroll_buttons(wheel, wheel_open, WHEEL_RADIAL_PANELS.load(Ordering::Relaxed))
+-    };
++    buttons |= wheel_buttons(if aiming { wheel } else { 0 }, aiming, super::now());
 +    // The game's own PC controls (`crate::pckeys`, once its hook is in): the keys held that
 +    // the keys in use leave free (none with a wheel, the map, a menu or the phone open), and
 +    // on foot, not aiming, the wheel's weapons (the open weapon wheel's items) instead of the
@@ -379,8 +386,7 @@ index fb1e573abfefee122da9441f8ef97a90c2127cb4..e02a5f38de93657550b729ed5e3b75eb
 +        pckeys::set_held(if menu_in_car { 0 } else { pc_keys_held(&full, &cfg, keys, mb, driving, flying) });
 +        pckeys::keep_notches(pc_wheel && !aiming && !menu && !wheel_open, pc_wheel && wheel_open);
 +    }
-     if !aiming {
--        buttons |= wheel_scroll_buttons(wheel, wheel_open, WHEEL_RADIAL_PANELS.load(Ordering::Relaxed));
++    if !aiming {
 +        let radial_panels = WHEEL_RADIAL_PANELS.load(Ordering::Relaxed);
 +        let pc_target = if wheel != 0 && pc_wheel && crate::mousehook::active() {
 +            let on_foot = crate::vehicle::seat() == crate::vehicle::Seat::None;
@@ -392,10 +398,11 @@ index fb1e573abfefee122da9441f8ef97a90c2127cb4..e02a5f38de93657550b729ed5e3b75eb
 +            Some(target) => pckeys::scroll(target, wheel),
 +            None => buttons |= wheel_scroll_buttons(wheel, wheel_open, radial_panels),
 +        }
-     }
++    }
  
      // The world map's clicks (`crate::mapmouse`): short presses of A, B, X,
-@@ -4699,6 +4965,7 @@ mod tests {
+     // LB, RB and the triggers.
+@@ -5321,6 +5585,7 @@ mod tests {
              left_drag_vks: Vec::new(),
              right_drag_vks: Vec::new(),
              flight: FlightBinds::default(),
@@ -403,9 +410,9 @@ index fb1e573abfefee122da9441f8ef97a90c2127cb4..e02a5f38de93657550b729ed5e3b75eb
          }
      }
  
-@@ -6426,4 +6693,142 @@ mod tests {
-         assert_eq!(wheel_scroll_buttons(1, true, true), LEFT_SHOULDER);
-         assert_eq!(wheel_scroll_buttons(-1, true, true), RIGHT_SHOULDER);
+@@ -7356,4 +7621,142 @@ mod tests {
+         let off = build_bindings(&parse_ini_text("soft_trigger = none\n"));
+         assert!(off.soft_trigger_vks.is_empty());
      }
 +
 +    /// The user's keys as X2Win's launcher writes them (`controls.ini`, and
@@ -2175,10 +2182,10 @@ index 0000000000000000000000000000000000000000..9d37de464af3397d5813ce5720e400a5
 +    }
 +}
 diff --git a/docs/controls-and-input.md b/docs/controls-and-input.md
-index a7141894fbd53cca6105b7d21202d4e8373a6b8b..55171dcd19d23cdf1126cb2ebd8236e377d918eb 100644
+index 1849b8f28cb466cf57bda4af7a2b34da0d481d93..f92ca1aa21d34c6042d4b111469fa49d11031615 100644
 --- a/docs/controls-and-input.md
 +++ b/docs/controls-and-input.md
-@@ -58,6 +58,12 @@ Use `profile = classic`, `profile = modern` or `profile = custom` in `controls.i
+@@ -66,6 +66,12 @@ In **F10 → Controls**, mouse sensitivity, invert Y, wheel direction and vehicl
  
  These need build 1.0.2.1 (checked at start) and change nothing when left off.
  
@@ -2192,10 +2199,10 @@ index a7141894fbd53cca6105b7d21202d4e8373a6b8b..55171dcd19d23cdf1126cb2ebd8236e3
  When a puzzle shows the **R** stick icon, hold **R** or **Mouse5** and move the mouse in the indicated direction. You can keep the mouse still to hold the angle, or trace a circle to turn the stick. Release the button to center it.
  
 diff --git a/docs/controls.example.ini b/docs/controls.example.ini
-index 8d56d34605e66a21e46d465bc03c93a4af3a3bac..196f89e34d00140c3697ef3a463faf233f6eff47 100644
+index 1964233b66bb3f9f8e260b8d2c55cd2a92850d4e..26024b094e58dc874191142a3012497661b9532b 100644
 --- a/docs/controls.example.ini
 +++ b/docs/controls.example.ini
-@@ -123,3 +123,17 @@ right_stick_drag = R, MOUSE5
+@@ -128,3 +128,17 @@ right_stick_drag = R, MOUSE5
  ; flight_mouse = 1: with flight keys bound, the mouse flies (pitch / roll) instead
  ; of turning the camera in the pilot's seat (off by default). LARP_FLIGHT_MOUSE=1.
  ; flight_mouse = 0

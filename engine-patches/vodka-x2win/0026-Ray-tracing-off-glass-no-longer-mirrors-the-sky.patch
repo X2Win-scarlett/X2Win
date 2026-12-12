@@ -1,4 +1,4 @@
-From 40954ddd48ca53f761b7083f16d6eef6d9dedbcd Mon Sep 17 00:00:00 2001
+From 5545911637cb160ceb0b9a423020bbd08f8af36e Mon Sep 17 00:00:00 2001
 From: X2Win-scarlett <363259990+X2Win-scarlett@users.noreply.github.com>
 Date: Sat, 12 Dec 2026 02:34:55 -0500
 Subject: [PATCH] Ray tracing off: glass no longer mirrors the sky
@@ -37,10 +37,10 @@ index 380a3eb309365783b013674ddc92da949127f415..5353ad5d5b0f89526e1954004fb364be
  pub(crate) fn clear_image(desc: &D3D12_RESOURCE_DESC) -> bool {
      desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
 diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
-index 9ce855334d639dde855c026a9b8527c9539e59be..1a5ee91db07281a3af22a75aab8d8668bd52db36 100644
+index 92eb94908ce283c67561a03859aaead39fb6ffe2..b823715a6aa6510f42f7ddf863efe55815d4ad4a 100644
 --- a/crates/larp-gpu/src/draw.rs
 +++ b/crates/larp-gpu/src/draw.rs
-@@ -4846,8 +4846,22 @@ impl State {
+@@ -4929,8 +4929,22 @@ impl State {
              // Its rays' image cleared in its place (`LARP_RAYMISS_CLEAR`), unless it would have
              // written nothing.
              let cleared = ![x, y, z].contains(&0) && self.clear_miss_image(list, p);
@@ -65,7 +65,7 @@ index 9ce855334d639dde855c026a9b8527c9539e59be..1a5ee91db07281a3af22a75aab8d8668
          }
          if !self.bind(list, p, true) {
              DROPPED.fetch_add(1, Ordering::Relaxed);
-@@ -9021,10 +9035,19 @@ impl State {
+@@ -9311,10 +9325,19 @@ impl State {
      /// `DARNER_RAYMISS_ESTIMATED=1`, `crate::ambient::raymiss_estimated`), which replaces its sky
      /// light with the estimate; so does `LARP_AMBIENT_SPECULAR_FILL=1`.
      /// `LARP_RAYMISS_ESTIMATED=0` leaves it out, as before.
