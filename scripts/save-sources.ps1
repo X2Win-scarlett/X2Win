@@ -52,6 +52,13 @@ $vodkaRecipe = Get-Content (Join-Path $root 'engine-patches\vodka-x2win\manifest
 $vodkaCandidates = @(Join-Path $root 'engines\vodka-x2win') + @(Get-ChildItem -LiteralPath $root -Directory -Filter 'upstream-*' -ErrorAction SilentlyContinue |
     Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'vodka' } | Where-Object { Test-Path -LiteralPath $_ })
 foreach ($candidate in $vodkaCandidates) { if (Save-Bundle $candidate $vodkaRecipe.bundle $vodkaRecipe.base_commit) { break } }
+# The AMD engines, where Setup downloaded them: Vodka RDNA (engine-patches\vodka-rdna) and
+# LarpCity's AMD build (engine-patches\larpcity-amd).
+foreach ($amd in @(@{ Recipe = 'vodka-rdna'; Dir = 'engines\vodka-rdna' }, @{ Recipe = 'larpcity-amd'; Dir = 'engines\larpcity-amd' })) {
+    $amdRecipe = Get-Content (Join-Path $root "engine-patches\$($amd.Recipe)\manifest.json") -Raw | ConvertFrom-Json
+    $amdDir = Join-Path $root $amd.Dir
+    if (Test-Path -LiteralPath (Join-Path $amdDir '.git')) { $null = Save-Bundle $amdDir $amdRecipe.bundle $amdRecipe.base_commit }
+}
 
 # ViceHook: a full checkout on this PC if there is one (build-assist's are shallow), else one
 # full download of its source while the repository is still up.

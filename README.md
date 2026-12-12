@@ -77,9 +77,21 @@ step in detail.
   launcher gets NVIDIA's DLSS files in one click, sets frame generation, writes
   its keys from the launcher's Controls page, and shares your saves with the
   other engines.
-- **AMD, Intel and other cards:** X2Win's own engine:
+- **AMD cards (since 2026-12-12): Vodka RDNA**, VODKA made to run on Radeon cards
+  ([VGLALALA/vodka-rdna](https://github.com/VGLALALA/vodka-rdna), GPL-3.0;
+  `engines\vodka-rdna`), where Setup has built it. Otherwise **LarpCity (AMD)**,
+  LarpCity's own AMD build (branch `release/amd-v1.3.1`; `engines\larpcity-amd`),
+  which also plays on cards that are neither NVIDIA nor AMD. Both are upstream's source
+  at the commit X2Win reviewed, with no changes of ours
+  ([engine-patches\vodka-rdna](engine-patches/vodka-rdna/README.md),
+  [engine-patches\larpcity-amd](engine-patches/larpcity-amd/README.md)). Vodka RDNA's
+  replacement shaders come from VODKA v0.5.5's own source and its build compiles them;
+  its first start fetches Microsoft's D3D12 runtime and AMD's FSR files. On a PC that
+  updates from an older X2Win, the update downloads and builds Vodka RDNA.
+- **X2Win (AMD, old):** X2Win's first engine:
   [Belobug's AMD version](https://github.com/Belobug/VIctory-Belobug-AMD),
   heavily changed (see [What X2Win changes in its engine](#what-x2win-changes-in-its-engine)).
+  It plays only when chosen, or when no other engine is built.
 - **Settings > Engine** chooses one yourself. Where the old VIctory-NVIDIA is still
   built in `engines\victory-nvidia`, it is offered there too; it was taken down,
   so setup cannot download it any more.
@@ -417,6 +429,11 @@ commits taken from elsewhere name the commit and its author.
 - **[skuza-oss/vodka](https://github.com/skuza-oss/vodka)** (a LarpCity fork; GPL-3.0): X2Win Vodka,
   another NVIDIA engine in the launcher, as X2Win's fork of it (`engines\vodka-x2win`; Setup builds it
   from its source and `engine-patches\vodka-x2win`, none of its code is in this tree).
+- **[VGLALALA/vodka-rdna](https://github.com/VGLALALA/vodka-rdna)** (VODKA for AMD Radeon cards,
+  with fixes by lalatarkas; GPL-3.0): Vodka RDNA, the engine the launcher plays with on AMD cards
+  (`engines\vodka-rdna`, built from its source; none of its code is in this tree).
+- **LarpCity's AMD build** ([larpcity/larp](https://github.com/larpcity/larp), branch
+  `release/amd-v1.3.1`): LarpCity (AMD) (`engines\larpcity-amd`, built from its source).
 - **[TrustNo1/Darner](https://codefloe.com/TrustNo1/Darner)** (VIctory-NVIDIA's
   continuation, on readmet3xt-lab's foxhound): X2Win (NVIDIA), X2Win's NVIDIA engine
   before CNF, still selectable (built from its own source; none of its code is in

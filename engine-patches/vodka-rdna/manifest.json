@@ -1,0 +1,19 @@
+{
+  "name": "Vodka RDNA",
+  "sources": [
+    "https://github.com/VGLALALA/vodka-rdna"
+  ],
+  "bundle": "vodka-rdna",
+  "base_commit": "e096f2617ef1f3561eefb549ec8d76c06a9e0a86",
+  "result_tree": "7b662d23bd0b5b4af139230abdf931ece951007e",
+  "source_commit": "e096f2617ef1f3561eefb549ec8d76c06a9e0a86",
+  "patches": [],
+  "extra": {
+    "path": "shaders",
+    "commit": "8c65543e1b02bdb7c3c84e28a6f285f5685c7121",
+    "sources": [
+      "https://github.com/skuza-oss/vodka"
+    ],
+    "bundle": "vodka"
+  }
+}

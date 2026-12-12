@@ -24,6 +24,8 @@ $engines = @(
         Build = @('build', '--locked', '--release', '-p', 'larp'); Test = @('test', '--locked', '--release', '-p', 'larp-gpu', '--lib') }
     [pscustomobject]@{ Recipe = 'larpcity-amd'; Dir = 'engines\larpcity-amd'; Follow = 'branch'; Pattern = '^release/amd-v(\d+\.\d+\.\d+)$'
         Build = @('build', '--locked', '--release', '-p', 'larp'); Test = @('test', '--locked', '--release', '-p', 'larp-gpu', '--lib') }
+    [pscustomobject]@{ Recipe = 'vodka-rdna'; Dir = 'engines\vodka-rdna'; Follow = 'branch'; Pattern = '^(main)$'
+        Build = @('build', '--locked', '--release', '-p', 'larp'); Test = @('test', '--locked', '--release', '-p', 'larp-gpu', '--lib') }
     [pscustomobject]@{ Recipe = 'darner'; Dir = 'engines\darner'; Follow = 'branch'; Pattern = '^(main)$'
         Sources = @('https://git.gtahub.st/TrustNo1/Darner.git', 'https://github.com/tyr0nsur/Darner.git', 'https://codefloe.com/TrustNo1/Darner')
         Build = @('build', '--locked', '--release', '-p', 'darner'); Test = @() }

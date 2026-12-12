@@ -33,14 +33,20 @@ pub fn exe() -> Option<PathBuf> {
     exe_of(crate::engine::Engine::Cnf)
 }
 
-/// A larp engine's folder: CNF's, or vodka's (X2Win's changes on vodka).
+/// A larp engine's folder: CNF's, vodka's (X2Win's changes on vodka), LarpCity (AMD)'s or
+/// Vodka RDNA's.
 pub fn dir_of(e: crate::engine::Engine) -> PathBuf {
-    if e == crate::engine::Engine::Vodka { root().join("engines").join("vodka-x2win") } else { dir() }
+    use crate::engine::Engine;
+    match e {
+        Engine::Vodka | Engine::LarpAmd | Engine::VodkaRdna => crate::engine::nvidia_dir(e),
+        _ => dir(),
+    }
 }
 
-/// A larp engine's program, when built: larp.exe, vodka's vodka.exe.
+/// A larp engine's program, when built: larp.exe, the vodkas' vodka.exe.
 pub fn exe_of(e: crate::engine::Engine) -> Option<PathBuf> {
-    let name = if e == crate::engine::Engine::Vodka { "vodka.exe" } else { "larp.exe" };
+    use crate::engine::Engine;
+    let name = if matches!(e, Engine::Vodka | Engine::VodkaRdna) { "vodka.exe" } else { "larp.exe" };
     let p = dir_of(e).join("target").join("release").join(name);
     p.is_file().then_some(p)
 }

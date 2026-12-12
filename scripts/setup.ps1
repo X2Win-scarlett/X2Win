@@ -369,6 +369,52 @@ if ($pc.Gpu.Vendor -eq 'nvidia') {
     }
 }
 
+# The AMD engines, on AMD (and other) cards: Vodka RDNA, VODKA made for Radeon cards and the
+# launcher's automatic engine there (engine-patches\vodka-rdna), then LarpCity's own AMD build
+# (engine-patches\larpcity-amd). Each is upstream's source at the commit X2Win reviewed,
+# downloaded by scripts\get-engine.ps1; a checkout Setup made moves to a newer recipe.
+if ($pc.Gpu.Vendor -ne 'nvidia') {
+    $amdEngines = @(
+        @{ Recipe = 'vodka-rdna'; Dir = 'engines\vodka-rdna'; Name = 'Vodka RDNA'; Exe = 'vodka.exe'; Runtimes = @('D3D12', 'FSR')
+           Ask = "Download Vodka RDNA's source (VODKA for AMD cards, open source, GPL-3.0) and build it (10-20 minutes)?" },
+        @{ Recipe = 'larpcity-amd'; Dir = 'engines\larpcity-amd'; Name = 'LarpCity (AMD)'; Exe = 'larp.exe'; Runtimes = @()
+           Ask = "Download LarpCity's AMD source (open source, GPL-3.0) and build it (10-20 minutes)?" }
+    )
+    foreach ($amd in $amdEngines) {
+        Step "$($amd.Name) (an AMD engine in the launcher)"
+        $dir = Join-Path $root $amd.Dir
+        $buildAmd = $false
+        if (-not (Test-Path (Join-Path $dir '.git'))) {
+            if (Test-Path -LiteralPath $dir) {
+                Warn "Keeping the existing non-Git folder $dir intact. Move it before installing $($amd.Name) here."
+            } elseif (Ask $amd.Ask) {
+                powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'get-engine.ps1') -Recipe $amd.Recipe -EngineRoot $dir
+                if ($LASTEXITCODE -eq 0) { $buildAmd = $true }
+                else { Warn "Could not download $($amd.Name): the launcher plays with the other engines." }
+            }
+        } else {
+            powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'upgrade-engine.ps1') -EngineRoot $dir -Recipe $amd.Recipe
+            if ($LASTEXITCODE -eq 0) { Ok "$($amd.Name)'s source is on the current X2Win recipe"; $buildAmd = $true }
+            elseif ($LASTEXITCODE -eq 2) { Ok "Keeping the installed $($amd.Name) source, its own changes and its build as they are." }
+            else { Warn "$($amd.Name) could not move to the new recipe: rebuilding the version it has."; $buildAmd = $true }
+        }
+        if ($buildAmd) {
+            Push-Location $dir
+            try { cargo build --locked --release -p larp } finally { Pop-Location }
+            if ($LASTEXITCODE -eq 0) { Ok "Built $($amd.Dir): $($amd.Name) in the launcher (Settings > Engine)" }
+            else { Warn "$($amd.Name) did not build: the launcher plays with the other engines." }
+        }
+        # Its runtime files (Vodka RDNA: Microsoft's D3D12 runtime and AMD's FSR), with its own
+        # script; the launcher also fetches them on its first start if they are missing.
+        $release = Join-Path $dir 'target\release'
+        if ($amd.Runtimes.Count -and (Test-Path (Join-Path $release $amd.Exe))) {
+            & (Join-Path $dir 'scripts\get-runtimes.ps1') -Components $amd.Runtimes -Destination $release
+            if (Test-Path (Join-Path $release 'D3D12\D3D12Core.dll')) { Ok "$($amd.Name)'s runtime files are in place" }
+            else { Warn "$($amd.Name)'s runtime files were not fetched: the launcher fetches them on its first start." }
+        }
+    }
+}
+
 Step "Keeping a safety copy of the outside sources (in case a host takes them down)"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'save-sources.ps1')
 

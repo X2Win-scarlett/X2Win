@@ -152,30 +152,42 @@ Open **X2Win Launcher** from the desktop and press **PLAY**.
   and graphics card are never in the file, and the files it replaces are kept
   beside them (`.before-import-<time>`), so nothing is lost.
 
-### Two engines: one for NVIDIA, one for AMD
+### The engines: picked for your graphics card
 
-X2Win can play the game with two emulators, and picks one for your graphics card:
+X2Win can play the game with several emulators, and picks one for your graphics card.
+The setup asks before it downloads and builds each one.
 
-- **NVIDIA card:** [Darner](https://codefloe.com/TrustNo1/Darner) (the continuation
-  of VIctory-NVIDIA), made for NVIDIA cards, with DLSS and frame generation. The
-  setup asks to download and build it, into `engines\darner`.
-- **AMD, Intel or other card:** X2Win's own, from Belobug's AMD version.
+- **NVIDIA card:** **X2Win Vodka** (X2Win's changes on
+  [VODKA](https://github.com/skuza-oss/vodka), `engines\vodka-x2win`). Where it isn't
+  built: **X2Win CNF** (`engines\cnf`), then **X2Win (NVIDIA)**
+  ([Darner](https://codefloe.com/TrustNo1/Darner), `engines\darner`).
+- **AMD card:** **Vodka RDNA**, VODKA made to run on Radeon cards
+  ([VGLALALA/vodka-rdna](https://github.com/VGLALALA/vodka-rdna), `engines\vodka-rdna`).
+  Where it isn't built: **LarpCity (AMD)**, LarpCity's own AMD build
+  (`engines\larpcity-amd`). Its first start fetches Microsoft's D3D12 runtime and
+  AMD's FSR files (once, from Microsoft and AMD, each file checked).
+- **X2Win (AMD, old)**, from Belobug's AMD version, is the first AMD engine. It is
+  kept for anyone who wants it, but it only plays when you choose it, or when no other
+  engine is built.
 
 The launcher and **Play GTA VI** make the same choice. To pick one yourself,
-use **Settings > Engine**. Both use the same saves, and the saves are copied to
+use **Settings > Engine**. They all use the same saves, and the saves are copied to
 `x2win-save-backups` in the save folder each time the engine changes.
 
-With Darner, **Settings** shows its own options:
+With X2Win Vodka and X2Win CNF, **Settings** shows their own options:
 
 - **DLSS** sharpens the picture, but doesn't raise the frame rate on every PC.
 - **Frame generation** adds in-between frames, so motion looks smoother, but
   the game doesn't respond any faster. It turns DLSS on.
 - Both need NVIDIA's DLSS files: **GET NVIDIA FILES** downloads them once
   (about 70 MB, from NVIDIA's own GitHub).
-- In the game, **F1** opens Darner's own menu. What you save there wins
-  over the launcher's settings; **CLEAR F1 MENU SETTINGS** undoes that.
-- Settings that only X2Win's own engine has, like graphics quality, FSR,
-  and the renderer patches, are hidden. Keys: the launcher's **CONTROLS** page writes
+- In the game, **F10** opens the engine's menu: resolution, frame-rate cap,
+  texture detail, ray tracing and controls.
+
+With Vodka RDNA and LarpCity (AMD), the F10 menu in the game also has AMD's FSR
+upscaling (and frame generation in Vodka RDNA). Settings that only the old X2Win
+(AMD) has, like graphics quality and the renderer patches, are hidden for the
+other engines. Keys: the launcher's **CONTROLS** page writes them for every engine.
 
 ### Add it to Steam
 

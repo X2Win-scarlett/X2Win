@@ -1426,7 +1426,7 @@ impl App {
                 ui.label(egui::RichText::new("Emulator").font(semi(15.5)).color(TEXT));
                 ui.label(
                     egui::RichText::new(
-                        "Automatic: X2Win Vodka on NVIDIA cards (X2Win CNF where Vodka is not built), X2Win (AMD) on AMD and other cards. X2Win CNF is X2Win's fork of CNF/LarpCity, the other NVIDIA choice",
+                        "Automatic: X2Win Vodka on NVIDIA cards (X2Win CNF where Vodka is not built), Vodka RDNA on AMD cards (LarpCity (AMD) where it is not built). X2Win CNF is X2Win's fork of CNF/LarpCity, the other NVIDIA choice. X2Win (AMD, old) is the first AMD engine, kept for those who want it",
                     )
                     .font(body(12.5))
                     .color(DIM),
@@ -1437,11 +1437,15 @@ impl App {
                 {
                     // The choices shown: X2Win Vodka where it is built, the old VIctory-NVIDIA only
                     // where it is still built (it can no longer be downloaded).
-                    let labels = ["Automatic", "X2Win (AMD)", "X2Win (NVIDIA)", "X2Win CNF", "VIctory-NVIDIA", "X2Win Vodka"];
+                    // The AMD engines on AMD (and other) cards, or wherever one is built.
+                    let labels = ["Automatic", "X2Win (AMD, old)", "X2Win (NVIDIA)", "X2Win CNF", "VIctory-NVIDIA", "X2Win Vodka", "LarpCity (AMD)", "Vodka RDNA (AMD)"];
+                    let amd_card = d.vendor != "nvidia";
                     let shown: Vec<usize> = (0..labels.len())
                         .filter(|&i| match i {
                             4 => built.legacy || f.engine == 4,
                             5 => built.vodka || f.engine == 5,
+                            6 => built.larp_amd || amd_card || f.engine == 6,
+                            7 => built.vodka_rdna || amd_card || f.engine == 7,
                             _ => true,
                         })
                         .collect();
@@ -1504,7 +1508,24 @@ impl App {
             // Darner: F1 text, and a CLEAR F1 MENU SETTINGS button that put its F10 settings aside.)
             let larp = eng.is_larp();
             let (files, menu) = (engine::nvidia_files(eng), !larp && engine::menu_file(eng).is_file());
-            if !x2 {
+            if !x2 && eng.is_amd() {
+                // The AMD larp engines: no DLSS; the upscaler (AMD FSR), frame generation and the
+                // rest of the picture are their F10 menu's.
+                card(ui, &eng.name().to_uppercase(), |ui| {
+                    ui.label(
+                        egui::RichText::new(if eng == Engine::VodkaRdna {
+                            "In the game, F10 opens the engine's menu: resolution, frame-rate cap, texture detail, AMD FSR upscaling and \
+                             frame generation, ray tracing and CONTROLS. Vodka RDNA is VODKA made to run on AMD Radeon cards \
+                             (VGLALALA/vodka-rdna); its first start fetches Microsoft's D3D12 runtime and AMD's FSR files."
+                        } else {
+                            "In the game, F10 opens the engine's menu: resolution, frame-rate cap, texture detail, AMD FSR upscaling, \
+                             ray tracing and CONTROLS. LarpCity (AMD) is LarpCity's own build for AMD Radeon cards."
+                        })
+                        .font(body(13.0))
+                        .color(DIM),
+                    );
+                });
+            } else if !x2 {
                 card(ui, &eng.name().to_uppercase(), |ui| {
                     let dlss_hint = if files {
                         "NVIDIA's upscaler: a sharper picture. It does not raise the frame rate here"
@@ -1618,8 +1639,9 @@ impl App {
                     ui.add_space(4.0);
                     ui.label(
                         egui::RichText::new(format!(
-                            "{more} Quality, resolution, FSR, ray tracing, renderer patches and the overlay here are X2Win (AMD)'s options: \
-                             they show when it is the engine that plays."
+                            "{more} Quality, resolution, FSR, ray tracing, renderer patches and the overlay here are {}'s options: \
+                             they show when it is the engine that plays.",
+                            Engine::X2Win.name()
                         ))
                         .font(body(12.5))
                         .color(DIM),

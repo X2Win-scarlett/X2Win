@@ -24,10 +24,20 @@ $sources = if ($plan.sources) { @($plan.sources) } else { @('https://git.gtahub.
 $bundle = if ($plan.bundle) { $plan.bundle } else { 'darner' }
 $engine = (Resolve-Path -LiteralPath $EngineRoot).ProviderPath
 
-if ((git -C $engine rev-parse 'HEAD^{tree}') -eq $plan.result_tree) { exit 0 }
+if ((git -C $engine rev-parse 'HEAD^{tree}') -eq $plan.result_tree) {
+    # On the recipe: its extra source (Vodka RDNA's shaders) too, in case it went.
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'engine-extra.ps1') -EngineRoot $engine -Recipe $Recipe
+    exit 0
+}
 $subject = git -C $engine log -1 --format=%s
 $clean = @(git -C $engine status --porcelain).Count -eq 0
-if (-not $clean -or $subject -ne "Apply the verified X2Win source recipe (provenance: engine-patches/$Recipe)") {
+# A recipe without patches (the AMD engines: upstream as it is) leaves Setup's checkout detached at
+# an upstream commit, with no commit of ours: one on a branch is somebody's work.
+$plain = @($plan.patches).Count -eq 0
+git -C $engine symbolic-ref -q HEAD *> $null
+$detached = $LASTEXITCODE -ne 0
+$ours = $subject -eq "Apply the verified X2Win source recipe (provenance: engine-patches/$Recipe)" -or ($plain -and $detached)
+if (-not $clean -or -not $ours) {
     Write-Host "$name here has its own changes: kept as it is."
     exit 2
 }
@@ -49,7 +59,10 @@ if ($LASTEXITCODE -ne 0) {
 git -C $engine checkout --quiet --detach $plan.base_commit
 if ($LASTEXITCODE -eq 0) {
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'apply-engine-fixes.ps1') -EngineRoot $engine -Manifest $manifest
-    if ($LASTEXITCODE -eq 0) { Write-Host "$name is on the current X2Win recipe."; exit 0 }
+    if ($LASTEXITCODE -eq 0) {
+        powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'engine-extra.ps1') -EngineRoot $engine -Recipe $Recipe
+        if ($LASTEXITCODE -eq 0) { Write-Host "$name is on the current X2Win recipe."; exit 0 }
+    }
 }
 git -C $engine checkout --quiet --force --detach $before
 Write-Host "Could not move $name to the new recipe: it keeps its earlier version."

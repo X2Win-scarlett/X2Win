@@ -1,0 +1,12 @@
+{
+  "name": "LarpCity (AMD)",
+  "sources": [
+    "https://git.larpcity.xyz/larpcity/larp",
+    "https://github.com/larpcity/larp"
+  ],
+  "bundle": "larp-amd",
+  "base_commit": "87f901788e88df0760a3dc486fed022a2755e2e5",
+  "result_tree": "b6a913e77fde4340d49926e7da33194d83005f69",
+  "source_commit": "87f901788e88df0760a3dc486fed022a2755e2e5",
+  "patches": []
+}
